@@ -49,6 +49,11 @@
     for (const k of ["s1", "s2", "s3"]) kit.skills[k] = kit.skills[k] || blank(kit.stars).skills[k];
     kit.passive = kit.passive || blank().passive;
     kit.positional = kit.positional || blank().positional;
+    // The hero's own row, from its class; a new kit's positional starts there.
+    const home = c ? R.rowOfClass(c.class) : "", homeRole = c ? R.roleOfClass(c.class) : "";
+    if (home) kit.home = home; else delete kit.home;
+    if (homeRole) kit.homeRole = homeRole; else delete kit.homeRole;
+    if (!have && homeRole && !kit.positional.role) setRole(kit.positional, homeRole);
     saved = JSON.stringify(kit);
     render();
   }
@@ -154,7 +159,8 @@
       <header>
         ${iconTile(k, label)}
         <span class="bl-dot" aria-hidden="true"></span><b>${label}</b>
-        <input class="bl-name" data-f="name" placeholder="Name" maxlength="60" value="${esc(p.name)}" aria-label="${label} name">
+        ${k === "positional" ? `<span class="bl-name ro" title="A positional is named for its role">${esc(R.ROLES[p.role] ? R.ROLES[p.role].label : "Pick a role")}</span>`
+          : `<input class="bl-name" data-f="name" placeholder="Name" maxlength="60" value="${esc(p.name)}" aria-label="${label} name">`}
         <span class="bl-pp" data-pp="${k}"></span>
       </header>
       ${on ? "" : `<p class="muted small">${kit.stars}★ heroes don't field ${label.toLowerCase()}: it isn't scored.</p>`}
@@ -163,7 +169,11 @@
         ${k === "s2" || k === "s3" ? `<label>Cooldown at level 1 <input type="number" data-f="cooldown" min="1" max="12" value="${esc(p.cooldown)}"></label>
           <span class="muted small" data-cdmax="${k}"></span>` : ""}
         ${!isSkill ? `<label>Fires <select data-f="trigger">${Object.entries(R.TRIGGERS).map(([t, d]) => `<option value="${t}"${(p.trigger || "always-on") === t ? " selected" : ""}>${esc(d.label)} · ×${n0(d.rate)}</option>`).join("")}</select></label>
-          <span class="muted small">${k === "positional" ? `Only in its hex (×${R.K.occupancy}). ` : ""}Doesn't level.</span>` : ""}
+          <span class="muted small">Doesn't level.</span>` : ""}
+        ${k === "positional" ? `<label class="bl-pos${R.ROLES[p.role] ? "" : " need"}">Role <select data-f="role" required>
+            ${R.ROLES[p.role] ? "" : `<option value="" selected>Pick one (required)</option>`}
+            ${Object.entries(R.POSITIONS).map(([row, rl]) => `<optgroup label="${rl}">${Object.entries(R.ROLES).filter(([, r]) => r.position === row).map(([v, r]) => `<option value="${v}"${p.role === v ? " selected" : ""}>${r.label}${kit.homeRole === v ? " · this hero's class" : ""}</option>`).join("")}</optgroup>`).join("")}</select></label>
+          <span class="muted small" data-posnote>${posNote(R.positionOf(p))}</span>` : ""}
       </div>
       <ol class="bl-effs">${(p.effects || []).map((e, i) => effRow(k, e, i)).join("")}</ol>
       <button type="button" class="tiny" data-add="${k}">+ Add effect</button>
@@ -344,6 +354,17 @@
       return list.length ? `<optgroup label="${esc(label)}">${list.map((a) => `<option value="${a.id}"${a.id === sel ? " selected" : ""}>${esc(a.label)}</option>`).join("")}</optgroup>` : "";
     }).join("");
   }
+  // The role names the positional and sets where it works.
+  function setRole(p, role) {
+    const r = R.ROLES[role];
+    if (!r) { delete p.role; delete p.position; p.name = ""; return; }
+    p.role = role; p.position = r.position; p.name = r.label;
+  }
+  function posNote(pos) {
+    if (!R.POSITIONS[pos]) return "Not scored until a role is picked.";
+    return kit.home && kit.home !== pos ? `Off this hero's row: counted at ${Math.round(R.K.offRow * 100)}%.` : `Works ${Math.round(R.K.occupancy * 100)}% of the time.`;
+  }
+
   // "When": how often the effect is on; passives and positionals also get
   // events, which make the effect fire on its own at that event's rate.
   function whenOptions(k, sel) {
@@ -502,10 +523,14 @@
       for (const el of card.querySelectorAll("[data-f]")) {
         el.addEventListener("input", () => {
           const f = el.dataset.f;
+          if (f === "role") return; // handled on change: it sets the name and position too
           p[f] = f === "cooldown" ? Math.max(1, Number(el.value) || 1) : el.value;
           score();
         });
-        if (el.tagName === "SELECT") el.onchange = () => { p[el.dataset.f] = el.value; score(); };
+        if (el.tagName === "SELECT") el.onchange = () => {
+          if (el.dataset.f === "role") { setRole(p, el.value); rerender(k); return; }
+          p[el.dataset.f] = el.value; score();
+        };
       }
       card.querySelector("[data-add]").onclick = () => {
         p.effects = p.effects || [];
@@ -587,6 +612,12 @@
 
   async function save() {
     if (!hero || busy) return;
+    if (!R.ROLES[kit.positional.role]) {
+      V.toast("Pick the positional's role before saving", true);
+      const sel = root.querySelector('[data-f="role"]');
+      if (sel) { sel.scrollIntoView({ block: "center" }); sel.focus(); }
+      return;
+    }
     busy = true; score();
     const s = R.scoreKit(kit);
     try {

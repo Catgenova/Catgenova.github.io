@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-11-30.8";
+  const VERSION = "2026-11-30.9";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -56,7 +56,8 @@
     overheal: 0.8,       // heals on several allies partly overheal
     shieldDecay: 0.85,   // shields can expire unused
     aoeDecay: 0.5,       // each extra body hit is worth half the first
-    occupancy: 0.9,      // a positional only works in its hex
+    occupancy: 0.9,      // a positional only works in its position
+    offRow: 0.5,         // …and half as often when that isn't the hero's own row
     band: 0.06,          // ± around the star target
     controlCap: 0.35,    // warn when hard control is over this share of active value
     defPerAtk: 0.75,     // 1% DEF scaling ≈ 0.75% ATK
@@ -615,6 +616,27 @@
   }
 
   // The whole kit → per-turn PP and its parts (unnormalized).
+  // Where a positional works. A kit's `home` is the hero's own row (from its
+  // class); a positional placed elsewhere is in position less often.
+  const POSITIONS = { front: "Front row", center: "Center", back: "Back row" };
+  // A positional is named for its role, which also sets where it works.
+  const ROLES = {
+    "front-tank": { label: "Front Row Tank", position: "front", cls: "frontline tank" },
+    "front-damage": { label: "Front Row Damage", position: "front", cls: "frontline attack" },
+    "front-support": { label: "Front Row Support", position: "front", cls: "frontline support" },
+    "center-damage": { label: "Center Damage", position: "center", cls: "center attack" },
+    "center-support": { label: "Center Support", position: "center", cls: "center support" },
+    "back-damage": { label: "Back Row Damage", position: "back", cls: "backline attack" },
+    "back-support": { label: "Back Row Support", position: "back", cls: "backline support" },
+  };
+  const rowOfClass = (cls) => { const c = String(cls || "").toLowerCase(); return c.startsWith("front") ? "front" : c.startsWith("center") ? "center" : c.startsWith("back") ? "back" : ""; };
+  const roleOfClass = (cls) => (Object.entries(ROLES).find(([, r]) => r.cls === String(cls || "").toLowerCase()) || [""])[0];
+  const positionOf = (pos) => (pos && ROLES[pos.role] ? ROLES[pos.role].position : pos && pos.position) || "";
+  function occupancyOf(kit) {
+    const pos = positionOf(kit.positional);
+    if (!POSITIONS[pos]) return 0; // no position picked: it doesn't count yet
+    return kit.home && POSITIONS[kit.home] && kit.home !== pos ? K.offRow : K.occupancy;
+  }
   // How often each part fires per turn of the hero's.
   const trig = (part) => TRIGGERS[(part && part.trigger) || "always-on"] || TRIGGERS["always-on"];
   function partRates(kit) {
@@ -622,7 +644,7 @@
     const slots = SLOTS_BY_STARS[stars] || SLOTS_BY_STARS[3];
     const cds = Object.fromEntries(slots.map((s) => [s, s === "s1" ? 0 : Number((kit.skills && kit.skills[s] && kit.skills[s].cooldown) || 0)]));
     const shares = usageShares(slots, cds);
-    return { stars, slots, cds, shares, pRate: trig(kit.passive).rate, qRate: trig(kit.positional).rate * K.occupancy };
+    return { stars, slots, cds, shares, pRate: trig(kit.passive).rate, qRate: trig(kit.positional).rate * occupancyOf(kit), occ: occupancyOf(kit) };
   }
   // The kit's resources with every gain/lose effect folded in: `gain` and
   // `loss` become the typed-in base plus each effect's amount × how often its
@@ -631,7 +653,7 @@
     const list = (kit.resources || []).map((r) => ({ ...r, base: { gain: Number(r.gain) || 0, loss: Number(r.loss) || 0 }, fromEffects: { gain: 0, loss: 0 } }));
     if (!list.length) return list;
     const rt = rates || partRates(kit);
-    const parts = [...rt.slots.map((s) => [kit.skills && kit.skills[s], rt.shares[s], 0]), [kit.passive, rt.pRate, 1], [kit.positional, rt.qRate, K.occupancy]];
+    const parts = [...rt.slots.map((s) => [kit.skills && kit.skills[s], rt.shares[s], 0]), [kit.passive, rt.pRate, 1], [kit.positional, rt.qRate, rt.occ]];
     for (const [part, rate, evOcc] of parts) for (const e of (part && part.effects) || []) {
       const a = ATTR[e.attr];
       if (!a || !a.resource || e.locked) continue;
@@ -665,7 +687,7 @@
     const positional = scoreSkill(kit.positional, ctx), qRate = rt.qRate;
     // Per turn: each effect at the part's rate, or at its own event's rate.
     const perTurnOf = (sc, rate, occ) => sc.effects.reduce((n, x) => n + x.pp * (x.event !== undefined ? x.event * occ : rate), 0);
-    const pPT = perTurnOf(passive, pRate, 1), qPT = perTurnOf(positional, qRate, K.occupancy);
+    const pPT = perTurnOf(passive, pRate, 1), qPT = perTurnOf(positional, qRate, rt.occ);
     return { stars, slots, shares, skills, active, control, passive: { ...passive, rate: pRate, perTurn: pPT },
       positional: { ...positional, rate: qRate, perTurn: qPT }, perTurn: active + pPT + qPT };
   }
@@ -681,7 +703,7 @@
         { attr: "debuffDef", params: { amt: 25, turns: 2 }, target: "enemy", chance: 50 }] },
     },
     passive: { name: "Steady", trigger: "always-on", effects: [{ attr: "statAtk", params: { amt: 8 }, target: "self" }] },
-    positional: { name: "Hold the line", effects: [{ attr: "statDef", params: { amt: 10 }, target: "self" }] },
+    positional: { name: "Front Row Tank", role: "front-tank", position: "front", effects: [{ attr: "statDef", params: { amt: 10 }, target: "self" }] },
   };
   const yardstickPT = () => rawKit(YARDSTICK).perTurn;
   // The standard rung, as a share of each number's level-1 value, that makes
@@ -753,6 +775,10 @@
         if (end < 100) warnings.push(`${S} ${name} reaches ${Math.round(end)}% at max, not 100%`);
       });
     }
+    const pos = positionOf(kit.positional), role = kit.positional && ROLES[kit.positional.role];
+    if (!role) warnings.push(`Pick the positional's role (Front Row Tank, Center Support…)${POSITIONS[pos] ? "" : ": it isn't scored until then"}`);
+    if (POSITIONS[pos] && kit.home && POSITIONS[kit.home] && kit.home !== pos) warnings.push(`The positional works in the ${POSITIONS[pos].toLowerCase()}, but this hero's class puts it in the ${POSITIONS[kit.home].toLowerCase()}: counted at ${Math.round(K.offRow * 100)}%`);
+    else if (role && kit.homeRole && ROLES[kit.homeRole] && kit.homeRole !== kit.positional.role) warnings.push(`The positional is ${role.label}, but this hero's class is ${ROLES[kit.homeRole].cls}`);
     for (const s of ["s2", "s3"]) if (!min.slots.includes(s) && kit.skills && kit.skills[s] && (kit.skills[s].effects || []).length) warnings.push(`${min.stars}★ heroes don't field ${s.toUpperCase()}: it isn't scored`);
     for (const [lv, r] of [["level 1", min], ["max level", max]]) {
       if (r.control > K.controlCap) warnings.push(`Hard control is ${pct0(r.control)}% of active value at ${lv} (cap ${pct0(K.controlCap)}%)`);
@@ -770,7 +796,7 @@
     { name: "1★ starter", stars: 1,
       skills: { s1: { name: "Jab", cooldown: 0, effects: [{ attr: "damage", params: { mult: 85 }, target: "enemy" }] } },
       passive: { name: "Scrappy", trigger: "always-on", effects: [{ attr: "statAtk", params: { amt: 15 }, target: "self", condition: "caster-low" }] },
-      positional: { name: "Brace", effects: [{ attr: "statDef", params: { amt: 8 }, target: "self" }] } },
+      positional: { name: "Front Row Tank", role: "front-tank", position: "front", effects: [{ attr: "statDef", params: { amt: 8 }, target: "self" }] } },
     { name: "4★ healer", stars: 4,
       skills: {
         s1: { name: "Mend", cooldown: 0, effects: [{ attr: "heal", params: { pct: 18 }, target: "lowest-ally" }, { attr: "damage", params: { mult: 30 }, target: "enemy" }] },
@@ -778,7 +804,7 @@
         s3: { name: "Absolution", cooldown: 6, effects: [{ attr: "heal", params: { pct: 20 }, target: "all-allies" }, { attr: "cleanse", params: { count: 1 }, target: "all-allies" }] },
       },
       passive: { name: "Devotion", trigger: "turn-start", effects: [{ attr: "shield", params: { pct: 3 }, target: "lowest-ally" }] },
-      positional: { name: "Sanctuary", effects: [{ attr: "statDef", params: { amt: 10 }, target: "self" }] } },
+      positional: { name: "Back Row Support", role: "back-support", position: "back", effects: [{ attr: "statDef", params: { amt: 10 }, target: "self" }] } },
     { name: "5★ glass cannon (too strong)", stars: 5,
       skills: {
         s1: { name: "Rend", cooldown: 0, effects: [{ attr: "damage", params: { mult: 160 }, target: "enemy" }] },
@@ -786,7 +812,7 @@
         s3: { name: "Execution", cooldown: 5, effects: [{ attr: "damage", params: { mult: 450 }, target: "enemy" }, { attr: "stun", params: { turns: 1 }, target: "enemy", chance: 50 }] },
       },
       passive: { name: "Bloodlust", trigger: "always-on", effects: [{ attr: "statAtk", params: { amt: 25 }, target: "self" }] },
-      positional: { name: "Flank", effects: [{ attr: "statAtk", params: { amt: 15 }, target: "self" }] } },
+      positional: { name: "Front Row Damage", role: "front-damage", position: "front", effects: [{ attr: "statAtk", params: { amt: 15 }, target: "self" }] } },
     // A real kit from the web game, rebuilt from generic pieces with its own
     // ladders: Aniani's mirrors (6 max, start full; −1 per hit taken, +1 a turn
     // on the front hex, +2 from S3) feed every hit she makes, and each hit she
@@ -801,14 +827,14 @@
           levels: [...Array.from({ length: 5 }, () => [{ e: 0, k: "mult", add: 10 }, { e: 0, k: "per", add: 5 }]), [{ cooldown: -1 }], [{ cooldown: -1 }]] },
       },
       passive: { name: "Mirrors", trigger: "when-hit", effects: [{ attr: "reflect", params: { share: 25, charges: 1 }, target: "self" }] },
-      positional: { name: "Front: +1 mirror a turn", effects: [] } },
+      positional: { name: "Front Row Damage", role: "front-damage", position: "front", effects: [] } },
     // Toll's passive and positional: both fire on every hit he survives.
     { name: "Toll's passive and positional (on a plain 5★ kit)", stars: 5,
       skills: YARDSTICK.skills,
       passive: { name: "Toll the bell", trigger: "when-hit", effects: [{ attr: "damageDef", params: { mult: 10 }, target: "all-enemies" }] },
-      positional: { name: "Front: ring out", trigger: "when-hit", effects: [{ attr: "healDef", params: { pct: 5 }, target: "all-allies" }] } },
+      positional: { name: "Front Row Tank", role: "front-tank", position: "front", trigger: "when-hit", effects: [{ attr: "healDef", params: { pct: 5 }, target: "all-allies" }] } },
   ];
 
-  window.Rubric = { VERSION, K, SHELF, SLOTS_BY_STARS, COOLDOWN, TARGETS, CONDITIONS, TRIGGERS, COUNTS, SCALES, resHeld, resourcesAt, ATTRIBUTES: Object.values(ATTR), ATTR, CATEGORIES,
+  window.Rubric = { VERSION, K, SHELF, SLOTS_BY_STARS, COOLDOWN, TARGETS, CONDITIONS, TRIGGERS, COUNTS, SCALES, resHeld, resourcesAt, POSITIONS, ROLES, rowOfClass, roleOfClass, positionOf, ATTRIBUTES: Object.values(ATTR), ATTR, CATEGORIES,
     scoreEffect, scoreSkill, usageShares, scoreKit, scoreAt, rawKit, kitAt, skillAt, autoLadder, RUNGS, levelGain, rungShare, YARDSTICK, EXAMPLES, yardstickPT };
 })();

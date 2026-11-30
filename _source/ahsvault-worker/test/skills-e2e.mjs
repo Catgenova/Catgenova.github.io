@@ -231,6 +231,15 @@ await step("builder: a 5★ hero shows goals of 130 and 260, and scores live", a
   const before = await nickPage.textContent(".bl-line .bl-big b");
   await nickPage.fill('.bl-part[data-part="s1"] [data-p="mult"]', "180");
   await until(async () => (await nickPage.textContent(".bl-line .bl-big b")) !== before);
+  // Aniani has no class here, so the positional's role must be picked: not scored, and Save refuses.
+  assert.ok(await nickPage.$('.bl-pos.need'));
+  assert.match(await nickPage.textContent("#blscore"), /Pick the positional's role/);
+  await nickPage.click("#blsave");
+  await until(async () => /Pick the positional's role before saving/.test(await nickPage.textContent("#toasts")));
+  assert.ok(!(google.tab("Kits") || [])[1], "nothing saved");
+  await nickPage.selectOption('[data-f="role"]', "front-damage");
+  await until(async () => !/Pick the positional's role/.test(await nickPage.textContent("#blscore")));
+  assert.equal((await nickPage.textContent('.bl-part[data-part="positional"] .bl-name')).trim(), "Front Row Damage");
   // Build skill 3: a big hit plus a 50% stun; a passive; a positional.
   await nickPage.fill('.bl-part[data-part="s3"] .bl-name', "Shatter");
   await nickPage.click('.bl-part[data-part="s3"] [data-add]');
@@ -421,6 +430,30 @@ await step("builder: a 1★ hero fields skill 1 only, with goals of 70 and 140",
   await nickPage.waitForSelector('.bl-part[data-part="s2"].off');
   assert.deepEqual(await nickPage.$$eval(".bl-goal i", (g) => g.map((x) => x.textContent)), ["70", "140"]);
   assert.equal(await nickPage.$$eval(".bl-part.off", (x) => x.length), 2);
+});
+
+await step("builder: a positional starts in the hero's class row; another row counts at half", async () => {
+  const r = await N("POST", "/api/characters", { name: "Quill", element: "light", stars: 3, class: "backline attack", sect: "" });
+  const id = r.body.character ? r.body.character.id : r.body.id;
+  await nickPage.goto(URL0 + "/builder/" + id); await nickPage.reload();
+  await nickPage.waitForSelector('[data-f="role"]');
+  assert.equal(await nickPage.inputValue('[data-f="role"]'), "back-damage");
+  assert.equal((await nickPage.textContent('.bl-part[data-part="positional"] .bl-name')).trim(), "Back Row Damage");
+  assert.match(await nickPage.textContent('[data-f="role"] option[value="back-damage"]'), /this hero's class/);
+  const pos = '.bl-part[data-part="positional"]';
+  await nickPage.click(`${pos} [data-add]`);
+  const pow = async () => Number((await nickPage.textContent(`${pos} [data-pp="positional"] b`)).replace(/,/g, ""));
+  await until(async () => (await pow()) > 0);
+  const home = await pow();
+  // Same row, other role: priced the same, with a note.
+  await nickPage.selectOption('[data-f="role"]', "back-support");
+  await until(async () => /Back Row Support/.test(await nickPage.textContent('.bl-part[data-part="positional"] .bl-name')));
+  assert.match(await nickPage.textContent("#blscore"), /is Back Row Support, but this hero's class is backline attack/);
+  assert.ok(Math.abs((await pow()) - home) < 0.05);
+  await nickPage.selectOption('[data-f="role"]', "front-tank");
+  await until(async () => /Off this hero's row/.test(await nickPage.textContent("[data-posnote]")));
+  assert.ok(Math.abs((await pow()) - home * 0.5 / 0.9) < 0.2, "off-row counts at 50% instead of 90%");
+  assert.match(await nickPage.textContent("#blscore"), /class puts it in the back row/);
 });
 
 await step("builder on a phone", async () => {

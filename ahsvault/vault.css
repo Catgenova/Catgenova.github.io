@@ -552,3 +552,6 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .bl-reslist input { padding: 3px 6px; margin-top: 2px; text-transform: none; letter-spacing: 0; }
 .bl-held { font-size: 12px; color: var(--muted); padding-bottom: 5px; }
 @media (max-width: 760px) { .bl-reslist li { grid-template-columns: 1fr 1fr; } }
+.bl-pos.need select { border-color: var(--warn); }
+.bl-pos.need { color: var(--warn); }
+.bl-name.ro { flex: 1; padding: 3px 6px; color: var(--ink); font-weight: 500; }
