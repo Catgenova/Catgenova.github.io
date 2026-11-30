@@ -83,17 +83,18 @@
   // ------------------------------------------------------------ resources
   // Things the hero keeps a count of (mirrors, notes, stacks). Riders on any
   // part can count one; the rubric uses the average held.
-  const ctx = () => ({ resources: kit.resources || [] });
+  // Resources at a level, with every gain/lose effect folded in.
+  const ctx = (level = 1) => ({ resources: R.resourcesAt(kit, level) });
   function resPanel() {
     const list = kit.resources || [];
     return `<details class="bl-res"${list.length ? " open" : ""}>
       <summary>Resources <span class="muted">· ${list.length ? list.map((r) => esc(r.name || "unnamed")).join(", ") : "mirrors, notes, stacks… that riders can count"}</span></summary>
-      <p class="muted small">Gained and lost are per turn of the hero's: add up every source (a positional's +1 a turn, a skill's +2 every ~5 turns = +0.4). A resource lost when hit loses about ${R.K.hitsTaken} a turn. It starts full.</p>
+      <p class="muted small">Add <b>Gain a resource</b> and <b>Lose or spend a resource</b> effects to the skills, passive or positional: each counts at how often its part fires (a passive that fires when hit, about ${R.K.hitsTaken} a turn). Use the two "other" boxes only for anything no effect covers. It starts full.</p>
       <ol class="bl-reslist">${list.map((r, i) => `<li data-res="${i}">
         <label>Name<input data-r="name" maxlength="30" value="${esc(r.name)}" placeholder="Mirror"></label>
         <label>Cap<input type="number" data-r="max" min="1" max="99" step="1" value="${esc(r.max)}"></label>
-        <label>Gained a turn<input type="number" data-r="gain" min="0" max="20" step="0.1" value="${esc(r.gain)}"></label>
-        <label>Lost a turn<input type="number" data-r="loss" min="0" max="20" step="0.1" value="${esc(r.loss)}"></label>
+        <label>Other gain a turn<input type="number" data-r="gain" min="0" max="20" step="0.1" value="${esc(r.gain)}"></label>
+        <label>Other loss a turn<input type="number" data-r="loss" min="0" max="20" step="0.1" value="${esc(r.loss)}"></label>
         <span class="bl-held" data-held="${i}"></span>
         <button type="button" class="link danger" data-resdel="${i}" aria-label="Remove resource" title="Remove">✕</button></li>`).join("")}</ol>
       <button type="button" class="tiny" id="blresadd">+ Add resource</button>
@@ -104,7 +105,7 @@
     box.querySelector("#blresadd").onclick = () => {
       kit.resources = kit.resources || [];
       const id = "r" + (kit.resources.reduce((m, r) => Math.max(m, Number(String(r.id).slice(1)) || 0), 0) + 1);
-      kit.resources.push({ id, name: "", max: 6, gain: 1, loss: R.K.hitsTaken });
+      kit.resources.push({ id, name: "", max: 6, gain: 0, loss: 0 });
       redrawRes(true);
     };
     for (const li of box.querySelectorAll("[data-res]")) {
@@ -121,8 +122,11 @@
       }
       li.querySelector("[data-resdel]").onclick = async () => {
         const used = allEffects().filter((e) => e.count === "res:" + r.id).length;
-        if (!(await V.confirmBox({ title: `Remove ${r.name || "this resource"}?`, body: used ? `${used} rider${used === 1 ? " counts" : "s count"} it; they go back to "Something else".` : "Nothing counts it yet.", ok: "Remove" }))) return;
-        for (const e of allEffects()) if (e.count === "res:" + r.id) { e.count = "custom"; }
+        const moves = allEffects().filter((e) => e.res === r.id).length;
+        const body = [used ? `${used} rider${used === 1 ? " counts" : "s count"} it; they go back to "Something else".` : "",
+          moves ? `${moves} gain/lose effect${moves === 1 ? " is" : "s are"} left pointing at nothing (worth 0).` : ""].filter(Boolean).join(" ") || "Nothing uses it yet.";
+        if (!(await V.confirmBox({ title: `Remove ${r.name || "this resource"}?`, body, ok: "Remove" }))) return;
+        for (const e of allEffects()) { if (e.count === "res:" + r.id) e.count = "custom"; if (e.res === r.id) delete e.res; }
         kit.resources = kit.resources.filter((x) => x !== r);
         redrawRes(true);
         refreshCounts();
@@ -139,7 +143,7 @@
   const allEffects = () => [...["s1", "s2", "s3"].flatMap((k) => kit.skills[k].effects || []), ...(kit.passive.effects || []), ...(kit.positional.effects || [])];
   // Redraw the cards whose riders list counts, so new resource names appear.
   function refreshCounts() {
-    for (const [k] of PARTS) if ((partOf(k).effects || []).some((e) => R.ATTR[e.attr] && R.ATTR[e.attr].counts)) rerender(k);
+    for (const [k] of PARTS) if ((partOf(k).effects || []).some((e) => R.ATTR[e.attr] && (R.ATTR[e.attr].counts || R.ATTR[e.attr].resource))) rerender(k);
   }
 
   function partCard(k, label) {
@@ -343,7 +347,7 @@
   // The count a rider works out for itself (extra targets, a resource), or null.
   function autoCount(e) {
     if (String(e.count || "").startsWith("res:")) {
-      const r = (kit.resources || []).find((x) => "res:" + x.id === e.count);
+      const r = R.resourcesAt(kit, 1).find((x) => "res:" + x.id === e.count);
       return r ? () => Math.round(R.resHeld(r) * 10) / 10 : null;
     }
     return R.COUNTS[e.count] && R.COUNTS[e.count].auto ? (x) => R.COUNTS[e.count].auto(x) : null;
@@ -356,6 +360,9 @@
         <select data-e="attr" aria-label="Effect">${attrOptions(a.id)}</select>
         <button type="button" class="link danger" data-del="${i}" aria-label="Remove effect" title="Remove">✕</button>
       </div>
+      ${a.resource ? `<label class="bl-counts">Resource<select data-e="res">${(kit.resources || []).length
+        ? `${e.res ? "" : `<option value="" selected>Pick one</option>`}${kit.resources.map((r) => `<option value="${esc(r.id)}"${e.res === r.id ? " selected" : ""}>${esc(r.name || "Unnamed resource")}</option>`).join("")}`
+        : `<option value="">Add one in Resources first</option>`}</select></label>` : ""}
       ${a.counts ? `<label class="bl-counts">Adds<select data-e="scale">${Object.entries(R.SCALES).map(([c, d]) => `<option value="${c}"${c === (e.scale || "atk") ? " selected" : ""}>${esc(d.label)}</option>`).join("")}</select></label>` : ""}
       ${a.counts ? `<label class="bl-counts">Counts<select data-e="count">
         ${(kit.resources || []).length ? `<optgroup label="This hero's resources">${kit.resources.map((r) => `<option value="res:${esc(r.id)}"${e.count === "res:" + r.id ? " selected" : ""}>${esc(r.name || "Unnamed resource")} held</option>`).join("")}</optgroup>` : ""}
@@ -422,7 +429,7 @@
       (p.effects || []).forEach((e, i) => {
         const out = root.querySelector(`[data-out="${k}:${i}"]`);
         if (!out) return;
-        const e1 = R.scoreEffect(lo.effects[i], ctx()), e2 = R.scoreEffect(hi.effects[i], ctx());
+        const e1 = R.scoreEffect(lo.effects[i], ctx(1)), e2 = R.scoreEffect(hi.effects[i], ctx("max"));
         out.innerHTML = `<span class="num">${n0(e1.pp)} PP</span>${k.startsWith("s") ? `<span class="muted"> → </span><span class="num">${n0(e2.pp)}</span>` : ""} <span class="muted">· ${esc(e1.text)}${k.startsWith("s") && e2.text !== e1.text ? ` <span class="sk-up">→ ${esc(e2.text)}</span>` : ""}</span>`;
       });
     }
@@ -430,16 +437,20 @@
       const sk = kit.skills[k];
       for (const el of root.querySelectorAll(`[data-lvpp^="${k}:"]`)) {
         const lv = Number(el.dataset.lvpp.split(":")[1]);
-        el.textContent = `${n0(R.scoreSkill(R.skillAt(sk, k, lv, share()).skill, ctx()).pp)} PP`;
+        el.textContent = `${n0(R.scoreSkill(R.skillAt(sk, k, lv, share()).skill, ctx(lv)).pp)} PP`;
       }
       const sum = root.querySelector(`[data-upsum="${k}"]`);
-      if (sum) sum.textContent = `· ${n0(R.scoreSkill(R.skillAt(sk, k, 1, share()).skill, ctx()).pp)} → ${n0(R.scoreSkill(R.skillAt(sk, k, "max", share()).skill, ctx()).pp)} PP per use`;
+      if (sum) sum.textContent = `· ${n0(R.scoreSkill(R.skillAt(sk, k, 1, share()).skill, ctx(1)).pp)} → ${n0(R.scoreSkill(R.skillAt(sk, k, "max", share()).skill, ctx("max")).pp)} PP per use`;
     }
     const rs = root.querySelector(".bl-res summary .muted");
     if (rs && (kit.resources || []).length) rs.textContent = "· " + kit.resources.map((r) => r.name || "unnamed").join(", ");
-    (kit.resources || []).forEach((r, i) => {
+    const r1 = R.resourcesAt(kit, 1), rx = R.resourcesAt(kit, "max");
+    r1.forEach((r, i) => {
       const el = root.querySelector(`[data-held="${i}"]`);
-      if (el) el.innerHTML = `≈ <b class="num">${n0(R.resHeld(r))}</b> held on average`;
+      if (!el) return;
+      const m = rx[i], fe = r.fromEffects;
+      el.innerHTML = `≈ <b class="num">${n0(R.resHeld(r))}</b>${Math.abs(R.resHeld(m) - R.resHeld(r)) >= 0.05 ? ` → <b class="num">${n0(R.resHeld(m))}</b>` : ""} held
+        <span class="muted">· +${n0(r.gain)} / −${n0(r.loss)} a turn${fe.gain || fe.loss ? ` (effects +${n0(fe.gain)} / −${n0(fe.loss)})` : ""}</span>`;
     });
     for (const card of root.querySelectorAll(".bl-part")) {
       const p = partOf(card.dataset.part);
@@ -498,6 +509,8 @@
           if (Array.isArray(p.levels)) p.levels = p.levels.map((r) => r.filter((c) => c.e === undefined || c.e !== j).map((c) => (c.e > j ? { ...c, e: c.e - 1 } : c)));
           rerender(k);
         };
+        const rSel = li.querySelector('[data-e="res"]');
+        if (rSel) rSel.onchange = () => { if (rSel.value) e.res = rSel.value; else delete e.res; score(); };
         const scSel = li.querySelector('[data-e="scale"]');
         if (scSel) scSel.onchange = () => {
           e.scale = scSel.value;
@@ -522,6 +535,7 @@
           e.target = ["damage", "rider", "debuff", "control"].includes(a.cat) || ["oilslicked", "mark", "reposition"].includes(a.id) ? "enemy" : a.cat === "stat" ? "self" : "ally";
           if (a.chance) e.chance = 50; else delete e.chance;
           if (a.counts) { e.count = "extra-targets"; e.scale = "atk"; } else { delete e.count; delete e.scale; }
+          if (a.resource) { e.target = "self"; if ((kit.resources || [])[0] && !e.res) e.res = kit.resources[0].id; } else delete e.res;
           // Custom levels that grew a number this attribute doesn't have now grow its first one.
           const j = Number(li.dataset.i);
           if (Array.isArray(p.levels)) for (const r of p.levels) for (const c of r) {

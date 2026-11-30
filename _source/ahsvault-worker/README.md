@@ -132,8 +132,11 @@ star level, while any single skill can still be unusual.
     (`c###_slug_icon_s1.png`), and can be requested on the Tasks board.
   - Resources (mirrors, notes, stacks…) are kept on the kit as
     `resources: [{ id, name, max, gain, loss }]`, gained and lost per turn of
-    the hero's. A "+% per counted thing" rider can count one; it uses the
-    average held (near the cap if it refills as fast as it drains, else
+    the hero's. "Gain a resource" and "Lose or spend a resource" effects on
+    any part add to those at how often the part fires (skill usage share,
+    passive/positional trigger rate) × the effect's condition; `gain`/`loss`
+    on the resource are only extra, typed-in flow. A "+% per counted thing"
+    rider can count one; it uses the average held (near the cap if it refills as fast as it drains, else
     gain ÷ loss of the cap, × 0.85).
   - Each skill has an Upgrades panel. Standard shows the rubric's ladder
     level by level. Customize copies it into the skill's own `levels`, where

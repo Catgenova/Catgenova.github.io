@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-11-30.6";
+  const VERSION = "2026-11-30.7";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -362,6 +362,15 @@
     { id: "drawback", cat: "combo", game: "Andrew (−DEF), Necros fallback", label: "Cost: hand-priced drawback", params: [P("pp", "PP it costs", 20, 1, 300)],
       value: (p) => -Number(p.pp), text: (p) => `drawback worth −${p.pp} PP` },
 
+    // ---------------------------------------------------------- resources
+    // Moving one of the kit's own resources. Worth nothing by itself: the value
+    // shows up in whatever counts the resource. Each one is folded into the
+    // resource's gain or loss per turn, at how often its part fires.
+    { id: "resGain", cat: "resource", game: "mirrors (Aniani), Long Note (Aster), pouch/orb", label: "Gain a resource", resource: "gain",
+      params: [P("amt", "amount", 1, 0.5, 20, 0.5)], value: () => 0, text: (p) => `gain ${n1(p.amt)} ${p.resName || "(pick a resource)"}` },
+    { id: "resLose", cat: "resource", game: "mirror broken when hit, notes lost", label: "Lose or spend a resource", resource: "loss",
+      params: [P("amt", "amount", 1, 0.5, 20, 0.5)], value: () => 0, text: (p) => `lose ${n1(p.amt)} ${p.resName || "(pick a resource)"}` },
+
     // ---------------------------------------------------------- hard control
     { id: "stun", cat: "control", game: "stun", label: "Stun", params: [TURNS(1, 3)],
       chance: true, value: (p) => K.allyTurn * p.turns, text: (p) => `stun ${turnsTxt(p.turns)}` },
@@ -417,7 +426,7 @@
       value: (p) => Number(p.pp), text: () => `signature effect (hand-priced: needs testing)` },
   ];
   const ATTR = Object.fromEntries(ATTRIBUTES.map((a) => [a.id, { source: "core", ...a }]));
-  const CATEGORIES = { damage: "Damage", rider: "Damage riders", heal: "Healing & protection", buff: "Buffs", debuff: "Debuffs", combo: "Combos & amplifiers",
+  const CATEGORIES = { resource: "Resources", damage: "Damage", rider: "Damage riders", heal: "Healing & protection", buff: "Buffs", debuff: "Debuffs", combo: "Combos & amplifiers",
     control: "Hard control", tempo: "Tempo", board: "Board & bodies", stat: "Standing stats", signature: "Signature" };
 
   // ------------------------------------------------------------------ scoring
@@ -474,6 +483,10 @@
       if (c.auto) p.count = c.auto(e);
       const sc = SCALES[e.scale] || SCALES.atk;
       p.unit = sc.unit(); p.adds = sc.adds;
+    }
+    if (attr.resource) {
+      const r = ((ctx && ctx.resources) || []).find((x) => x.id === e.res);
+      if (r) { const nm = String(r.name || "charge").trim().toLowerCase() || "charge"; p.resName = Number(p.amt) === 1 ? nm : nm.endsWith("s") ? nm : nm + "s"; }
     }
     const base = attr.value(p);
     const tgt = TARGETS[e.target] || TARGETS[attr.cat === "damage" || attr.cat === "debuff" || attr.cat === "control" ? "enemy" : "self"];
@@ -589,12 +602,41 @@
   }
 
   // The whole kit → per-turn PP and its parts (unnormalized).
-  function rawKit(kit) {
-    const ctx = { resources: kit.resources || [] };
+  // How often each part fires per turn of the hero's.
+  const trig = (part) => TRIGGERS[(part && part.trigger) || "always-on"] || TRIGGERS["always-on"];
+  function partRates(kit) {
     const stars = Number(kit.stars) || 3;
     const slots = SLOTS_BY_STARS[stars] || SLOTS_BY_STARS[3];
     const cds = Object.fromEntries(slots.map((s) => [s, s === "s1" ? 0 : Number((kit.skills && kit.skills[s] && kit.skills[s].cooldown) || 0)]));
     const shares = usageShares(slots, cds);
+    return { stars, slots, cds, shares, pRate: trig(kit.passive).rate, qRate: trig(kit.positional).rate * K.occupancy };
+  }
+  // The kit's resources with every gain/lose effect folded in: `gain` and
+  // `loss` become the typed-in base plus each effect's amount × how often its
+  // part fires × its condition. `fromEffects` keeps the folded-in part.
+  function resourcesOf(kit, rates) {
+    const list = (kit.resources || []).map((r) => ({ ...r, base: { gain: Number(r.gain) || 0, loss: Number(r.loss) || 0 }, fromEffects: { gain: 0, loss: 0 } }));
+    if (!list.length) return list;
+    const rt = rates || partRates(kit);
+    const parts = [...rt.slots.map((s) => [kit.skills && kit.skills[s], rt.shares[s]]), [kit.passive, rt.pRate], [kit.positional, rt.qRate]];
+    for (const [part, rate] of parts) for (const e of (part && part.effects) || []) {
+      const a = ATTR[e.attr];
+      if (!a || !a.resource || e.locked) continue;
+      const r = list.find((x) => x.id === e.res);
+      if (!r) continue;
+      const amt = Number(paramsOf(a, e.params).amt) || 0;
+      r.fromEffects[a.resource] += amt * rate * (CONDITIONS[e.condition] || CONDITIONS.always).up;
+    }
+    for (const r of list) { r.gain = r.base.gain + r.fromEffects.gain; r.loss = r.base.loss + r.fromEffects.loss; }
+    return list;
+  }
+  // A kit's resources at a level (usage shares and unlocks change with level).
+  const resourcesAt = (kit, level) => resourcesOf(kitAt(kit, level));
+
+  function rawKit(kit) {
+    const rt = partRates(kit);
+    const { stars, slots, cds, shares } = rt;
+    const ctx = { resources: resourcesOf(kit, rt) };
     const skills = {};
     let active = 0, control = 0;
     for (const s of slots) {
@@ -603,9 +645,8 @@
       active += sc.pp * shares[s];
       control += sc.effects.filter((x) => x.cat === "control").reduce((n, x) => n + x.pp, 0) * shares[s];
     }
-    const trig = (part) => TRIGGERS[(part && part.trigger) || "always-on"] || TRIGGERS["always-on"];
-    const passive = scoreSkill(kit.passive, ctx), pRate = trig(kit.passive).rate;
-    const positional = scoreSkill(kit.positional, ctx), qRate = trig(kit.positional).rate * K.occupancy;
+    const passive = scoreSkill(kit.passive, ctx), pRate = rt.pRate;
+    const positional = scoreSkill(kit.positional, ctx), qRate = rt.qRate;
     return { stars, slots, shares, skills, active, control, passive: { ...passive, rate: pRate, perTurn: passive.pp * pRate },
       positional: { ...positional, rate: qRate, perTurn: positional.pp * qRate }, perTurn: active + passive.pp * pRate + positional.pp * qRate };
   }
@@ -748,6 +789,6 @@
       positional: { name: "Front: ring out", trigger: "when-hit", effects: [{ attr: "healDef", params: { pct: 5 }, target: "all-allies" }] } },
   ];
 
-  window.Rubric = { VERSION, K, SHELF, SLOTS_BY_STARS, COOLDOWN, TARGETS, CONDITIONS, TRIGGERS, COUNTS, SCALES, resHeld, ATTRIBUTES: Object.values(ATTR), ATTR, CATEGORIES,
+  window.Rubric = { VERSION, K, SHELF, SLOTS_BY_STARS, COOLDOWN, TARGETS, CONDITIONS, TRIGGERS, COUNTS, SCALES, resHeld, resourcesAt, ATTRIBUTES: Object.values(ATTR), ATTR, CATEGORIES,
     scoreEffect, scoreSkill, usageShares, scoreKit, scoreAt, rawKit, kitAt, skillAt, autoLadder, RUNGS, levelGain, rungShare, YARDSTICK, EXAMPLES, yardstickPT };
 })();

@@ -382,6 +382,20 @@ await step("builder: a per-count rider says what it counts", async () => {
   // Draining faster than she refills lowers it everywhere at once.
   await nickPage.fill('[data-res="0"] [data-r="loss"]', "2.8");
   await until(async () => (await nickPage.inputValue(`${card} [data-p="count"]`)) === "2.6");
+  // Now from effects instead: the positional gains 1 a turn (×0.9 in its hex),
+  // the passive loses 1 when hit (≈1.2 a turn). 6 × 0.9/1.2 × 0.85 ≈ 3.8.
+  await nickPage.fill('[data-res="0"] [data-r="gain"]', "0");
+  await nickPage.fill('[data-res="0"] [data-r="loss"]', "0");
+  const pos = '.bl-part[data-part="positional"]', pas = '.bl-part[data-part="passive"]';
+  await nickPage.selectOption(`${pos} [data-f="trigger"]`, "turn-start");
+  await nickPage.click(`${pos} [data-add]`);
+  await nickPage.selectOption(`${pos} .bl-eff[data-i="0"] [data-e="attr"]`, "resGain");
+  assert.equal(await nickPage.inputValue(`${pos} [data-e="res"]`), "r1");
+  await nickPage.click(`${pas} [data-add]`);
+  await nickPage.selectOption(`${pas} .bl-eff[data-i="1"] [data-e="attr"]`, "resLose");
+  await until(async () => (await nickPage.inputValue(`${card} [data-p="count"]`)) === "3.8");
+  assert.match(await nickPage.textContent('[data-held="0"]'), /\+0\.9 \/ −1\.2 a turn \(effects \+0\.9 \/ −1\.2\)/);
+  assert.match(await nickPage.textContent('[data-out="passive:1"]'), /lose 1 mirror/);
   await shot(nickPage, "sk-13-resources");
   // Removing the resource asks, and the rider falls back to "Something else".
   await nickPage.click('[data-resdel="0"]');
