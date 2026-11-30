@@ -284,8 +284,12 @@
         <select data-e="attr" aria-label="Effect">${attrOptions(a.id)}</select>
         <button type="button" class="link danger" data-del="${i}" aria-label="Remove effect" title="Remove">✕</button>
       </div>
+      ${a.counts ? `<label class="bl-counts">Counts<select data-e="count">${Object.entries(R.COUNTS).map(([c, d]) => `<option value="${c}"${c === (e.count || "custom") ? " selected" : ""}>${esc(d.label)}</option>`).join("")}</select></label>` : ""}
       <div class="bl-params">
-        ${a.params.map((d) => `<label>${esc(d.label)}<input type="number" data-p="${d.k}" min="${d.min}" max="${d.max}" step="${d.step || 1}" value="${esc(val(d))}"></label>`).join("")}
+        ${a.params.map((d) => {
+          const auto = a.counts && d.k === "count" && R.COUNTS[e.count] && R.COUNTS[e.count].auto;
+          return `<label>${esc(d.label)}<input type="number" data-p="${d.k}" min="${d.min}" max="${d.max}" step="${d.step || 1}" value="${esc(auto ? auto(e) : val(d))}"${auto ? ` disabled title="Worked out from Affects"` : ""}></label>`;
+        }).join("")}
         <label>Affects<select data-e="target">${Object.entries(R.TARGETS).map(([t, d]) => `<option value="${t}"${t === e.target ? " selected" : ""}>${esc(d.label)}</option>`).join("")}</select></label>
         <label>When<select data-e="condition">${Object.entries(R.CONDITIONS).map(([t, d]) => `<option value="${t}"${t === (e.condition || "always") ? " selected" : ""}>${esc(d.label)}</option>`).join("")}</select></label>
         ${a.chance ? `<label>Chance %<input type="number" data-e="chance" min="1" max="100" value="${esc(e.chance === undefined ? 50 : e.chance)}"></label>` : ""}
@@ -405,6 +409,13 @@
           if (Array.isArray(p.levels)) p.levels = p.levels.map((r) => r.filter((c) => c.e === undefined || c.e !== j).map((c) => (c.e > j ? { ...c, e: c.e - 1 } : c)));
           rerender(k);
         };
+        const cSel = li.querySelector('[data-e="count"]');
+        if (cSel) cSel.onchange = () => {
+          const c = R.COUNTS[cSel.value];
+          e.count = cSel.value;
+          if (!c.auto) { e.params = e.params || {}; e.params.count = c.typical; }
+          rerender(k, Number(li.dataset.i));
+        };
         const fromSel = li.querySelector('[data-e="from"]');
         if (fromSel) fromSel.onchange = () => { const v = Number(fromSel.value); if (v > 1) e.from = v; else delete e.from; rerender(k); };
         li.querySelector('[data-e="attr"]').onchange = (ev) => {
@@ -412,6 +423,7 @@
           e.attr = a.id; e.params = Object.fromEntries(a.params.map((d) => [d.k, d.def]));
           e.target = ["damage", "rider", "debuff", "control"].includes(a.cat) || ["oilslicked", "mark", "reposition"].includes(a.id) ? "enemy" : a.cat === "stat" ? "self" : "ally";
           if (a.chance) e.chance = 50; else delete e.chance;
+          if (a.counts) e.count = "extra-targets"; else delete e.count;
           // Custom levels that grew a number this attribute doesn't have now grow its first one.
           const j = Number(li.dataset.i);
           if (Array.isArray(p.levels)) for (const r of p.levels) for (const c of r) {
@@ -421,7 +433,13 @@
           }
           rerender(k, j);
         };
-        for (const sel of li.querySelectorAll('select[data-e="target"], select[data-e="condition"]')) sel.onchange = () => { e[sel.dataset.e] = sel.value; score(); };
+        for (const sel of li.querySelectorAll('select[data-e="target"], select[data-e="condition"]')) sel.onchange = () => {
+          e[sel.dataset.e] = sel.value;
+          const auto = R.ATTR[e.attr].counts && R.COUNTS[e.count] && R.COUNTS[e.count].auto;
+          const inp = li.querySelector('[data-p="count"]');
+          if (auto && inp) inp.value = auto(e);
+          score();
+        };
         const ch = li.querySelector('[data-e="chance"]');
         if (ch) ch.addEventListener("input", () => { e.chance = Math.max(1, Math.min(100, Number(ch.value) || 50)); score(); });
         for (const inp of li.querySelectorAll("[data-p]")) inp.addEventListener("input", () => {

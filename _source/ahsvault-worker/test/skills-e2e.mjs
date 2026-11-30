@@ -344,6 +344,25 @@ await step("builder: custom upgrades and an effect that unlocks at a level", asy
   await until(async () => /standard/.test(await nickPage.textContent('.bl-up[data-up="s3"] summary')));
 });
 
+await step("builder: a per-count rider says what it counts", async () => {
+  const card = '.bl-part[data-part="s2"]';
+  await nickPage.click(`${card} [data-add]`);
+  await nickPage.selectOption(`${card} .bl-eff[data-i="0"] [data-e="attr"]`, "perCount");
+  // Default: extra targets, worked out from Affects.
+  assert.equal(await nickPage.inputValue(`${card} [data-e="count"]`), "extra-targets");
+  assert.equal(await nickPage.isDisabled(`${card} [data-p="count"]`), true);
+  await nickPage.selectOption(`${card} [data-e="target"]`, "all-enemies");
+  await until(async () => (await nickPage.inputValue(`${card} [data-p="count"]`)) === "6");
+  assert.match(await nickPage.textContent('[data-out="s2:0"]'), /per extra target \(≈6\)/);
+  // Something else: pick deaths, its typical count fills in and stays editable.
+  await nickPage.selectOption(`${card} [data-e="count"]`, "deaths");
+  await until(async () => (await nickPage.inputValue(`${card} [data-p="count"]`)) === "2");
+  assert.equal(await nickPage.isDisabled(`${card} [data-p="count"]`), false);
+  await nickPage.fill(`${card} [data-p="count"]`, "3");
+  await until(async () => /per death this battle \(≈3\)/.test(await nickPage.textContent('[data-out="s2:0"]')));
+  await shot(nickPage, "sk-12-counts");
+});
+
 await step("builder: a 1★ hero fields skill 1 only, with goals of 70 and 140", async () => {
   await N("POST", "/api/characters", { name: "Pip", element: "wind", stars: 1, sect: "" });
   await nickPage.goto(URL0 + "/builder"); await nickPage.reload();

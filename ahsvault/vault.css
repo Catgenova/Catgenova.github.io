@@ -540,3 +540,6 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .bl-chg.edit select, .bl-chg.edit input { width: auto; padding: 2px 4px; font-size: 12px; }
 .bl-chg.edit input { width: 64px; }
 @media (max-width: 760px) { .bl-lv { grid-template-columns: 36px 60px minmax(0, 1fr); } }
+.bl-counts { display: block; margin: 6px 0 0; font-size: 10px; }
+.bl-counts select { margin-top: 2px; padding: 3px 6px; text-transform: none; letter-spacing: 0; }
+.bl-params input:disabled { color: var(--muted); opacity: .8; }

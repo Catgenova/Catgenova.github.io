@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-11-30.4";
+  const VERSION = "2026-11-30.5";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -218,9 +218,11 @@
       value: (p) => K.hit * pct(p.hit) * pct(p.amt) * K.defBreak, text: (p) => `ignores ${p.amt}% DEF on a ${p.hit}% ATK hit` },
     { id: "critAdd", cat: "rider", game: "critAdd", label: "Rider: + crit chance on this hit", params: [P("amt", "% crit chance", 20, 5, 100, 5), P("hit", "% ATK of the hit it rides", 100, 10, 1000, 10)],
       value: (p) => K.hit * pct(p.hit) * pct(p.amt) * K.critMult, text: (p) => `+${p.amt}% crit chance on a ${p.hit}% ATK hit` },
+    // What it counts is the effect's `count` (a COUNTS key); picking one sets
+    // the expected count to that thing's typical number on a full board.
     { id: "perCount", cat: "rider", game: "perTarget, perDeath, perAlly, perDebuff, perMirror", label: "Rider: + % ATK per counted thing",
-      params: [P("add", "% ATK per count", 10, 1, 100), P("count", "expected count", 2, 0.5, 10, 0.5)],
-      value: (p) => K.hit * pct(p.add) * p.count, text: (p) => `+${p.add}% ATK per count (≈${p.count}: extra targets, deaths, allies, debuffs or mirrors)` },
+      counts: true, ladder: ["add"], params: [P("add", "% ATK per count", 10, 1, 100), P("count", "expected count", 2, 0, 12, 0.5)],
+      value: (p) => K.hit * pct(p.add) * p.count, text: (p) => `+${p.add}% ATK per ${p.what || "counted thing"} (≈${n1(p.count)})` },
     { id: "bonusVs", cat: "rider", game: "bonusVs, bonusWhen, bonusPosition", label: "Rider: × damage when a condition holds",
       params: [P("mult", "damage ×, as %", 150, 110, 500, 10), P("hit", "% ATK of the hit it rides", 100, 10, 1000, 10)],
       value: (p) => K.hit * pct(p.hit) * (pct(p.mult) - 1), text: (p) => `×${n1(pct(p.mult))} damage on a ${p.hit}% ATK hit (set the condition)` },
@@ -417,6 +419,24 @@
     control: "Hard control", tempo: "Tempo", board: "Board & bodies", stat: "Standing stats", signature: "Signature" };
 
   // ------------------------------------------------------------------ scoring
+  // Things a "per counted thing" rider can count, with their typical number
+  // on a full 7 v 7 board. `auto` ones are worked out from the effect itself.
+  const COUNTS = {
+    "extra-targets": { label: "Each target after the first", per: "extra target", auto: (e) => Math.max(0, ((TARGETS[e.target] || TARGETS.enemy).n || 1) - 1) },
+    "target-debuffs": { label: "Debuffs on the target", per: "debuff on the target", typical: 1.5 },
+    "target-dots": { label: "DoTs (burn, poison) on the target", per: "DoT on the target", typical: 1.5 },
+    "target-cooldowns": { label: "Target's skills on cooldown", per: "target skill on cooldown", typical: 1.5 },
+    "caster-buffs": { label: "Buffs on the caster", per: "buff on the caster", typical: 1.5 },
+    "caster-debuffs": { label: "Debuffs on the caster", per: "debuff on the caster", typical: 1 },
+    "charges": { label: "Charges it holds (mirrors, notes, stacks)", per: "charge held", typical: 3 },
+    "deaths": { label: "Deaths this battle (both sides)", per: "death this battle", typical: 2 },
+    "living-allies": { label: "Living allies (counting itself)", per: "living ally", typical: 5.5 },
+    "living-enemies": { label: "Living enemies", per: "living enemy", typical: 5 },
+    "burning-enemies": { label: "Burning enemies", per: "burning enemy", typical: 1.5 },
+    "debuffed-enemies": { label: "Debuffed enemies", per: "debuffed enemy", typical: 2.5 },
+    "slow-enemies": { label: "Enemies under 50% action bar", per: "enemy under 50% action bar", typical: 2.5 },
+    "custom": { label: "Something else (set the count)", per: "counted thing", typical: 2 },
+  };
   function paramsOf(attr, given) {
     const p = {};
     for (const d of attr.params) p[d.k] = given && given[d.k] !== undefined && given[d.k] !== "" ? Number(given[d.k]) : d.def;
@@ -428,6 +448,11 @@
     const attr = ATTR[e.attr];
     if (!attr) return { pp: 0, error: `unknown attribute ${e.attr}` };
     const p = paramsOf(attr, e.params);
+    if (attr.counts) {
+      const c = COUNTS[e.count] || COUNTS.custom;
+      p.what = c.per;
+      if (c.auto) p.count = c.auto(e);
+    }
     const base = attr.value(p);
     const tgt = TARGETS[e.target] || TARGETS[attr.cat === "damage" || attr.cat === "debuff" || attr.cat === "control" ? "enemy" : "self"];
     let w = tgt.w();
@@ -700,6 +725,6 @@
       positional: { name: "Front: ring out", trigger: "when-hit", effects: [{ attr: "healDef", params: { pct: 5 }, target: "all-allies" }] } },
   ];
 
-  window.Rubric = { VERSION, K, SHELF, SLOTS_BY_STARS, COOLDOWN, TARGETS, CONDITIONS, TRIGGERS, ATTRIBUTES: Object.values(ATTR), ATTR, CATEGORIES,
+  window.Rubric = { VERSION, K, SHELF, SLOTS_BY_STARS, COOLDOWN, TARGETS, CONDITIONS, TRIGGERS, COUNTS, ATTRIBUTES: Object.values(ATTR), ATTR, CATEGORIES,
     scoreEffect, scoreSkill, usageShares, scoreKit, scoreAt, rawKit, kitAt, skillAt, autoLadder, RUNGS, levelGain, rungShare, YARDSTICK, EXAMPLES, yardstickPT };
 })();
