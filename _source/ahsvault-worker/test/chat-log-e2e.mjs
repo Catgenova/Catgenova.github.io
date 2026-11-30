@@ -191,6 +191,40 @@ await step("Sitelog page: newest first, filters, links open the change", async (
   await nickPage.waitForSelector(".toast:has-text('is archived')");
 });
 
+await step("Sitelog badge: only the other person's changes, cleared by opening it", async () => {
+  await nickPage.setViewportSize({ width: 1280, height: 860 });
+  await nickPage.goto("http://localhost:8080/ahsvault/#/log");   // seen: everything so far
+  await nickPage.waitForSelector(".lg-row");
+  await nickPage.click("nav >> text=Characters");
+  await N("PUT", "/api/characters/c001", { sect: "Nick's own edit" });  // Nick's own: no badge
+  await nickPage.click("nav >> text=Narration");
+  await nickPage.waitForTimeout(2500);
+  assert.equal(await nickPage.locator('#nav a[data-nav="log"] .nav-badge').count(), 0);
+  await E("PUT", "/api/characters/c001", { sect: "Erik's edit" });
+  await E("POST", "/api/tasks", { char: "c001", slots: ["idle"] });
+  await nickPage.click("nav >> text=Characters");
+  await nickPage.waitForSelector('#nav a[data-nav="log"] .nav-badge:has-text("2")', { timeout: 8000 });
+  assert.equal(await nickPage.locator('#nav a[data-nav="chat"] .nav-badge').count(), 0); // no unread chat
+  await shot(nickPage, "cl-06-badges");
+  await nickPage.click('#nav a[data-nav="log"]');
+  await nickPage.waitForSelector(".lg-row");
+  await nickPage.waitForTimeout(300);
+  assert.equal(await nickPage.locator('#nav a[data-nav="log"] .nav-badge').count(), 0);
+  await nickPage.click("nav >> text=Characters");
+  await nickPage.waitForTimeout(2500);
+  assert.equal(await nickPage.locator('#nav a[data-nav="log"] .nav-badge').count(), 0);
+  // Erik doesn't get a chat badge for his own messages
+  await erikPage.goto("http://localhost:8080/ahsvault/#/chat");
+  await erikPage.fill("#chtext", "Pushed the new sect name.");
+  await erikPage.press("#chtext", "Enter");
+  await erikPage.waitForSelector(".ch-msg.mine:not(.pending) >> text=new sect name");
+  await erikPage.click("nav >> text=Characters");
+  await erikPage.waitForTimeout(2500);
+  assert.equal(await erikPage.locator('#nav a[data-nav="chat"] .nav-badge').count(), 0);
+  await nickPage.click("nav >> text=Narration");
+  await nickPage.waitForSelector('#nav a[data-nav="chat"] .nav-badge:has-text("1")', { timeout: 8000 });
+});
+
 await step("a task link from the log opens that card", async () => {
   const t = (await E("POST", "/api/tasks", { char: "c001", slots: ["death"] })).body.task;
   await nickPage.goto("http://localhost:8080/ahsvault/#/log");

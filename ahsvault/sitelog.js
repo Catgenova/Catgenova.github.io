@@ -33,6 +33,7 @@
   async function load() {
     const [res] = await Promise.all([V.api("/api/log?limit=500"), V.load(true)]);
     entries = res.entries; total = res.total;
+    if (root) V.logSeen(total); // looking at it clears the badge
   }
 
   function draw() {

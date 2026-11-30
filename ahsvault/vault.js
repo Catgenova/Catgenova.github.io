@@ -849,17 +849,17 @@
     };
   }
 
-  // ------------------------------------------------------------ unread chat
-  // The nav's Chat tab shows how many messages the other person sent since you
-  // last had the chat open. "Seen" is kept per browser and per account.
-  const seenKey = () => "ahsvault.chatSeen." + (session ? session.email : "");
-  const readSeen = () => { try { const v = localStorage.getItem(seenKey()); return v === null ? null : Number(v); } catch { return null; } };
-  function chatSeen(total) {
-    try { localStorage.setItem(seenKey(), String(total)); } catch { /* private mode */ }
-    chatBadge(0);
-  }
-  function chatBadge(n) {
-    const a = $('#nav a[data-nav="chat"]');
+  // ------------------------------------------------------------ unread badges
+  // Chat and Sitelog tabs in the nav show how many messages / changes the OTHER
+  // person made since you last had that tab open; your own never count.
+  // "Seen" is a running count per tab, kept per browser and per account.
+  const seenKey = (k) => `ahsvault.${k}Seen.` + (session ? session.email : "");
+  const readSeen = (k) => { try { const v = localStorage.getItem(seenKey(k)); return v === null ? null : Number(v); } catch { return null; } };
+  const writeSeen = (k, n) => { try { localStorage.setItem(seenKey(k), String(n)); } catch { /* private mode */ } };
+  function chatSeen(total) { writeSeen("chat", total); navBadge("chat", 0); }
+  function logSeen(total) { writeSeen("log", total); navBadge("log", 0); }
+  function navBadge(key, n) {
+    const a = $(`#nav a[data-nav="${key}"]`);
     if (!a) return;
     let b = a.querySelector(".nav-badge");
     if (!n) { if (b) b.remove(); return; }
@@ -867,21 +867,33 @@
     b.textContent = n > 99 ? "99+" : String(n);
     b.setAttribute("aria-label", `${n} unread`);
   }
-  async function checkChat() {
-    if (!session || !API || document.visibilityState !== "visible" || location.hash.startsWith("#/chat")) return;
-    try {
-      const seen = readSeen() || 0; // never opened here: everything from the other person is unread
-      const r = await api(`/api/chat?after=${seen}`);
-      chatBadge(r.messages.filter((m) => m.by !== session.email).length);
-    } catch { /* quiet */ }
+  async function checkBadges() {
+    if (!session || !API || document.visibilityState !== "visible") return;
+    const on = (p) => location.hash.startsWith("#/" + p);
+    if (!on("chat")) {
+      try {
+        const seen = readSeen("chat") || 0; // never opened here: everything from the other person is unread
+        const r = await api(`/api/chat?after=${seen}`);
+        navBadge("chat", r.messages.filter((m) => m.by !== session.email).length);
+      } catch { /* quiet */ }
+    }
+    if (!on("log")) {
+      try {
+        const r = await api("/api/log?limit=200");
+        const seen = readSeen("log");
+        if (seen === null) { logSeen(r.total); return; } // first run here: history so far counts as seen
+        // entries come newest first; entry i is change number total-1-i
+        navBadge("log", r.entries.filter((e, i) => r.total - 1 - i >= seen && e.by !== session.email).length);
+      } catch { /* quiet */ }
+    }
   }
-  setInterval(checkChat, 45000);
-  window.addEventListener("hashchange", () => setTimeout(checkChat, 1500));
-  setTimeout(checkChat, 2500);
+  setInterval(checkBadges, 45000);
+  window.addEventListener("hashchange", () => setTimeout(checkBadges, 1500));
+  setTimeout(checkBadges, 2500);
 
   // What the Storymap (storymap.js) uses from here.
   window.Vault = {
-    api, load, fileURL, assetsOf, toast, confirmBox, chatSeen,
+    api, load, fileURL, assetsOf, toast, confirmBox, chatSeen, logSeen,
     state: () => state,
     session: () => session,
     newScene: (stage, phase) => { pendingStage = stage; location.hash = `#/scene/new/${phase === "post" ? "post" : "pre"}`; },
