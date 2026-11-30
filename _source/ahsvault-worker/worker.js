@@ -37,6 +37,8 @@
 // is everything in the vault. Files added to the folder by hand in Drive are
 // invisible to it.
 
+// Shown on the Worker's front page, so anyone can check which version is deployed.
+const BUILD = "2026-11-30 portraits-talk";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -127,7 +129,8 @@ async function route(request, env, url) {
 
   if (path === "/" && method === "GET") {
     const connected = !!(await kvOf(env).get("google:refresh"));
-    return new Response(`AH Vault worker. Google account ${connected ? "connected" : "NOT connected: open /setup"}.\n`,
+    return new Response(`AH Vault worker, build ${BUILD}. Google account ${connected ? "connected" : "NOT connected: open /setup"}.\n` +
+      `Art slots: ${SLOTS.join(", ")}\n`,
       { headers: { "Content-Type": "text/plain" } });
   }
   if (path === "/setup" && method === "GET") return setupStart(env, url);
