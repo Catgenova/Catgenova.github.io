@@ -155,7 +155,6 @@
       if (page === "scenes") return scenesView();
       if (page === "scene") return sceneEditor(a === "new" ? null : a, b);
       if (page === "map") return Storymap.mount(app, { stage: a === "stage" ? b : "" });
-      if (page === "import") return Importer.mount(app);
       location.hash = "#/";
     } catch (e) {
       if (!session) return;
@@ -209,7 +208,6 @@
       (!filter.q || (c.name + " " + c.sect + " " + c.class).toLowerCase().includes(filter.q.toLowerCase())));
     app.innerHTML = `
       <div class="head"><h1>Characters</h1><span class="muted">${state.characters.length}</span><span class="spacer"></span>
-        <a class="btn" href="#/import">Import heroes</a>
         <a class="btn primary" href="#/new">+ New character</a></div>
       <div class="filters">
         <input type="search" id="q" placeholder="Search name, sect, class" value="${esc(filter.q)}">

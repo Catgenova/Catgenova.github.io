@@ -84,37 +84,6 @@ Everything people add on top is saved as `AH Summoners/storymap.json`:
   them or end in empty space) are drawn at 50%. Stages, bubbles, arrows
   between them, notes and comments are drawn solid.
 
-## Importing heroes from the game (`ahsvault/import/`)
-
-**Import heroes** on the Characters page brings in every hero from the
-[ahsummoners](https://github.com/Catgenova/ahsummoners) repo. It sets each
-hero's name, element, stars and sect, and uploads their idle, idle1, idle2,
-skill1, skill2, skill3 and death sheets. It runs in the browser of whoever
-clicks it: the sheets come straight from GitHub and go through the same
-framing and preview steps as a hand upload. Portraits are left empty.
-Re-running is safe. Characters are matched by name, a slot that already has
-a sheet is skipped, and an existing character's element, stars or sect is
-only filled in if it's empty.
-
-The list it works from, `ahsvault/import/ahsummoners.json`, is generated
-from the game's own hero data, so frame counts and speeds match the game.
-To refresh it after adding heroes to the game:
-
-```bash
-git clone https://github.com/Catgenova/ahsummoners.git /tmp/ahsummoners
-```
-```bash
-AHS_REPO=/tmp/ahsummoners NODE_PATH=$(npm root -g) node _source/ahsvault-import/extract.js /tmp/heroes.json
-```
-```bash
-AHS_REPO=/tmp/ahsummoners python3 _source/ahsvault-import/manifest.py /tmp/heroes.json ahsvault/import/ahsummoners.json
-```
-
-The scripts match files to slots by file
-name: `<hero>idle1.png` → idle1, `skill1and2` → skill1 and skill2, and so on.
-Sheets with no vault slot (ready, buff, idle3, ...) are listed and left out,
-and so are bosses and enemies.
-
 ## Set up (once, about 20 minutes)
 
 Do steps 1-3 signed in to Google as the vault's owner account.
