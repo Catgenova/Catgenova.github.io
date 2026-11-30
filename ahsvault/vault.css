@@ -581,3 +581,7 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .kv-card li.kv-locked { color: var(--dim); }
 .kv-passive { border-left: 3px solid #e0a35a; } .kv-positional { border-left: 3px solid #8d929b; }
 .kv-s1 { border-left: 3px solid #5b9bf0; } .kv-s2 { border-left: 3px solid #3fb6a8; } .kv-s3 { border-left: 3px solid #a283e8; }
+.bl-icon img, .kv-icon img { image-rendering: pixelated; }
+.bl-icon.dflt { position: relative; border-style: solid; }
+.bl-dfltbadge { position: absolute; left: 0; right: 0; bottom: 0; font: 8px var(--mono); font-style: normal; text-transform: uppercase; letter-spacing: .05em;
+  background: rgba(17, 18, 20, .8); color: var(--muted); text-align: center; line-height: 11px; }

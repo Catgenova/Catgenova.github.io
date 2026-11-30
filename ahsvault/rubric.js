@@ -629,6 +629,10 @@
     "back-damage": { label: "Back Row Damage", position: "back", cls: "backline attack" },
     "back-support": { label: "Back Row Support", position: "back", cls: "backline support" },
   };
+  // Default positional icons that ship with the site (ahsvault/roles/<role>.png).
+  // A role without one borrows from any hero of that role who has uploaded one.
+  const ROLE_ICONS = { "front-support": "roles/front-support.png", "front-damage": "roles/front-damage.png",
+    "center-damage": "roles/center-damage.png", "center-support": "roles/center-support.png", "back-damage": "roles/back-damage.png" };
   const rowOfClass = (cls) => { const c = String(cls || "").toLowerCase(); return c.startsWith("front") ? "front" : c.startsWith("center") ? "center" : c.startsWith("back") ? "back" : ""; };
   const roleOfClass = (cls) => (Object.entries(ROLES).find(([, r]) => r.cls === String(cls || "").toLowerCase()) || [""])[0];
   const positionOf = (pos) => (pos && ROLES[pos.role] ? ROLES[pos.role].position : pos && pos.position) || "";
@@ -872,6 +876,6 @@
       positional: { name: "Front Row Tank", role: "front-tank", position: "front", trigger: "when-hit", effects: [{ attr: "healDef", params: { pct: 5 }, target: "all-allies" }] } },
   ];
 
-  window.Rubric = { VERSION, K, SHELF, SLOTS_BY_STARS, COOLDOWN, TARGETS, CONDITIONS, TRIGGERS, COUNTS, SCALES, resHeld, resourcesAt, POSITIONS, ROLES, rowOfClass, roleOfClass, positionOf, describeKit, balanceOf, ATTRIBUTES: Object.values(ATTR), ATTR, CATEGORIES,
+  window.Rubric = { VERSION, K, SHELF, SLOTS_BY_STARS, COOLDOWN, TARGETS, CONDITIONS, TRIGGERS, COUNTS, SCALES, resHeld, resourcesAt, POSITIONS, ROLES, ROLE_ICONS, rowOfClass, roleOfClass, positionOf, describeKit, balanceOf, ATTRIBUTES: Object.values(ATTR), ATTR, CATEGORIES,
     scoreEffect, scoreSkill, usageShares, scoreKit, scoreAt, rawKit, kitAt, skillAt, autoLadder, RUNGS, levelGain, rungShare, YARDSTICK, EXAMPLES, yardstickPT };
 })();

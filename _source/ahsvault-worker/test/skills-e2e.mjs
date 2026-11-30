@@ -326,6 +326,33 @@ await step("characters: Kit and Balanced boxes on the cards; the kit as a compen
   assert.match(await nickPage.textContent(".kv-none"), /No kit built yet/);
 });
 
+await step("positional icons: role defaults, and borrowed from a same-role hero", async () => {
+  // Aniani's positional is Front Row Damage: the shipped dripping-sword icon fills in.
+  await nickPage.goto("http://localhost:8080/ahsvault/#/c/c001");
+  await nickPage.waitForSelector(".kv-positional .kv-icon img");
+  assert.equal(await nickPage.getAttribute(".kv-positional .kv-icon img", "src"), "roles/front-damage.png");
+  await nickPage.goto(URL0 + "/builder/c001");
+  await nickPage.waitForSelector('.bl-part[data-part="positional"] .bl-icon.dflt img');
+  assert.equal(await nickPage.getAttribute('.bl-part[data-part="positional"] .bl-icon.dflt img', "src"), "roles/front-damage.png");
+  assert.match(await nickPage.textContent('.bl-part[data-part="positional"] .bl-dfltbadge'), /Role/);
+  // Front Row Tank has no shipped icon: once one tank hero uploads theirs, the others borrow it.
+  await nickPage.selectOption('[data-f="role"]', "front-tank");
+  await nickPage.waitForSelector('.bl-part[data-part="positional"] .bl-icon.none');
+  let chooser = nickPage.waitForEvent("filechooser");
+  await nickPage.click('[data-icon="positional"]');
+  await (await chooser).setFiles({ name: "shield.png", mimeType: "image/png", buffer: tinyPNG() });
+  await nickPage.waitForSelector('.bl-part[data-part="positional"] [data-iconimg]');
+  await nickPage.click("#blsave");
+  await nickPage.waitForSelector("#confirm[open]").then(() => nickPage.click("#confirm button[value=ok]")).catch(() => {});
+  await until(() => JSON.parse(google.tab("Kits")[1][3]).positional.role === "front-tank");
+  const t = await N("POST", "/api/characters", { name: "Tank", element: "dark", stars: 3, class: "frontline tank", sect: "" });
+  const tid = t.body.character.id;
+  await nickPage.goto(URL0 + "/builder/" + tid); await nickPage.reload();
+  await nickPage.waitForSelector('.bl-part[data-part="positional"] .bl-icon.dflt img[data-iconimg]');
+  await until(async () => (await nickPage.getAttribute('.bl-part[data-part="positional"] .bl-icon.dflt img', "src") || "").startsWith("blob:"));
+  await shot(nickPage, "sk-16-role-icon");
+});
+
 const iconFile = { name: "icon.png", mimeType: "image/png", buffer: tinyPNG() };
 const iconAssets = async (slot) => (await N("GET", "/api/state")).body.assets.filter((a) => a.char === "c001" && a.slot === slot);
 

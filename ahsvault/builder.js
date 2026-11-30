@@ -189,6 +189,11 @@
   function iconTile(k, label) {
     const a = iconAsset(k);
     if (!hero) return `<span class="bl-icon none" title="Pick a hero to upload icons">Icon</span>`;
+    if (k === "positional" && !a) {
+      const d = V.positionalIcon(hero, kit.positional.role);
+      if (d) return `<span class="bl-iconwrap"><button type="button" class="bl-icon dflt" data-icon="${k}" title="The ${esc(R.ROLES[kit.positional.role].label)} icon, used by every hero of this role. Click to upload ${esc(charOf(hero).name)}'s own instead." aria-label="Upload ${esc(charOf(hero).name)}'s own positional icon">
+          ${d.url ? `<img alt="" src="${esc(d.url)}">` : `<img alt="" data-iconimg="${esc(d.asset.id)}">`}<i class="bl-dfltbadge">Role</i></button></span>`;
+    }
     return `<span class="bl-iconwrap"><button type="button" class="bl-icon${a ? "" : " none"}" data-icon="${k}" title="${a ? "Replace" : "Upload"} the ${label} icon" aria-label="${a ? "Replace" : "Upload"} the ${label} icon">
         ${a ? `<img alt="" data-iconimg="${esc(a.id)}">` : "+ Icon"}</button>
       ${a ? `<button type="button" class="bl-icondel" data-icondel="${k}" title="Remove the ${label} icon" aria-label="Remove the ${label} icon">✕</button>` : ""}</span>`;

@@ -144,6 +144,12 @@ star level, while any single skill can still be unusual.
     `position` front/center/back). A new kit starts from the hero's class.
     Without a role it isn't scored (flagged, but the kit can still be
     saved); in a row other than the class's it counts at 50% instead of 90%.
+  - Positional icons fill in by role: a hero's own upload, else the role's
+    default shipped in `ahsvault/roles/<role>.png` (front-support,
+    front-damage, center-damage, center-support, back-damage), else the
+    icon of any other hero with the same role who uploaded one. To add a
+    role default, drop `<role>.png` in that folder and list it in
+    `ROLE_ICONS` in rubric.js.
   - Kits save at any stage. Saving over a kit last saved by the other
     person, or saved since you opened it, asks first.
   - `/api/state` includes the saved kits. Character cards show a Kit box

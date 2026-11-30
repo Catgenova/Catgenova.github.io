@@ -287,6 +287,19 @@
     element: (x, y) => ELEMENTS.indexOf(x.element) - ELEMENTS.indexOf(y.element) || idNum(x.id) - idNum(y.id),
     sect: (x, y) => String(x.sect || "~").localeCompare(String(y.sect || "~")) || (Number(y.stars) || 0) - (Number(x.stars) || 0),
   };
+  // A hero's positional icon: its own upload, else its role's default (shipped
+  // with the site), else one uploaded by another hero with the same role.
+  // -> { asset } (a Drive file) | { url } (a site file) | null, plus `own`.
+  function positionalIcon(id, role) {
+    const own = state && assetsOf(id).icon_positional;
+    if (own && own.icon) return { asset: own.icon, own: true };
+    if (!role || !window.Rubric) return null;
+    if (Rubric.ROLE_ICONS[role]) return { url: Rubric.ROLE_ICONS[role], own: false };
+    const donor = ((state && state.kits) || []).filter((k) => k.char !== id && k.kit && k.kit.positional && k.kit.positional.role === role)
+      .map((k) => assetsOf(k.char).icon_positional).find((x) => x && x.icon);
+    return donor ? { asset: donor.icon, own: false } : null;
+  }
+
   // Saved kits (the Sheet's Kits tab): built, and balanced by the current rubric.
   const kitOf = (id) => ((state && state.kits) || []).find((k) => k.char === id && k.kit);
   const balanceMemo = new Map();
@@ -493,7 +506,12 @@
     let d;
     try { d = Rubric.describeKit(k.rec.kit, kitLevel === "max" ? "max" : 1); } catch { return `<div class="panel muted">This kit couldn't be read. <a href="#/skills/builder/${esc(c.id)}">Open it in the builder</a></div>`; }
     const a = assetsOf(c.id);
-    const icon = (key) => { const f = a["icon_" + key] && a["icon_" + key].icon; return f ? `<img alt="" data-file="${esc(f.id)}" data-v="${esc(f.modifiedTime)}">` : `<span class="kv-noicon" aria-hidden="true"></span>`; };
+    const icon = (key) => {
+      const f = key === "positional" ? positionalIcon(c.id, k.rec.kit.positional && k.rec.kit.positional.role) : a["icon_" + key] && a["icon_" + key].icon ? { asset: a["icon_" + key].icon } : null;
+      if (f && f.url) return `<img alt="" src="${esc(f.url)}">`;
+      if (f && f.asset) return `<img alt="" data-file="${esc(f.asset.id)}" data-v="${esc(f.asset.modifiedTime)}">`;
+      return `<span class="kv-noicon" aria-hidden="true"></span>`;
+    };
     const b = k.b;
     const meta = (p) => p.key.startsWith("s") ? `${p.cooldown ? `Cooldown ${p.cooldown}` : "No cooldown"} · Lv ${p.level}/${p.top}`
       : p.key === "passive" ? esc(p.trigger) : `${p.position ? Rubric.POSITIONS[p.position] : "No position"}${p.trigger && !/^Always/.test(p.trigger) ? " · " + esc(p.trigger) : ""}`;
@@ -947,7 +965,7 @@
   setTimeout(checkBadges, 2500);
 
   // What the Storymap (storymap.js) uses from here.
-  window.Vault = {
+  window.Vault = { positionalIcon,
     api, load, fileURL, assetsOf, toast, confirmBox, chatSeen, logSeen,
     state: () => state,
     session: () => session,
