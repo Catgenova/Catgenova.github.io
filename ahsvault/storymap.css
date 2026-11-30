@@ -28,7 +28,7 @@ body.sm-on main { max-width: none; padding: 0; }
 .sm-tools svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .sm-tools button[data-tool="comment"] { margin-bottom: 6px; }
 .sm-swatches { display: flex; flex-direction: column; gap: 5px; padding-top: 6px; border-top: 1px solid var(--line); }
-.sw { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 2px solid var(--panel); background: var(--c); box-shadow: 0 0 0 1px var(--line); }
+.sw { flex: none; box-sizing: border-box; min-height: 0; min-width: 0; aspect-ratio: 1; width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 2px solid var(--panel); background: var(--c); box-shadow: 0 0 0 1px var(--line); }
 .sw.on { box-shadow: 0 0 0 2px var(--ink); }
 .sm-tools .sw, .sws .sw { background: var(--c); }
 
