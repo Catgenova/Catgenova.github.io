@@ -51,6 +51,39 @@ AH Summoners/
   created itself (Google's `drive.file` permission), so anything dropped into
   the folder by hand in Drive won't show on the site.
 
+## Storymap (`storymap.json`)
+
+The Storymap tab is a whiteboard for the narrative. Stage cards and character
+bubbles are generated from the Scenes and Lines tabs and drawn solid.
+Everything people add on top is saved as `AH Summoners/storymap.json`:
+
+```jsonc
+{
+  "format": "ahsvault-storymap", "version": 1,
+  "items": {
+    "stage:1-1":      { "type": "stage", "x": 0, "y": 0 },                          // a card someone moved
+    "edge:…":         { "type": "edge", "from": { "node": "char:1-1:c001" }, "to": { "node": "stage:1-2" },
+                        "label": "hunts", "color": "ink", "head": "end", "dash": false, "bend": 0 },
+    "note:…":         { "type": "note", "x": 0, "y": 0, "w": 200, "h": 140, "color": "yellow", "text": "…" },
+    "rect:… / ellipse:… / diamond:… / text:… / area:… / pen:… / pin:…": { … }   // sketch layer, comment pins
+  },
+  "comments": { "cm:…": { "target": "stage:1-1", "text": "…", "by": "…", "at": "…" } }
+}
+```
+
+- **Node ids:** `stage:<stage>` is a stage card. `char:<stage>:<character id>`
+  is a character's bubble at that stage. A speaker who isn't in Characters
+  gets `n-<name>` in place of the character id. Arrows point at these ids, so
+  for Unity, "arrows between `char:*` nodes" is the cross-stage
+  character-relationship graph.
+- **Saving:** each item carries `u` (when it was saved) and `by` (who saved
+  it). Saves send only the changed items, and the newest save of each item
+  wins, so two people can edit at once. A deleted item stays as
+  `"del": true` for 60 days, then disappears from the file.
+- **Opacity:** sketch items (shapes, pen, text, areas, and arrows that touch
+  them or end in empty space) are drawn at 50%. Stages, bubbles, arrows
+  between them, notes and comments are drawn solid.
+
 ## Set up (once, about 20 minutes)
 
 Do steps 1-3 signed in to Google as the vault's owner account.
@@ -139,7 +172,7 @@ Push. Then open `https://pere.games/ahsvault/` and sign in.
 
 ## Testing locally
 
-`test/e2e.mjs` runs the Worker and the page against a fake Google
+`test/e2e.mjs` (and `test/storymap-e2e.mjs` for the Storymap) runs the Worker and the page against a fake Google
 (`test/mock-google.mjs`) in headless Chromium. It covers setup, sign-in
 refusals, characters, spritesheet upload, renames and narration:
 

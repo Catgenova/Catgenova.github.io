@@ -15,6 +15,8 @@
 //   GET  /api/files/<fileId>        the bytes of one vault file
 //   PUT  /api/scenes                create or replace one scene (stage + phase)
 //   DELETE /api/scenes/<stage>/<phase>
+//   GET  /api/storymap              the Storymap board (storymap.json in Drive)
+//   POST /api/storymap              { items: [...], comments: [...] } merged item by item
 //
 // Bindings (Workers > this worker > Settings):
 //   VAULT                 KV namespace (Google refresh token, folder ids, keys)
@@ -145,6 +147,10 @@ async function route(request, env, url) {
   }
   if (parts[0] === "scenes" && parts.length === 3 && method === "DELETE") {
     return json(await deleteScene(g, parts[1], parts[2]));
+  }
+  if (parts[0] === "storymap" && parts.length === 1 && method === "GET") return json(await getStorymap(g));
+  if (parts[0] === "storymap" && parts.length === 1 && method === "POST") {
+    return json(await saveStorymap(g, await request.json(), user));
   }
   throw new HttpError(404, "not found");
 }
@@ -778,6 +784,102 @@ async function deleteScene(g, stage, phase) {
   const keep = (o) => !(o.stage === stage && o.phase === phase);
   await writeNarration(g, data.scenes.filter(keep), data.lines.filter(keep), data);
   return { ok: true };
+}
+
+// ------------------------------------------------------------------ storymap
+//
+// The board is one JSON file in the vault folder:
+//   { "format": "ahsvault-storymap", "version": 1,
+//     "items":    { "<id>": { "id", "type", ...shape fields, "u": <ms saved>, "by": <email>, "del"?: true } },
+//     "comments": { "<id>": { "id", "target", "text", "at", "u", "by", "del"?: true } } }
+// Stage cards and character bubbles come from the Sheet; the board only keeps
+// their positions ("stage:1-1") and what people add: arrows ("edge"), notes,
+// sketch shapes, areas and comment pins. Saves send only the changed items and
+// the newest save of each item wins, so two people can edit at once.
+
+const STORY_TYPES = ["stage", "edge", "note", "rect", "ellipse", "diamond", "pen", "text", "area", "pin"];
+const STORY_ID = /^[a-z]{2,8}:[A-Za-z0-9:_.\-]{1,90}$/;
+const TOMBSTONE_DAYS = 60;
+
+function emptyStorymap() {
+  return { format: "ahsvault-storymap", version: 1, items: {}, comments: {} };
+}
+
+async function storymapId(g, create) {
+  await g.setup();
+  let id = await g.kv.get("storymap:id");
+  if (id) return id;
+  const found = (await g.listFiles("appProperties has { key='ahsvault' and value='storymap' } and trashed=false"))[0];
+  if (found) id = found.id;
+  else if (create) {
+    const f = await g.upload({ name: "storymap.json", mimeType: "application/json", parents: [g.cfg.rootId],
+      appProperties: { ahsvault: "storymap" }, data: JSON.stringify(emptyStorymap()) });
+    id = f.id;
+  }
+  if (id) await g.kv.put("storymap:id", id);
+  return id;
+}
+
+async function readStorymap(g) {
+  const id = await storymapId(g, false);
+  if (!id) return { id: null, doc: emptyStorymap() };
+  const res = await g.call(`${DRIVE}/files/${id}?alt=media`, {}, true);
+  if (res.status === 404) { // deleted in Drive: start over
+    await g.kv.delete("storymap:id");
+    return { id: null, doc: emptyStorymap() };
+  }
+  if (!res.ok) throw new HttpError(502, "could not read the storymap");
+  let doc;
+  try { doc = JSON.parse(await res.text()); } catch { doc = emptyStorymap(); }
+  doc.items = doc.items || {};
+  doc.comments = doc.comments || {};
+  return { id, doc };
+}
+
+async function getStorymap(g) {
+  return { doc: (await readStorymap(g)).doc };
+}
+
+function cleanStoryItem(it) {
+  if (!it || typeof it !== "object" || Array.isArray(it)) throw new HttpError(400, "bad item");
+  if (!STORY_ID.test(String(it.id || ""))) throw new HttpError(400, "bad item id");
+  if (!STORY_TYPES.includes(it.type)) throw new HttpError(400, "bad item type");
+  const size = JSON.stringify(it).length;
+  if (size > 60000) throw new HttpError(400, "item too large");
+  const out = { ...it };
+  delete out.u; delete out.by;
+  return out;
+}
+
+async function saveStorymap(g, body, user) {
+  const items = Array.isArray(body.items) ? body.items : [];
+  const comments = Array.isArray(body.comments) ? body.comments : [];
+  if (items.length > 2000 || comments.length > 500) throw new HttpError(400, "too many changes at once");
+  const { doc } = await readStorymap(g);
+  const t = Date.now();
+  for (const raw of items) {
+    const it = cleanStoryItem(raw);
+    doc.items[it.id] = { ...it, u: t, by: user };
+  }
+  for (const raw of comments) {
+    if (!raw || !STORY_ID.test(String(raw.id || "")) || !STORY_ID.test(String(raw.target || ""))) throw new HttpError(400, "bad comment");
+    const prev = doc.comments[raw.id];
+    if (prev && prev.by !== user) throw new HttpError(403, "you can only change your own comments");
+    doc.comments[raw.id] = {
+      id: raw.id, target: raw.target, text: String(raw.text || "").slice(0, 4000),
+      at: prev ? prev.at : new Date(t).toISOString(), u: t, by: user, ...(raw.del ? { del: true } : {}),
+    };
+  }
+  // Forget deletions old enough that every open board has seen them.
+  const cutoff = t - TOMBSTONE_DAYS * 86400 * 1000;
+  for (const bag of [doc.items, doc.comments]) {
+    for (const [k, v] of Object.entries(bag)) if (v.del && v.u < cutoff) delete bag[k];
+  }
+  const data = JSON.stringify(doc);
+  if (data.length > 8 * 1024 * 1024) throw new HttpError(413, "the storymap is too big");
+  const id = await storymapId(g, true);
+  await g.upload({ id, name: "storymap.json", mimeType: "application/json", appProperties: { ahsvault: "storymap" }, data });
+  return { doc };
 }
 
 // --------------------------------------------------------------------- bits

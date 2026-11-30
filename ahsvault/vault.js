@@ -138,20 +138,23 @@
 
   async function route() {
     if (dlg.open) dlg.close();
+    if (window.Storymap) Storymap.unmount();
     if (!API || !CFG.googleClientId) return notConfigured();
     if (!session) return signIn();
     const hash = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
     const [page, a, b] = hash.split("/");
-    setNav(page === "scenes" || page === "scene" ? "scenes" : "characters");
+    const navKey = page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : "characters";
+    setNav(navKey);
     try {
       if (!state) app.innerHTML = `<p class="muted center pad"><span class="spinner"></span> Loading the vault…</p>`;
       await load();
-      setNav(page === "scenes" || page === "scene" ? "scenes" : "characters");
+      setNav(navKey);
       if (!page) return charactersView();
       if (page === "new") return characterForm(null);
       if (page === "c" && a) return characterView(a);
       if (page === "scenes") return scenesView();
       if (page === "scene") return sceneEditor(a === "new" ? null : a, b);
+      if (page === "map") return Storymap.mount(app, { stage: a === "stage" ? b : "" });
       location.hash = "#/";
     } catch (e) {
       if (!session) return;
@@ -479,6 +482,7 @@
     app.innerHTML = `
       <div class="head"><h1>Battle narration</h1><span class="spacer"></span>
         <a class="btn" href="${esc(state.links.sheet)}" target="_blank" rel="noopener">Open Sheet</a>
+        <a class="btn" href="#/map">Storymap</a>
         <a class="btn primary" href="#/scene/new">+ New scene</a></div>
       ${stages.length ? `<div class="panel tablewrap"><table>
         <thead><tr><th>Stage</th><th>Pre-battle</th><th>Post-battle</th><th>Cast</th></tr></thead>
@@ -509,7 +513,8 @@
       <input data-text aria-label="Line ${i + 1} dialogue" placeholder="Dialogue" value="${esc(l && l.text)}" maxlength="2000"></div>`;
 
     app.innerHTML = `
-      <div class="head"><a href="#/scenes" class="btn">← Narration</a><h1>${existing ? `Stage ${esc(sc.stage)} · ${PHASE_LABEL[sc.phase]}` : "New scene"}</h1></div>
+      <div class="head"><a href="#/scenes" class="btn">← Narration</a><h1>${existing ? `Stage ${esc(sc.stage)} · ${PHASE_LABEL[sc.phase]}` : "New scene"}</h1>
+        ${existing ? `<span class="spacer"></span><a class="btn" href="#/map/stage/${encodeURIComponent(sc.stage)}">On Storymap</a>` : ""}</div>
       <form class="panel" id="sform" style="max-width:860px">
         <div class="row" style="align-items:flex-end">
           <div class="field" style="width:140px"><label for="stage">Stage</label><input id="stage" required placeholder="1-1" pattern="\\d{1,3}-\\d{1,3}" value="${esc(sc.stage)}" autocomplete="off"></div>
@@ -586,6 +591,14 @@
       } catch (err) { toast(err.message, true); }
     };
   }
+
+  // What the Storymap (storymap.js) uses from here.
+  window.Vault = {
+    api, load, fileURL, assetsOf, toast,
+    state: () => state,
+    session: () => session,
+    newScene: (stage, phase) => { pendingStage = stage; location.hash = `#/scene/new/${phase === "post" ? "post" : "pre"}`; },
+  };
 
   route();
 })();
