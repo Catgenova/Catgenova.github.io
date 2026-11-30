@@ -51,6 +51,22 @@ AH Summoners/
   created itself (Google's `drive.file` permission), so anything dropped into
   the folder by hand in Drive won't show on the site.
 
+## Art tasks (the Sheet's Tasks tab)
+
+The Tasks tab on the site is a board of art requests with four columns:
+Request, In process, In review and Completed. Each card is one row on the
+Sheet's **Tasks** tab:
+
+`ID · Character ID · Character · Slots · Status · Rank · Note · Created By · Created · Updated By · Updated · Archived`
+
+- **Columns:** Slots are slot keys separated by commas (`portrait, idle, skill1`).
+  Status is the column's name. Rank orders cards within a column.
+- **The tab is added automatically.** Sheets made before the board existed
+  get it on first use.
+- **Archiving keeps the row.** Archiving a Completed card only fills in
+  Archived: the card leaves the board, and the row stays as the log.
+- **Renames carry over.** Renaming a character also renames it on this tab.
+
 ## Storymap (`storymap.json`)
 
 The Storymap tab is a whiteboard for the narrative. Stage cards and character
@@ -172,7 +188,7 @@ Push. Then open `https://pere.games/ahsvault/` and sign in.
 
 ## Testing locally
 
-`test/e2e.mjs` (and `test/storymap-e2e.mjs` for the Storymap) runs the Worker and the page against a fake Google
+`test/e2e.mjs` (plus `test/storymap-e2e.mjs` and `test/tasks-e2e.mjs`) runs the Worker and the page against a fake Google
 (`test/mock-google.mjs`) in headless Chromium. It covers setup, sign-in
 refusals, characters, spritesheet upload, renames and narration:
 

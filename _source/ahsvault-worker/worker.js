@@ -15,6 +15,9 @@
 //   GET  /api/files/<fileId>        the bytes of one vault file
 //   PUT  /api/scenes                create or replace one scene (stage + phase)
 //   DELETE /api/scenes/<stage>/<phase>
+//   GET  /api/tasks[?archived=1]    art task cards (the Sheet's Tasks tab)
+//   POST /api/tasks                 { char, slots: [...], note } -> new card in Request
+//   PUT  /api/tasks/<id>            { status?, rank?, slots?, note?, archived? }
 //   GET  /api/storymap              the Storymap board (storymap.json in Drive)
 //   POST /api/storymap              { items: [...], comments: [...] } merged item by item
 //
@@ -148,6 +151,9 @@ async function route(request, env, url) {
   if (parts[0] === "scenes" && parts.length === 3 && method === "DELETE") {
     return json(await deleteScene(g, parts[1], parts[2]));
   }
+  if (parts[0] === "tasks" && parts.length === 1 && method === "GET") return json(await listTasks(g, url.searchParams.get("archived") === "1"));
+  if (parts[0] === "tasks" && parts.length === 1 && method === "POST") return json(await createTask(g, await request.json(), user), 201);
+  if (parts[0] === "tasks" && parts.length === 2 && method === "PUT") return json(await updateTask(g, parts[1], await request.json(), user));
   if (parts[0] === "storymap" && parts.length === 1 && method === "GET") return json(await getStorymap(g));
   if (parts[0] === "storymap" && parts.length === 1 && method === "POST") {
     return json(await saveStorymap(g, await request.json(), user));
@@ -622,6 +628,7 @@ async function updateCharacter(g, id, input) {
     const scenes = data.scenes.map((s) => ({ ...s, slots: Object.fromEntries(Object.entries(s.slots).map(([k, v]) => [k, v === old.name ? c.name : v])) }));
     const lines = data.lines.map((l) => (l.speaker === old.name ? { ...l, speaker: c.name } : l));
     await writeNarration(g, scenes, lines, data);
+    await renameInTasks(g, id, c.name);
   }
   await g.sheetsUpdate(writes);
   return { character: c };
@@ -790,6 +797,124 @@ async function deleteScene(g, stage, phase) {
   const keep = (o) => !(o.stage === stage && o.phase === phase);
   await writeNarration(g, data.scenes.filter(keep), data.lines.filter(keep), data);
   return { ok: true };
+}
+
+// --------------------------------------------------------------------- tasks
+//
+// Art requests live on the Sheet's Tasks tab, one row per card, so the log
+// stays readable in Drive. Archiving only stamps the Archived column: the
+// board hides those rows, the Sheet keeps them.
+
+export const TASK_COLS = ["ID", "Character ID", "Character", "Slots", "Status", "Rank", "Note",
+  "Created By", "Created", "Updated By", "Updated", "Archived"];
+export const TASK_STATUS = { request: "Request", process: "In process", review: "In review", done: "Completed" };
+const STATUS_KEY = Object.fromEntries(Object.entries(TASK_STATUS).map(([k, v]) => [v.toLowerCase(), k]));
+
+// Sheets made before the task board have no Tasks tab: add it once.
+async function ensureTasks(g) {
+  await g.setup();
+  if (g.cfg.tasks) return;
+  const info = await g.call(`${SHEETS}/${g.cfg.sheetId}?fields=sheets.properties`);
+  if (!info.sheets.some((s) => s.properties.title === "Tasks")) {
+    const res = await g.call(`${SHEETS}/${g.cfg.sheetId}:batchUpdate`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ requests: [{ addSheet: { properties: { title: "Tasks", gridProperties: { frozenRowCount: 1 } } } }] }),
+    });
+    const sheetId = res.replies && res.replies[0] && res.replies[0].addSheet ? res.replies[0].addSheet.properties.sheetId : null;
+    if (sheetId !== null) {
+      await g.call(`${SHEETS}/${g.cfg.sheetId}:batchUpdate`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requests: [
+          { repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: TASK_COLS.length },
+            cell: { userEnteredFormat: { textFormat: { bold: true }, backgroundColor: { red: 0.93, green: 0.91, blue: 0.97 } } },
+            fields: "userEnteredFormat(textFormat,backgroundColor)" } },
+          { setDataValidation: { range: { sheetId, startRowIndex: 1, startColumnIndex: 4, endColumnIndex: 5 },
+            rule: { condition: { type: "ONE_OF_LIST", values: Object.values(TASK_STATUS).map((v) => ({ userEnteredValue: v })) }, strict: true, showCustomUi: true } } },
+        ] }),
+      });
+    }
+    await g.sheetsUpdate([{ range: "Tasks!A1", values: [TASK_COLS] }]);
+  }
+  g.cfg = { ...g.cfg, tasks: true };
+  await g.kv.put("cfg", JSON.stringify(g.cfg));
+}
+
+function rowToTask(r, i) {
+  const status = STATUS_KEY[String(cell(r[4])).trim().toLowerCase()] || "request";
+  return {
+    id: String(r[0]), char: String(cell(r[1])), name: String(cell(r[2])),
+    slots: String(cell(r[3])).split(",").map((x) => x.trim()).filter((x) => SLOTS.includes(x)),
+    status, rank: Number(r[5]) || 0, note: String(cell(r[6])),
+    createdBy: String(cell(r[7])), created: String(cell(r[8])), updatedBy: String(cell(r[9])), updated: String(cell(r[10])),
+    archived: String(cell(r[11])), row: i + 2,
+  };
+}
+const taskToRow = (t) => [t.id, t.char, t.name, t.slots.join(", "), TASK_STATUS[t.status], t.rank, t.note,
+  t.createdBy, t.created, t.updatedBy, t.updated, t.archived || ""];
+
+async function readTasks(g) {
+  await ensureTasks(g);
+  const [rows] = await g.sheetsGet(["Tasks!A2:L"]);
+  return rows.map(rowToTask).filter((t) => t.id);
+}
+
+async function listTasks(g, withArchived) {
+  const all = await readTasks(g);
+  return { tasks: all.filter((t) => withArchived || !t.archived).map(({ row, ...t }) => t), archivedCount: all.filter((t) => t.archived).length };
+}
+
+function cleanSlots(slots) {
+  const list = [...new Set((Array.isArray(slots) ? slots : []).map(String))].filter((s) => SLOTS.includes(s));
+  if (!list.length) throw new HttpError(400, "pick at least one art slot");
+  return SLOTS.filter((s) => list.includes(s));
+}
+
+async function createTask(g, body, user) {
+  const slots = cleanSlots(body.slots);
+  const [{ characters }, tasks] = await Promise.all([readAll(g), readTasks(g)]);
+  const c = characters.find((o) => o.id === String(body.char || ""));
+  if (!c) throw new HttpError(404, "no character " + body.char);
+  const next = tasks.reduce((m, t) => Math.max(m, Number(t.id.replace(/\D/g, "")) || 0), 0) + 1;
+  const top = tasks.filter((t) => t.status === "request" && !t.archived).reduce((m, t) => Math.min(m, t.rank), 1);
+  const t = {
+    id: "t" + String(next).padStart(4, "0"), char: c.id, name: c.name, slots, status: "request", rank: top - 1,
+    note: String(body.note || "").trim().slice(0, 2000), createdBy: user, created: now(), updatedBy: user, updated: now(), archived: "",
+  };
+  await g.sheetsAppend("Tasks!A:L", [taskToRow(t)]);
+  return { task: t };
+}
+
+async function updateTask(g, id, body, user) {
+  const tasks = await readTasks(g);
+  const t = tasks.find((x) => x.id === id);
+  if (!t) throw new HttpError(404, "no task " + id);
+  if (t.archived) throw new HttpError(409, "that card is archived");
+  if (body.status !== undefined) {
+    if (!TASK_STATUS[body.status]) throw new HttpError(400, "status is one of " + Object.keys(TASK_STATUS).join(", "));
+    t.status = body.status;
+  }
+  if (body.rank !== undefined) {
+    const r = Number(body.rank);
+    if (!Number.isFinite(r)) throw new HttpError(400, "bad rank");
+    t.rank = r;
+  }
+  if (body.slots !== undefined) t.slots = cleanSlots(body.slots);
+  if (body.note !== undefined) t.note = String(body.note).trim().slice(0, 2000);
+  if (body.archived) {
+    if (t.status !== "done") throw new HttpError(409, "only completed cards can be archived");
+    t.archived = now();
+  }
+  t.updatedBy = user; t.updated = now();
+  await g.sheetsUpdate([{ range: `Tasks!A${t.row}:L${t.row}`, values: [taskToRow(t)] }]);
+  const { row, ...out } = t;
+  return { task: out };
+}
+
+async function renameInTasks(g, charId, name) {
+  if (!g.cfg || !g.cfg.tasks) return; // no board yet, nothing to rename
+  const tasks = await readTasks(g);
+  const hits = tasks.filter((t) => t.char === charId && t.name !== name);
+  if (hits.length) await g.sheetsUpdate(hits.map((t) => ({ range: `Tasks!C${t.row}`, values: [[name]] })));
 }
 
 // ------------------------------------------------------------------ storymap

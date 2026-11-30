@@ -171,15 +171,20 @@ export function createMockGoogle({ clientId }) {
       if (rest === "" && req.method === "GET") return json({ sheets: s.props.map((p) => ({ properties: p })) });
       if (rest === ":batchUpdate") {
         const { requests } = await req.json();
+        const replies = [];
         for (const r of requests) {
           if (r.updateSheetProperties) {
             const p = s.props.find((x) => x.sheetId === r.updateSheetProperties.properties.sheetId);
             const title = r.updateSheetProperties.properties.title;
             if (title && title !== p.title) { s.tabs.set(title, s.tabs.get(p.title)); s.tabs.delete(p.title); p.title = title; }
           }
-          if (r.addSheet) { s.props.push({ sheetId: r.addSheet.properties.sheetId, title: r.addSheet.properties.title }); s.tabs.set(r.addSheet.properties.title, []); }
+          if (r.addSheet) {
+            const sheetId = r.addSheet.properties.sheetId ?? 200 + s.props.length;
+            s.props.push({ sheetId, title: r.addSheet.properties.title }); s.tabs.set(r.addSheet.properties.title, []);
+            replies.push({ addSheet: { properties: { sheetId, title: r.addSheet.properties.title } } });
+          } else replies.push({});
         }
-        return json({ replies: [] });
+        return json({ replies });
       }
       if (rest === "/values:batchGet") {
         return json({ valueRanges: url.searchParams.getAll("ranges").map((r) => ({ range: r, values: read(sid, r) })) });

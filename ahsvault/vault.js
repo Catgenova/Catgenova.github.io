@@ -174,12 +174,13 @@
     if (dlg.open) dlg.close();
     const cf = document.getElementById("confirm"); if (cf && cf.open) cf.close("");
     if (window.Storymap) Storymap.unmount();
+    if (window.Tasks) Tasks.unmount();
     document.body.classList.remove("wide");
     if (!API || !CFG.googleClientId) return notConfigured();
     if (!session) return signIn();
     const hash = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
     const [page, a, b] = hash.split("/");
-    const navKey = page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : "characters";
+    const navKey = page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : "characters";
     setNav(navKey);
     try {
       if (!state) app.innerHTML = `<p class="muted center pad"><span class="spinner"></span> Loading the vault…</p>`;
@@ -191,6 +192,7 @@
       if (page === "scenes") return scenesView();
       if (page === "scene") return sceneEditor(a === "new" ? null : a, b);
       if (page === "map") return Storymap.mount(app, { stage: a === "stage" ? b : "" });
+      if (page === "tasks") return Tasks.mount(app, a === "new" ? { newFor: b || "" } : {});
       location.hash = "#/";
     } catch (e) {
       if (!session) return;
@@ -457,6 +459,7 @@
           <span class="mono muted small">${esc(c.id)}</span></span>
         ${c.stars ? `<span class="stars">${stars(c.stars)}</span>` : ""}
         <span class="spacer"></span><span class="mono muted small">${have}/${of} art</span>
+        <a class="btn" href="#/tasks/new/${esc(c.id)}">Request art</a>
         ${nav.prev ? `<a class="btn" href="#/c/${esc(nav.prev)}" aria-label="Previous character">‹</a>` : ""}${nav.next ? `<a class="btn" href="#/c/${esc(nav.next)}" aria-label="Next character">›</a>` : ""}</div>
       <div class="charpage">
         <div>
