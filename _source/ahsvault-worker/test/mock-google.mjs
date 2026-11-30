@@ -178,6 +178,11 @@ export function createMockGoogle({ clientId }) {
             const title = r.updateSheetProperties.properties.title;
             if (title && title !== p.title) { s.tabs.set(title, s.tabs.get(p.title)); s.tabs.delete(p.title); p.title = title; }
           }
+          if (r.deleteDimension && r.deleteDimension.range.dimension === "COLUMNS") {
+            const { sheetId, startIndex, endIndex } = r.deleteDimension.range;
+            const p = s.props.find((x) => x.sheetId === sheetId);
+            for (const row of s.tabs.get(p.title) || []) if (row) row.splice(startIndex, endIndex - startIndex);
+          }
           if (r.addSheet) {
             const sheetId = r.addSheet.properties.sheetId ?? 200 + s.props.length;
             s.props.push({ sheetId, title: r.addSheet.properties.title }); s.tabs.set(r.addSheet.properties.title, []);

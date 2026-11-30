@@ -19,8 +19,10 @@ pere.games/ahsvault  ──(Google sign-in, approved emails only)──▶  Work
 ```
 AH Summoners/
   AH Summoners Data               Google Sheet, tabs:
-                                    Characters  ID · Name · Element · Class · Stars · Sect · Skill 1-3 ·
-                                                Positional Passive · Hero Passive · Created By · Updated · Lore (up to 10,000 characters)
+                                    Characters  ID · Name · Element · Class · Stars · Sect · Created By · Updated ·
+                                                Lore (up to 10,000 characters). Skills live on the Kits tab. Sheets made
+                                                earlier lose their old Skill 1-3 / Positional / Hero Passive columns the
+                                                first time the Worker reads them; any text in them goes to Old skill text.
                                     Scenes      Stage · Phase (pre/post) · L1 L2 L3 R1 R2 R3 · Comments · Submitted By · Updated
                                     Lines       Stage · Phase · # · Speaker · Text
   Characters/
@@ -320,7 +322,7 @@ click **Deploy**. Two things avoid stale copies:
 
 ## Testing locally
 
-`test/e2e.mjs` (plus `storymap-e2e.mjs`, `tasks-e2e.mjs`, `chat-log-e2e.mjs` and `skills-e2e.mjs`) runs the Worker and the page against a fake Google
+`test/e2e.mjs` (plus `storymap-e2e.mjs`, `tasks-e2e.mjs`, `chat-log-e2e.mjs`, `skills-e2e.mjs` and the browserless `columns-migration.mjs`) runs the Worker and the page against a fake Google
 (`test/mock-google.mjs`) in headless Chromium. It covers setup, sign-in
 refusals, characters, spritesheet upload, renames and narration:
 

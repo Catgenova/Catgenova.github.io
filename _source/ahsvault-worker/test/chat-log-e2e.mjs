@@ -130,7 +130,7 @@ await step("Nick replies (multi-line, with a link); Erik's open chat picks it up
 });
 
 await step("changes by both people are logged with links", async () => {
-  await E("PUT", "/api/characters/c001", { sect: "Cryst Order", skill1: "Mirror Lance" });
+  await E("PUT", "/api/characters/c001", { sect: "Cryst Order" });
   await N("PUT", "/api/characters/c001", { name: "Aniani Prime" });
   const fd = new FormData();
   fd.append("sheet", new Blob([tinyPNG()], { type: "image/png" }), "idle.png");
@@ -152,7 +152,7 @@ await step("changes by both people are logged with links", async () => {
   const sums = log.map((e) => `${e.name}|${e.area}|${e.summary}|${e.link}`);
   const want = [
     "Nick|Characters|Created Aniani (water, 5★, Cryst)|#/c/c001",
-    "Erik|Characters|Edited Aniani: sect, skill 1|#/c/c001",
+    "Erik|Characters|Edited Aniani: sect|#/c/c001",
     "Nick|Characters|Renamed Aniani → Aniani Prime|#/c/c001",
     "Erik|Art|Uploaded Idle for Aniani Prime (2 frames, 6 fps)|#/c/c001",
     "Erik|Art|Removed Idle from Aniani Prime (to the Drive trash)|#/c/c001",

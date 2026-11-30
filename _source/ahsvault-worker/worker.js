@@ -43,7 +43,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-11-30 kits-in-state";
+const BUILD = "2026-11-30 no-skill-columns";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -66,10 +66,12 @@ export const PHASES = ["pre", "post"];
 
 // Sheet columns. The app writes these headers when it creates the Sheet and
 // reads columns by position, so add new columns only at the end.
-export const CHAR_COLS = ["ID", "Name", "Element", "Class", "Stars", "Sect", "Skill 1", "Skill 2", "Skill 3",
-  "Positional Passive", "Hero Passive", "Created By", "Updated", "Lore"];
-const CHAR_KEYS = ["id", "name", "element", "class", "stars", "sect", "skill1", "skill2", "skill3",
-  "positionalPassive", "heroPassive", "createdBy", "updated", "lore"];
+// Skills, the passive and the positional live in the Kits tab now (the kit
+// builder), so the Characters tab no longer has text columns for them.
+export const CHAR_COLS = ["ID", "Name", "Element", "Class", "Stars", "Sect", "Created By", "Updated", "Lore"];
+const CHAR_KEYS = ["id", "name", "element", "class", "stars", "sect", "createdBy", "updated", "lore"];
+// The columns Sheets made before that had between Sect and Created By (G–K).
+const OLD_SKILL_COLS = ["Skill 1", "Skill 2", "Skill 3", "Positional Passive", "Hero Passive"];
 export const LORE_MAX = 10000;
 export const SCENE_COLS = ["Stage", "Phase", ...SCENE_SLOTS, "Comments", "Submitted By", "Updated"];
 export const LINE_COLS = ["Stage", "Phase", "#", "Speaker", "Text"];
@@ -551,7 +553,7 @@ const charToRow = (c) => CHAR_KEYS.map((k) => cell(c[k]));
 function cleanCharacter(input, existing = {}) {
   const str = (v, max = 2000) => String(v === undefined ? "" : v).trim().slice(0, max);
   const c = { ...existing };
-  for (const k of ["name", "sect", "skill1", "skill2", "skill3", "positionalPassive", "heroPassive"]) {
+  for (const k of ["name", "sect"]) {
     if (input[k] !== undefined) c[k] = str(input[k], k === "name" ? 60 : 2000);
   }
   if (input.lore !== undefined) {
@@ -578,9 +580,39 @@ function cleanCharacter(input, existing = {}) {
   return c;
 }
 
+// Once per Sheet: Sheets made before the kit builder have Skill 1–3,
+// Positional Passive and Hero Passive in G–K. Any text in them is copied to an
+// "Old skill text" tab first, then the five columns are deleted so Created By,
+// Updated and Lore move up to G–I.
+async function dropSkillColumns(g) {
+  await g.setup();
+  if (g.cfg.charsNoSkills) return;
+  const [head] = await g.sheetsGet(["Characters!A1:N1"]);
+  const h = (head[0] || []).map((x) => String(x));
+  if (OLD_SKILL_COLS.every((name, i) => h[6 + i] === name)) {
+    const [old] = await g.sheetsGet(["Characters!A2:K"]);
+    const kept = old.filter((r) => r[0] && r.slice(6, 11).some((v) => String(v === undefined ? "" : v).trim()));
+    if (kept.length) {
+      await ensureTab(g, "Old skill text", ["ID", "Name", ...OLD_SKILL_COLS]);
+      await g.sheetsAppend("Old skill text!A:G", kept.map((r) => [r[0], r[1] || "", ...[6, 7, 8, 9, 10].map((i) => (r[i] === undefined ? "" : r[i]))]));
+    }
+    const info = await g.call(`${SHEETS}/${g.cfg.sheetId}?fields=sheets.properties`);
+    const tab = info.sheets.find((s) => s.properties.title === "Characters");
+    await g.call(`${SHEETS}/${g.cfg.sheetId}:batchUpdate`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ requests: [{ deleteDimension: { range: { sheetId: tab.properties.sheetId, dimension: "COLUMNS", startIndex: 6, endIndex: 11 } } }] }),
+    });
+    await logChange(g, { area: "Characters", action: "edited", target: "Characters tab",
+      summary: `Removed the Skill 1–3, Positional Passive and Hero Passive columns from the Characters tab${kept.length ? ` (text from ${kept.length} hero${kept.length === 1 ? "" : "es"} copied to the Old skill text tab)` : ""}` });
+  }
+  g.cfg = { ...g.cfg, charsNoSkills: true };
+  await g.kv.put("cfg", JSON.stringify(g.cfg));
+}
+
 async function readAll(g) {
   await g.setup();
-  const [chars, scenes, lines] = await g.sheetsGet(["Characters!A2:N", "Scenes!A2:K", "Lines!A2:E"]);
+  await dropSkillColumns(g);
+  const [chars, scenes, lines] = await g.sheetsGet(["Characters!A2:I", "Scenes!A2:K", "Lines!A2:E"]);
   return {
     characters: chars.filter((r) => r[0]).map(rowToChar),
     scenes: scenes.filter((r) => r[0]).map((r) => ({
@@ -630,7 +662,7 @@ async function createCharacter(g, input, user) {
   if (characters.some((o) => o.name.toLowerCase() === c.name.toLowerCase())) throw new HttpError(409, `There is already a character named ${c.name}`);
   c.updated = now();
   const folder = await g.createFolder(fileBase(c), g.cfg.charsId, { ahsvault: "charfolder", char: c.id });
-  await g.sheetsAppend("Characters!A:N", [charToRow(c)]);
+  await g.sheetsAppend("Characters!A:I", [charToRow(c)]);
   const bits = [c.element, c.stars ? c.stars + "★" : "", c.sect].filter(Boolean).join(", ");
   await logChange(g, { area: "Characters", action: "created", target: c.id, summary: `Created ${c.name}${bits ? ` (${bits})` : ""}`, link: `#/c/${c.id}` });
   return { character: c, folderId: folder.id };
@@ -649,9 +681,9 @@ async function updateCharacter(g, id, input) {
   const c = cleanCharacter(input, old);
   if (data.characters.some((o) => o.id !== id && o.name.toLowerCase() === c.name.toLowerCase())) throw new HttpError(409, `There is already a character named ${c.name}`);
   c.updated = now();
-  const writes = [{ range: `Characters!A${idx + 2}:N${idx + 2}`, values: [charToRow(c)] }];
+  const writes = [{ range: `Characters!A${idx + 2}:I${idx + 2}`, values: [charToRow(c)] }];
   // Sheets made before Lore existed get its header the first time it's written.
-  if (input.lore !== undefined) writes.push({ range: "Characters!N1", values: [["Lore"]] });
+  if (input.lore !== undefined) writes.push({ range: "Characters!I1", values: [["Lore"]] });
 
   if (c.name !== old.name) {
     // Keep file names and the narration in step with the new name.
@@ -670,8 +702,7 @@ async function updateCharacter(g, id, input) {
     await renameInTasks(g, id, c.name);
   }
   await g.sheetsUpdate(writes);
-  const FIELD = { element: "element", class: "class", stars: "stars", sect: "sect", skill1: "skill 1", skill2: "skill 2", skill3: "skill 3",
-    positionalPassive: "positional passive", heroPassive: "hero passive", lore: "lore" };
+  const FIELD = { element: "element", class: "class", stars: "stars", sect: "sect", lore: "lore" };
   const changed = Object.keys(FIELD).filter((k) => String(cell(old[k])) !== String(cell(c[k]))).map((k) => FIELD[k]);
   if (c.name !== old.name || changed.length) {
     const head = c.name !== old.name ? `Renamed ${old.name} → ${c.name}` : `Edited ${c.name}`;
