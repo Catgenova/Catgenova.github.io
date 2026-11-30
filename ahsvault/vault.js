@@ -624,7 +624,7 @@
             <div class="nums">
               <div><label for="cols">Frames across</label><input type="number" id="cols" min="1" max="512"></div>
               <div><label for="rows">Rows</label><input type="number" id="rows" min="1" max="512" value="1"></div>
-              <div><label for="fps">Frames / sec</label><input type="number" id="fps" min="1" max="60" value="12"></div>
+              <div><label for="fps">Frames / sec</label><input type="number" id="fps" min="1" max="60" value="6"></div>
             </div>
             <label class="check" style="margin-top:.7rem"><input type="checkbox" id="loop" ${defaultLoop ? "checked" : ""}> Loops in game</label>
             <div id="notes"></div>
@@ -666,7 +666,7 @@
       if (!img) return;
       const cols = Math.max(1, Math.min(512, parseInt($("#cols").value, 10) || 1));
       const rows = Math.max(1, Math.min(512, parseInt($("#rows").value, 10) || 1));
-      const fps = Math.max(1, Math.min(60, parseInt($("#fps").value, 10) || 12));
+      const fps = Math.max(1, Math.min(60, parseInt($("#fps").value, 10) || 6));
       sheet = Sprite.normalise(img, cols, rows);
       sheet.fps = fps;
 

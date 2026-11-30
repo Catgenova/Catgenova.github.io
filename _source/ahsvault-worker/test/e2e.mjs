@@ -247,12 +247,13 @@ if (sheetPath) {
     await page.setInputFiles("#sfile", sheetPath);
     await page.waitForSelector("#work:not([hidden])");
     assert.equal(await page.inputValue("#cols"), "9");
+    assert.equal(await page.inputValue("#fps"), "6"); // default speed
     await page.waitForSelector(".note.warn:has-text('repacked')");
     await page.waitForTimeout(400);
     await shot("04-upload-dialog");
     await page.click("#save");
     await page.waitForFunction(() => !document.querySelector("#dlg").open, null, { timeout: 60000 });
-    await page.waitForSelector(".slot:has-text('9f · 12 fps · 223×222')");
+    await page.waitForSelector(".slot:has-text('9f · 6 fps · 223×222')");
     const byName = Object.fromEntries([...google.files.values()].filter((f) => !f.trashed).map((f) => [f.name, f]));
     const png = byName["c001_tigerking_idle.png"], meta = byName["c001_tigerking_idle.json"], prev = byName["c001_tigerking_idle.webp"];
     assert.ok(png && meta && prev, Object.keys(byName).join(", "));
