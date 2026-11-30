@@ -10,7 +10,7 @@
 //   GET  /api/state                 characters, assets, scenes and lines in one go
 //   POST /api/characters            create a character
 //   PUT  /api/characters/<id>       update a character (a rename renames its files)
-//   POST /api/assets/<id>/<slot>    upload portrait or an animation (multipart form)
+//   POST /api/assets/<id>/<slot>    upload an animation or portrait spritesheet (multipart form)
 //   DELETE /api/assets/<id>/<slot>  move that slot's files to the Drive trash
 //   GET  /api/files/<fileId>        the bytes of one vault file
 //   PUT  /api/scenes                create or replace one scene (stage + phase)
@@ -47,7 +47,11 @@ export const ELEMENTS = ["fire", "wind", "water", "dark", "light"];
 export const CLASSES = ["frontline support", "frontline attack", "frontline tank", "center support", "center attack",
   "backline support", "backline attack"];
 export const ANIMATIONS = ["idle", "idle1", "idle2", "skill1", "skill2", "skill3", "death"];
-export const SLOTS = ["portrait", ...ANIMATIONS];
+// Dialogue portraits: busts, spritesheets like the animations.
+export const PORTRAITS = ["portrait_idle", "portrait_laugh", "portrait_react", "portrait_mad"];
+// "portrait" is the old single-image portrait: still listed, removable and
+// accepted on old task rows, no longer offered for new uploads by the site.
+export const SLOTS = [...ANIMATIONS, ...PORTRAITS, "portrait"];
 export const SCENE_SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
 export const PHASES = ["pre", "post"];
 
@@ -745,7 +749,8 @@ async function uploadAsset(g, id, slot, form, user) {
   return { files: out };
 }
 
-const SLOT_LABEL = { portrait: "the portrait", idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death" };
+const SLOT_LABEL = { portrait: "the old portrait", idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death",
+  portrait_idle: "Portrait idle", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad" };
 const artName = (form, id) => String(form.get("name") || id).slice(0, 60);
 const driveLink = (f) => (f && f.id ? `https://drive.google.com/file/d/${f.id}/view` : "");
 
@@ -942,7 +947,7 @@ async function createTask(g, body, user) {
   };
   await g.sheetsAppend("Tasks!A:L", [taskToRow(t)]);
   await logChange(g, { area: "Tasks", action: "requested", target: t.id,
-    summary: `Requested ${t.slots.map((s) => (s === "portrait" ? "Portrait" : SLOT_LABEL[s])).join(", ")} for ${c.name}`, link: `#/tasks/card/${t.id}` });
+    summary: `Requested ${t.slots.map((s) => (s === "portrait" ? "Portrait (old)" : SLOT_LABEL[s])).join(", ")} for ${c.name}`, link: `#/tasks/card/${t.id}` });
   return { task: t };
 }
 

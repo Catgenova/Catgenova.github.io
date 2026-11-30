@@ -377,3 +377,8 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .lore-n.near { color: var(--warn); }
 .lore-n.full { color: var(--danger); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* dialogue portraits: busts on a plain element tile; the status bar gaps before them */
+.floor.bust::before { display: none; }
+.floor.bust > img, .floor.bust > canvas { object-fit: contain; }
+.pips i:nth-child(8) { margin-left: 3px; }

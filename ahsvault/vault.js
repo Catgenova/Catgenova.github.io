@@ -8,7 +8,11 @@
   const ELEMENTS = ["fire", "wind", "water", "dark", "light"];
   const CLASSES = ["frontline support", "frontline attack", "frontline tank", "center support", "center attack", "backline support", "backline attack"];
   const ANIMS = ["idle", "idle1", "idle2", "skill1", "skill2", "skill3", "death"];
-  const ANIM_LABEL = { idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death" };
+  const PORTRAITS = ["portrait_idle", "portrait_laugh", "portrait_react", "portrait_mad"];
+  const SHEET_SLOTS = [...ANIMS, ...PORTRAITS];
+  const ANIM_LABEL = { idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death",
+    portrait_idle: "Portrait idle", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad", portrait: "Old portrait" };
+  const BUST_LABEL = { portrait_idle: "Idle", portrait_laugh: "Laugh", portrait_react: "React", portrait_mad: "Mad" };
   const SCENE_SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
   const PHASE_LABEL = { pre: "Pre-battle", post: "Post-battle" };
   const BLANK_LINES = 15;
@@ -125,9 +129,9 @@
     if (a.sheet) return `<canvas data-sheet="${esc(a.sheet.id)}" data-v="${esc(a.sheet.modifiedTime)}"></canvas>`;
     return "";
   }
-  function artBox(slotAssets, emptyLabel, element) {
+  function artBox(slotAssets, emptyLabel, element, bust) {
     const inner = artInner(slotAssets || {});
-    return inner ? `<div class="art ${floorCls(element)}">${inner}</div>` : placeholder(emptyLabel);
+    return inner ? `<div class="art ${floorCls(element)}${bust ? " bust" : ""}">${inner}</div>` : placeholder(emptyLabel);
   }
 
   // Fill in every image and canvas the last render left waiting.
@@ -252,23 +256,25 @@
 
   function completeness(id) {
     const a = assetsOf(id);
-    const have = (a.portrait ? 1 : 0) + ANIMS.filter((s) => a[s] && a[s].sheet).length;
-    return { have, of: 1 + ANIMS.length };
+    const have = SHEET_SLOTS.filter((s) => a[s] && a[s].sheet).length;
+    return { have, of: SHEET_SLOTS.length };
   }
 
-  const SLOT_ORDER = ["portrait", ...ANIMS];
-  const SLOT_SHORT = { portrait: "portrait", idle: "idle", idle1: "idle1", idle2: "idle2", skill1: "skill1", skill2: "skill2", skill3: "skill3", death: "death" };
+  const SLOT_ORDER = SHEET_SLOTS;
+  const SLOT_SHORT = { idle: "idle", idle1: "idle1", idle2: "idle2", skill1: "skill1", skill2: "skill2", skill3: "skill3", death: "death",
+    portrait_idle: "portrait idle", portrait_laugh: "portrait laugh", portrait_react: "portrait react", portrait_mad: "portrait mad" };
   const STATUS = [
     ["any", "Any", () => true],
     ["full", "All animations", (i) => i.anims === ANIMS.length],
     ["idleonly", "Idle only", (i) => i.has.idle && i.anims === 1],
     ["noidle", "No idle", (i) => !i.has.idle],
-    ["noportrait", "No portrait", (i) => !i.has.portrait],
+    ["allportraits", "All portraits", (i) => i.busts === PORTRAITS.length],
+    ["noportrait", "No portraits", (i) => i.busts === 0],
   ];
   function artInfo(id) {
     const a = assetsOf(id);
-    const has = Object.fromEntries(SLOT_ORDER.map((s) => [s, s === "portrait" ? !!a.portrait : !!(a[s] && a[s].sheet)]));
-    return { a, has, anims: ANIMS.filter((s) => has[s]).length };
+    const has = Object.fromEntries(SLOT_ORDER.map((s) => [s, !!(a[s] && a[s].sheet)]));
+    return { a, has, anims: ANIMS.filter((s) => has[s]).length, busts: PORTRAITS.filter((s) => has[s]).length };
   }
   const idNum = (id) => Number(String(id).replace(/\D/g, "")) || 0;
   const SORTS = {
@@ -297,7 +303,7 @@
     const list = all.filter((c) => pass(c)).sort(SORTS[filter.sort] || SORTS.id);
     lastOrder = list.map((c) => c.id);
     if (!list.some((c) => c.id === selectedId)) selectedId = list.length ? list[0].id : "";
-    const sheets = list.reduce((n, c) => n + info.get(c.id).anims, 0);
+    const sheets = list.reduce((n, c) => n + info.get(c.id).anims + info.get(c.id).busts, 0);
     const sects = [...new Set(all.map((c) => c.sect).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     const opt = (f, v, on, label, n, box = true) =>
       `<button class="opt${on ? " on" : ""}" data-f="${f}" data-v="${esc(v)}" aria-pressed="${on}">${box ? '<span class="box"></span>' : ""}${label}<span class="n">${n}</span></button>`;
@@ -368,7 +374,8 @@
   }
 
   function tileHTML(c, i) {
-    const a = i.a, idle = a.idle && a.idle.sheet ? { preview: a.idle.preview, sheet: a.idle.sheet } : a.portrait ? a.portrait : {};
+    const sheetOf = (s) => (a[s] && a[s].sheet ? { preview: a[s].preview, sheet: a[s].sheet } : null);
+    const a = i.a, idle = sheetOf("idle") || sheetOf("portrait_idle") || (a.portrait ? a.portrait : {});
     const inner = artInner(idle);
     return `<button class="tile${c.id === selectedId ? " on" : ""}" data-id="${esc(c.id)}" aria-pressed="${c.id === selectedId}" title="Double-click to open">
       <div class="${floorCls(c.element)}">${inner || '<span class="muted small" style="align-self:center">No idle</span>'}</div>
@@ -391,11 +398,11 @@
     const c = state.characters.find((x) => x.id === selectedId);
     if (!c) { box.innerHTML = `<div class="none-msg">Select a character.</div>`; return; }
     const i = artInfo(c.id), a = i.a;
-    if (!i.has[previewSlot]) previewSlot = SLOT_ORDER.find((s) => i.has[s] && s !== "portrait") || (i.has.portrait ? "portrait" : "idle");
-    const cur = previewSlot === "portrait" ? a.portrait : a[previewSlot];
+    if (!i.has[previewSlot]) previewSlot = SLOT_ORDER.find((s) => i.has[s]) || "idle";
+    const cur = a[previewSlot];
     const m = cur && cur.sheet && cur.sheet.meta;
-    const prev = cur ? artInner(previewSlot === "portrait" ? cur : { preview: cur.preview, sheet: cur.sheet }) : "";
-    const file = cur && (cur.sheet || cur.portrait);
+    const prev = cur && cur.sheet ? artInner({ preview: cur.preview, sheet: cur.sheet }) : "";
+    const file = cur && cur.sheet;
     box.innerHTML = `
       <div class="insp-h"><span class="sq el-${esc(c.element || "none")}"></span><b>${esc(c.name)}</b><span class="id">${esc(c.id)}</span>
         <span class="spacer"></span>${c.stars ? `<span class="stars">${"★".repeat(c.stars)}</span>` : ""}</div>
@@ -409,9 +416,9 @@
         <dt>Class</dt><dd>${esc(c.class || "—")}</dd>
         <dt>Sect</dt><dd style="text-transform:none">${esc(c.sect || "—")}</dd>
       </dl>
-      <div class="insp-sec">Sheets · ${i.anims + (i.has.portrait ? 1 : 0)} / ${SLOT_ORDER.length}</div>
+      <div class="insp-sec">Sheets · ${i.anims + i.busts} / ${SLOT_ORDER.length}</div>
       <table class="sheets"><tbody>${SLOT_ORDER.map((s) => {
-        const sm = s !== "portrait" && a[s] && a[s].sheet && a[s].sheet.meta;
+        const sm = a[s] && a[s].sheet && a[s].sheet.meta;
         return `<tr><td><button data-slot="${s}" class="${s === previewSlot ? "on" : ""}" ${i.has[s] ? "" : "disabled"}>
           <span>${SLOT_SHORT[s]}</span><span class="${i.has[s] ? "st-ok" : "st-miss"}">${i.has[s] ? "ok" : "missing"}</span>
           <span class="meta">${sm ? `${sm.frames}f · ${sm.frameWidth}×${sm.frameHeight}` : i.has[s] ? "image" : "–"}</span></button></td></tr>`;
@@ -485,20 +492,16 @@
             <div class="row end"><span class="muted small" id="saved"></span><button class="primary" type="submit">Save</button></div></form>
         </div>
         <div>
-          <h2>Art</h2>
-          <div class="slots">
-          <div class="slot">
-            <div class="title"><b>Portrait</b></div>
-            ${artBox(a.portrait && { portrait: a.portrait.portrait }, "No portrait", c.element)}
-            <div class="info">${a.portrait ? esc(a.portrait.portrait.name) : "PNG, JPEG or WebP"}</div>
-            <div class="acts">
-              <button data-portrait>${a.portrait ? "Replace" : "Upload"}</button>
-              ${a.portrait ? `<a class="btn" target="_blank" rel="noopener" href="https://drive.google.com/file/d/${esc(a.portrait.portrait.id)}/view">Drive</a>
-                <button class="danger" data-remove="portrait">Remove</button>` : ""}
-            </div>
-            <input type="file" id="portraitfile" accept="image/png,image/jpeg,image/webp" hidden>
-          </div>
-          ${ANIMS.map((s) => animSlotHTML(s, a[s], c.element)).join("")}</div>
+          <h2>Battle animations</h2>
+          <div class="slots">${ANIMS.map((s) => animSlotHTML(s, a[s], c.element)).join("")}</div>
+          <h2 class="section">Dialogue portraits</h2>
+          <div class="slots">${PORTRAITS.map((s) => animSlotHTML(s, a[s], c.element)).join("")}
+          ${a.portrait ? `<div class="slot">
+            <div class="title"><b>Old portrait</b><span class="chip">image</span></div>
+            ${artBox({ portrait: a.portrait.portrait }, "", c.element)}
+            <div class="info">Single image from before portraits were spritesheets</div>
+            <div class="acts"><a class="btn" target="_blank" rel="noopener" href="https://drive.google.com/file/d/${esc(a.portrait.portrait.id)}/view">Drive</a>
+              <button class="danger" data-remove="portrait">Remove</button></div></div>` : ""}</div>
           <form class="panel lore" id="loreform">
             <div class="row"><h2 style="margin:0">Lore</h2><span class="spacer"></span>
               <span class="muted small" id="lorestate"></span><span class="mono small lore-n" id="lorecount"></span>
@@ -553,38 +556,16 @@
         again();
       } catch (err) { toast(err.message, true); btn.disabled = false; }
     };
-    const pf = $("#portraitfile");
-    $("[data-portrait]").onclick = () => pf.click();
-    pf.onchange = async () => {
-      const f = pf.files[0]; if (!f) return;
-      if (a.portrait) {
-        const url = URL.createObjectURL(f);
-        const yes = await confirmBox({
-          title: `Replace ${c.name}'s portrait?`,
-          body: `The current portrait is swapped for <b>${esc(f.name)}</b>. Drive keeps the old one in the file's version history.`,
-          media: `<figure>${artBox({ portrait: a.portrait.portrait }, "", c.element)}<figcaption>Current</figcaption></figure>
-            <figure><div class="art ${floorCls(c.element)}"><img alt="" src="${url}"></div><figcaption>New</figcaption></figure>`,
-          ok: "Replace", danger: false,
-        });
-        URL.revokeObjectURL(url);
-        if (!yes) { pf.value = ""; return; }
-      }
-      const fd = new FormData(); fd.append("image", f, f.name); fd.append("name", c.name);
-      const btn = $("[data-portrait]"); btn.disabled = true; btn.innerHTML = `<span class="spinner"></span> Uploading`;
-      try { await api(`/api/assets/${id}/portrait`, { method: "POST", body: fd }); await load(true); toast("Portrait saved"); }
-      catch (err) { toast(err.message, true); }
-      again();
-    };
     for (const b of $$("[data-upload]")) b.onclick = () => uploadDialog(c, b.dataset.upload);
     for (const b of $$("[data-remove]")) b.onclick = async () => {
       const slot = b.dataset.remove;
-      const what = slot === "portrait" ? "portrait" : ANIM_LABEL[slot];
+      const what = slot === "portrait" ? "old portrait" : ANIM_LABEL[slot];
       const cur = slot === "portrait" ? a.portrait && { portrait: a.portrait.portrait } : a[slot] && { preview: a[slot].preview, sheet: a[slot].sheet };
       if (!(await confirmBox({
         title: `Remove ${c.name}'s ${what}?`,
         body: slot === "portrait" ? "The image goes to the Drive trash. You can restore it from there for 30 days."
           : "The spritesheet, its Unity JSON and its preview go to the Drive trash. You can restore them from there for 30 days.",
-        media: artBox(cur, "", c.element), ok: "Remove",
+        media: artBox(cur, "", c.element, PORTRAITS.includes(slot) || slot === "portrait"), ok: "Remove",
       }))) return;
       b.disabled = true;
       try { await api(`/api/assets/${id}/${slot}?name=${encodeURIComponent(c.name)}`, { method: "DELETE" }); await load(true); toast("Removed"); }
@@ -597,8 +578,8 @@
   function animSlotHTML(slot, a, element) {
     const m = a && a.sheet && a.sheet.meta;
     return `<div class="slot">
-      <div class="title"><b>${ANIM_LABEL[slot]}</b>${m ? `<span class="chip">${m.loop ? "loop" : "once"}</span>` : ""}</div>
-      ${artBox(a && a.sheet ? { preview: a.preview, sheet: a.sheet } : null, "Missing", element)}
+      <div class="title"><b>${BUST_LABEL[slot] || ANIM_LABEL[slot]}</b>${m ? `<span class="chip">${m.loop ? "loop" : "once"}</span>` : ""}</div>
+      ${artBox(a && a.sheet ? { preview: a.preview, sheet: a.sheet } : null, "Missing", element, PORTRAITS.includes(slot))}
       <div class="info">${m ? `${m.frames}f · ${m.fps} fps · ${m.frameWidth}×${m.frameHeight}` : "no sheet"}</div>
       <div class="acts">
         <button data-upload="${slot}">${m ? "Replace" : "Upload"}</button>
@@ -611,7 +592,7 @@
 
   function uploadDialog(c, slot) {
     const here = location.hash;
-    const defaultLoop = slot.startsWith("idle");
+    const defaultLoop = slot.startsWith("idle") || slot === "portrait_idle";
     dlg.innerHTML = `<div class="dlg-body">
       <div class="row"><h2 style="margin:0">${esc(c.name)} · ${ANIM_LABEL[slot]}</h2><span class="spacer"></span><button class="link" data-close>✕</button></div>
       <p class="muted small" style="margin:.2rem 0 .8rem">Saved to Drive as <code>${esc(c.id)}_…_${slot}.png</code> with a <code>.json</code> for Unity and a WebP preview.</p>

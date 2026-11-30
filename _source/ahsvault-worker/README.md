@@ -25,10 +25,11 @@ AH Summoners/
                                     Lines       Stage · Phase · # · Speaker · Text
   Characters/
     c001_tigris/
-      c001_tigris_portrait.png
       c001_tigris_idle.png        spritesheet: equal cells, left to right, top to bottom
       c001_tigris_idle.json       frame size, columns, rows, frame count, fps, loop (for Unity)
-      … idle1, idle2, skill1, skill2, skill3, death
+      … idle1, idle2, skill1, skill2, skill3, death           battle animations
+      c001_tigris_portrait_idle.png (+ .json)                 dialogue portraits: bust
+      … portrait_laugh, portrait_react, portrait_mad          spritesheets, same format
       previews/c001_tigris_idle.webp   looping preview the site shows
 ```
 

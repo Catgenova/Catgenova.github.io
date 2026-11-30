@@ -141,7 +141,7 @@ await step("changes by both people are logged with links", async () => {
   await N("PUT", "/api/scenes", { stage: "1-1", phase: "pre", slots: { L1: "Aniani Prime" }, lines: [{ speaker: "Aniani Prime", text: "Hold." }], comments: "" });
   await N("PUT", "/api/scenes", { stage: "1-1", phase: "pre", slots: { L1: "Aniani Prime" }, lines: [{ speaker: "Aniani Prime", text: "Hold." }, { speaker: "", text: "…" }], comments: "", was: { stage: "1-1", phase: "pre" } });
   await N("DELETE", "/api/scenes/1-1/pre");
-  const t = (await E("POST", "/api/tasks", { char: "c001", slots: ["portrait", "skill1"] })).body.task;
+  const t = (await E("POST", "/api/tasks", { char: "c001", slots: ["portrait_mad", "skill1"] })).body.task;
   await E("PUT", "/api/tasks/" + t.id, { status: "review", rank: 0 });
   await E("PUT", "/api/tasks/" + t.id, { rank: 5 }); // reorder only: not logged
   await E("PUT", "/api/tasks/" + t.id, { status: "done" });
@@ -159,7 +159,7 @@ await step("changes by both people are logged with links", async () => {
     "Nick|Narration|Wrote stage 1-1 pre-battle (1 line)|#/scene/1-1/pre",
     "Nick|Narration|Edited stage 1-1 pre-battle (2 lines)|#/scene/1-1/pre",
     "Nick|Narration|Deleted stage 1-1 pre-battle (2 lines)|#/scenes",
-    `Erik|Tasks|Requested Portrait, Skill 1 for Aniani Prime|#/tasks/card/${t.id}`,
+    `Erik|Tasks|Requested Skill 1, Portrait mad for Aniani Prime|#/tasks/card/${t.id}`,
     `Erik|Tasks|Moved Aniani Prime's request (${t.id}) to In review|#/tasks/card/${t.id}`,
     `Erik|Tasks|Moved Aniani Prime's request (${t.id}) to Completed|#/tasks/card/${t.id}`,
     `Erik|Tasks|Archived Aniani Prime's request (${t.id})|#/tasks/card/${t.id}`,

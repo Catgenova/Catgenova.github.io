@@ -182,7 +182,7 @@ await step("create a character", async () => {
   assert.deepEqual(row.slice(0, 7), ["c001", "Tiger King", "fire", "frontline attack", 5, "Ember Fist", "Cannon Roar: deals 200% ATK to one enemy."]);
   assert.equal(row[11], FRIEND);
   assert.ok([...google.files.values()].some((f) => f.name === "c001_tigerking" && f.mimeType.endsWith("folder")));
-  assert.equal(await page.locator(".empty").count(), 8); // portrait + 7 animations
+  assert.equal(await page.locator(".empty").count(), 11); // 7 animations + 4 dialogue portraits
   await shot("03-character-empty");
 });
 
@@ -230,16 +230,18 @@ await step("duplicate name refused", async () => {
 });
 
 if (sheetPath) {
-  await step("upload portrait", async () => {
-    // A 64x64 crop of the sheet's first frame does as a portrait.
-    const png = await page.evaluate(async () => {
-      const c = document.createElement("canvas"); c.width = c.height = 64;
-      const x = c.getContext("2d"); x.fillStyle = "#e2553a"; x.beginPath(); x.arc(32, 32, 28, 0, 7); x.fill();
-      return c.toDataURL("image/png").split(",")[1];
-    });
-    await page.setInputFiles("#portraitfile", { name: "face.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
-    await page.waitForSelector(".info:has-text('c001_tigerking_portrait.png')");
-    assert.equal(await page.locator(".empty").count(), 7);
+  await step("upload a dialogue portrait spritesheet (portrait idle)", async () => {
+    await page.click("[data-upload='portrait_idle']");
+    await page.waitForSelector("dialog[open] >> text=Portrait idle");
+    assert.equal(await page.isChecked("#loop"), true);
+    await page.setInputFiles("#sfile", sheetPath);
+    await page.waitForSelector("#work:not([hidden])");
+    await page.click("#save");
+    await page.waitForFunction(() => !document.querySelector("#dlg").open, null, { timeout: 60000 });
+    const names = [...google.files.values()].filter((f) => !f.trashed).map((f) => f.name);
+    for (const n of ["c001_tigerking_portrait_idle.png", "c001_tigerking_portrait_idle.json", "c001_tigerking_portrait_idle.webp"]) assert.ok(names.includes(n), n);
+    assert.equal(await page.locator(".empty").count(), 10);
+    assert.ok(await page.locator(".slots .floor.bust").count() >= 1);
   });
 
   await step("upload idle spritesheet: frames found, repacked, PNG + JSON + WebP saved", async () => {
@@ -308,13 +310,15 @@ if (sheetPath) {
     await page.waitForSelector(".slot:has-text('Death') >> text=once");
   });
 
-  await step("replacing the portrait asks first", async () => {
-    const png = await page.evaluate(() => { const c = document.createElement("canvas"); c.width = c.height = 32; c.getContext("2d").fillRect(0, 0, 32, 32); return c.toDataURL("image/png").split(",")[1]; });
-    await page.setInputFiles("#portraitfile", { name: "new-face.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
-    await page.waitForSelector("#confirm[open] >> text=new-face.png");
+  await step("replacing a portrait sheet asks first", async () => {
+    await page.click("[data-upload='portrait_idle']");
+    await page.setInputFiles("#sfile", sheetPath);
+    await page.waitForSelector("#work:not([hidden])");
+    await page.click("#save");
+    await page.waitForSelector("#confirm[open] >> text=Replace Tiger King's Portrait idle?");
     await page.click("#confirm .cf-cancel");
-    await page.waitForTimeout(300);
-    const p = [...google.files.values()].find((f) => f.appProperties.slot === "portrait" && !f.trashed);
+    await page.click("#dlg [data-close]");
+    const p = [...google.files.values()].find((f) => f.appProperties.slot === "portrait_idle" && f.appProperties.kind === "sheet" && !f.trashed);
     assert.ok(!p.versions, "portrait changed after Cancel");
   });
 

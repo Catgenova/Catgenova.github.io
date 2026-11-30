@@ -542,8 +542,7 @@
         put(n.id, `sm-card${sel.has(n.id) ? " is-sel" : ""}${dim(n.id)}`, n.x, n.y, n.w, n.h, html, html);
         for (const b of n.bubbles) {
           const c = b.c, ch = c.char;
-          const a = ch && V.assetsOf(ch.id).portrait;
-          const p = a && a.portrait;
+          const p = ch && bustOf(ch.id);
           const inner = p ? `<img alt="" data-file="${esc(p.id)}" data-v="${esc(p.modifiedTime)}">` : `<span>${esc(initials(c.name))}</span>`;
           const html2 = `<div class="b ${ch && ch.element ? "el-" + esc(ch.element) : "el-none"}">${inner}</div><div class="nm">${esc(c.name)}</div>${badge(counts.get(b.id))}`;
           put(b.id, `sm-bub${sel.has(b.id) ? " is-sel" : ""}${dim(b.id)}${focusChar === c.key ? " is-focus" : ""}`, b.x, b.y, b.w, b.h, html2, html2);
@@ -587,6 +586,12 @@
     fillPickers();
   }
 
+  // A cast bubble shows the animated idle portrait; an old single-image portrait otherwise.
+  function bustOf(charId) {
+    const a = V.assetsOf(charId);
+    if (a.portrait_idle && a.portrait_idle.preview) return a.portrait_idle.preview;
+    return a.portrait ? a.portrait.portrait : null;
+  }
   const badge = (n) => (n ? `<i class="cb" title="${n} comment${n === 1 ? "" : "s"}">${n}</i>` : "");
   const initials = (name) => String(name || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
@@ -1326,7 +1331,7 @@
   }
   function charPanel(n) {
     const c = n.c, ch = c.char;
-    const a = ch && V.assetsOf(ch.id).portrait, p = a && a.portrait;
+    const p = ch && bustOf(ch.id);
     const appears = [...G.nodes.values()].filter((m) => m.kind === "char" && m.c.key === c.key);
     const links = G.edges.filter((e) => (e.A.node && e.A.node.id === n.id) || (e.B.node && e.B.node.id === n.id));
     return `<div class="ph"><b>${esc(c.name)}</b><button class="link" data-close>✕</button></div>

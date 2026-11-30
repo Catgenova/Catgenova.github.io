@@ -5,8 +5,10 @@
   "use strict";
 
   const COLS = [["request", "Request"], ["process", "In process"], ["review", "In review"], ["done", "Completed"]];
-  const SLOTS = ["portrait", "idle", "idle1", "idle2", "skill1", "skill2", "skill3", "death"];
-  const LABEL = { portrait: "Portrait", idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death" };
+  const SLOTS = ["idle", "idle1", "idle2", "skill1", "skill2", "skill3", "death", "portrait_idle", "portrait_laugh", "portrait_react", "portrait_mad"];
+  const LABEL = { idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death",
+    portrait_idle: "Portrait idle", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad",
+    portrait: "Portrait (old)" };
   const ELEMENTS = ["fire", "wind", "water", "dark", "light"];
 
   let V, root = null, tasks = [], archivedCount = 0, q = "", pollTimer = 0, drag = null, cleanups = [];
@@ -27,12 +29,13 @@
   function on(t, ev, fn, opts) { t.addEventListener(ev, fn, opts); cleanups.push(() => t.removeEventListener(ev, fn, opts)); }
   function hasArt(charId) {
     const a = V.assetsOf(charId);
-    return Object.fromEntries(SLOTS.map((s) => [s, s === "portrait" ? !!a.portrait : !!(a[s] && a[s].sheet)]));
+    return Object.fromEntries(Object.keys(LABEL).map((s) => [s, s === "portrait" ? !!a.portrait : !!(a[s] && a[s].sheet)]));
   }
   function thumb(charId) {
     const a = V.assetsOf(charId);
     const p = a.idle && (a.idle.preview || a.idle.sheet) ? (a.idle.preview || null) : null;
     if (p) return `<img alt="" data-file="${esc(p.id)}" data-v="${esc(p.modifiedTime)}">`;
+    if (a.portrait_idle && a.portrait_idle.preview) return `<img alt="" data-file="${esc(a.portrait_idle.preview.id)}" data-v="${esc(a.portrait_idle.preview.modifiedTime)}">`;
     if (a.portrait) return `<img alt="" data-file="${esc(a.portrait.portrait.id)}" data-v="${esc(a.portrait.portrait.modifiedTime)}">`;
     return "";
   }

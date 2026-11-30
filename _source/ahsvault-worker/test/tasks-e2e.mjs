@@ -131,7 +131,7 @@ await step("new request: search the hero, bubble slots (at least one), create", 
   await page.waitForSelector(".tk-chosen:has-text('Aniani')");
   assert.equal(await page.isDisabled("#tkcreate"), true);
   assert.ok(await page.isVisible('.tk-bub[data-slot="idle"] i')); // idle is already in the vault
-  await page.click('.tk-bub[data-slot="portrait"]');
+  await page.click('.tk-bub[data-slot="portrait_laugh"]');
   await page.click('.tk-bub[data-slot="skill1"]');
   assert.equal(await page.isDisabled("#tkcreate"), false);
   await page.click('.tk-bub[data-slot="skill1"]'); await page.click('.tk-bub[data-slot="skill1"]'); // off and on again
@@ -140,7 +140,7 @@ await step("new request: search the hero, bubble slots (at least one), create", 
   await page.click("#tkcreate");
   await page.waitForSelector('.tk-list[data-status="request"] .tk-card:has-text("Aniani")');
   const row = tab().find((r) => r[1] === "c001");
-  assert.deepEqual([row[2], row[3], row[4], row[6], row[7]], ["Aniani", "portrait, skill1", "Request", "Needs a calmer face.", FRIEND]);
+  assert.deepEqual([row[2], row[3], row[4], row[6], row[7]], ["Aniani", "skill1, portrait_laugh", "Request", "Needs a calmer face.", FRIEND]);
   // the new card goes on top of Request
   assert.ok((await page.locator('.tk-list[data-status="request"] .tk-card').first().textContent()).includes("Aniani"));
 });
@@ -170,7 +170,7 @@ await step("drag within a column reorders it (rank saved)", async () => {
 await step("click opens the card: edit slots, move to Completed", async () => {
   await page.click('.tk-card:has-text("Aniani") .tk-who');
   await page.waitForSelector("#tkdlg[open] #tkstatus");
-  await page.click('#tkdlg .tk-bub[data-slot="portrait"]'); // drop portrait
+  await page.click('#tkdlg .tk-bub[data-slot="portrait_laugh"]'); // drop portrait laugh
   await page.click('#tkdlg .tk-bub[data-slot="skill1"]');   // drop skill1 -> none left
   assert.equal(await page.isDisabled("#tksave"), true);
   await page.click('#tkdlg .tk-bub[data-slot="death"]');
