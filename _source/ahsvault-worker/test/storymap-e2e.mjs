@@ -135,12 +135,10 @@ await step("label the arrow from the side panel", async () => {
 await step("stage → stage arrow from a card's connection dot", async () => {
   await page.click('[data-id="stage:1-1"] .st');
   await page.waitForSelector(".sm-over .dot");
-  const dots = page.locator(".sm-over .dot");
-  const n = await dots.count();
   // the right-hand dot is the second of four
-  const d = await dots.nth(n === 4 ? 1 : 1).boundingBox();
+  const d = await box('.sm-over .dot >> nth=1');
   const t = await box('[data-id="stage:1-2"]');
-  await dragFromTo({ x: d.x + d.width / 2, y: d.y + d.height / 2 }, t);
+  await dragFromTo(d, t);
   await until(() => Object.values(story().items).filter((i) => i.type === "edge").length === 2);
   const e = Object.values(story().items).filter((i) => i.type === "edge").find((i) => i.from.node === "stage:1-1");
   assert.equal(e.to.node, "stage:1-2");

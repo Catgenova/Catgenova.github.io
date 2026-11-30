@@ -9,6 +9,7 @@
 //   POST /api/session               { credential: <Google ID token> } -> { token, email }
 //   GET  /api/state                 characters, assets, scenes and lines in one go
 //   POST /api/characters            create a character
+//   POST /api/characters/batch      { characters: [...] } create up to 30 at once (imports)
 //   PUT  /api/characters/<id>       update a character (a rename renames its files)
 //   POST /api/assets/<id>/<slot>    upload portrait or an animation (multipart form)
 //   DELETE /api/assets/<id>/<slot>  move that slot's files to the Drive trash
@@ -129,6 +130,9 @@ async function route(request, env, url) {
   const parts = path.split("/").slice(2).map(decodeURIComponent); // after /api/
 
   if (parts[0] === "state" && method === "GET") return json(await getState(g));
+  if (parts[0] === "characters" && parts.length === 2 && parts[1] === "batch" && method === "POST") {
+    return json(await createCharacters(g, await request.json(), user), 201);
+  }
   if (parts[0] === "characters" && parts.length === 1 && method === "POST") {
     return json(await createCharacter(g, await request.json(), user), 201);
   }
@@ -554,8 +558,11 @@ async function readAll(g) {
   };
 }
 
-async function listAssets(g) {
-  const files = await g.listFiles("appProperties has { key='ahsvault' and value='asset' } and trashed=false");
+async function listAssets(g, char, slot) {
+  let q = "appProperties has { key='ahsvault' and value='asset' } and trashed=false";
+  if (char) q += ` and appProperties has { key='char' and value='${String(char).replace(/[^A-Za-z0-9_-]/g, "")}' }`;
+  if (slot) q += ` and appProperties has { key='slot' and value='${String(slot).replace(/[^A-Za-z0-9_-]/g, "")}' }`;
+  const files = await g.listFiles(q);
   return files.map((f) => ({
     id: f.id, name: f.name, mimeType: f.mimeType, modifiedTime: f.modifiedTime, size: Number(f.size) || 0,
     char: f.appProperties.char, slot: f.appProperties.slot, kind: f.appProperties.kind,
@@ -590,6 +597,30 @@ async function createCharacter(g, input, user) {
   return { character: c, folderId: folder.id };
 }
 
+// Several at once, for imports: one Sheet read and one Sheet write however
+// many there are (Sheets allows about 60 of each a minute), one Drive folder
+// each. Capped so a call stays under the Worker's 50 outside requests.
+async function createCharacters(g, body, user) {
+  const list = Array.isArray(body && body.characters) ? body.characters : [];
+  if (!list.length || list.length > 30) throw new HttpError(400, "send 1 to 30 characters");
+  const { characters } = await readAll(g);
+  const taken = new Set(characters.map((c) => c.name.toLowerCase()));
+  let next = characters.reduce((m, c) => Math.max(m, Number(String(c.id).replace(/\D/g, "")) || 0), 0);
+  const made = [], skipped = [];
+  for (const input of list) {
+    let c;
+    try { c = cleanCharacter(input, { createdBy: user }); } catch (e) { skipped.push({ name: input && input.name, reason: e.message }); continue; }
+    if (taken.has(c.name.toLowerCase())) { skipped.push({ name: c.name, reason: "already exists" }); continue; }
+    taken.add(c.name.toLowerCase());
+    c.id = "c" + String(++next).padStart(3, "0");
+    c.updated = now();
+    made.push(c);
+  }
+  for (const c of made) await g.createFolder(fileBase(c), g.cfg.charsId, { ahsvault: "charfolder", char: c.id });
+  if (made.length) await g.sheetsAppend("Characters!A:M", made.map(charToRow));
+  return { characters: made, skipped };
+}
+
 async function charFolder(g, id) {
   const found = await g.listFiles(`appProperties has { key='char' and value='${id}' } and appProperties has { key='ahsvault' and value='charfolder' } and trashed=false`);
   return found[0] || null;
@@ -611,7 +642,7 @@ async function updateCharacter(g, id, input) {
     if (oldBase !== newBase) {
       const folder = await charFolder(g, id);
       if (folder) await g.patchFile(folder.id, { name: newBase });
-      const files = (await listAssets(g)).filter((f) => f.char === id);
+      const files = await listAssets(g, id);
       for (const f of files) {
         if (f.name.startsWith(oldBase)) await g.patchFile(f.id, { name: newBase + f.name.slice(oldBase.length) });
       }
@@ -629,13 +660,16 @@ const PORTRAIT_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/webp": 
 
 async function uploadAsset(g, id, slot, form, user) {
   if (!SLOTS.includes(slot)) throw new HttpError(400, "unknown slot " + slot);
-  const { characters } = await readAll(g);
-  const c = characters.find((o) => o.id === id);
-  if (!c) throw new HttpError(404, "no character " + id);
+  if (!/^c\d{1,6}$/.test(id)) throw new HttpError(400, "bad character id");
+  await g.setup();
   let folder = await charFolder(g, id);
-  if (!folder) folder = await g.createFolder(fileBase(c), g.cfg.charsId, { ahsvault: "charfolder", char: id });
-  const existing = (await listAssets(g)).filter((f) => f.char === id && f.slot === slot);
-  const base = `${fileBase(c)}_${slot}`;
+  if (!folder) { // folder lost: rebuild it from the Sheet
+    const c = (await readAll(g)).characters.find((o) => o.id === id);
+    if (!c) throw new HttpError(404, "no character " + id);
+    folder = await g.createFolder(fileBase(c), g.cfg.charsId, { ahsvault: "charfolder", char: id });
+  }
+  const existing = await listAssets(g, id, slot);
+  const base = `${folder.name}_${slot}`;
   const props = (kind, extra = {}) => ({ ahsvault: "asset", char: id, slot, kind, ...extra });
   const put = (kind, file) => {
     const prev = existing.find((f) => f.kind === kind);
@@ -701,7 +735,7 @@ async function uploadAsset(g, id, slot, form, user) {
 async function deleteAsset(g, id, slot) {
   if (!SLOTS.includes(slot)) throw new HttpError(400, "unknown slot " + slot);
   await g.setup();
-  const files = (await listAssets(g)).filter((f) => f.char === id && f.slot === slot);
+  const files = await listAssets(g, id, slot);
   for (const f of files) await g.patchFile(f.id, { trashed: true });
   return { trashed: files.length };
 }
