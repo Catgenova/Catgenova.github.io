@@ -359,7 +359,13 @@ await step("builder: a per-count rider says what it counts", async () => {
   await until(async () => (await nickPage.inputValue(`${card} [data-p="count"]`)) === "2");
   assert.equal(await nickPage.isDisabled(`${card} [data-p="count"]`), false);
   await nickPage.fill(`${card} [data-p="count"]`, "3");
-  await until(async () => /per death this battle \(≈3\)/.test(await nickPage.textContent('[data-out="s2:0"]')));
+  await until(async () => /\+10% ATK damage per death this battle \(≈3\)/.test(await nickPage.textContent('[data-out="s2:0"]')));
+  // Adds: DEF damage instead of ATK; then healing, which moves it onto allies.
+  await nickPage.selectOption(`${card} [data-e="scale"]`, "def");
+  await until(async () => /\+10% DEF damage per death this battle/.test(await nickPage.textContent('[data-out="s2:0"]')));
+  await nickPage.selectOption(`${card} [data-e="scale"]`, "heal");
+  await until(async () => /\+3% max HP healed per death this battle/.test(await nickPage.textContent('[data-out="s2:0"]')));
+  assert.equal(await nickPage.inputValue(`${card} [data-e="target"]`), "ally");
   await shot(nickPage, "sk-12-counts");
 });
 

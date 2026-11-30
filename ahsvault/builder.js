@@ -284,6 +284,7 @@
         <select data-e="attr" aria-label="Effect">${attrOptions(a.id)}</select>
         <button type="button" class="link danger" data-del="${i}" aria-label="Remove effect" title="Remove">✕</button>
       </div>
+      ${a.counts ? `<label class="bl-counts">Adds<select data-e="scale">${Object.entries(R.SCALES).map(([c, d]) => `<option value="${c}"${c === (e.scale || "atk") ? " selected" : ""}>${esc(d.label)}</option>`).join("")}</select></label>` : ""}
       ${a.counts ? `<label class="bl-counts">Counts<select data-e="count">${Object.entries(R.COUNTS).map(([c, d]) => `<option value="${c}"${c === (e.count || "custom") ? " selected" : ""}>${esc(d.label)}</option>`).join("")}</select></label>` : ""}
       <div class="bl-params">
         ${a.params.map((d) => {
@@ -409,6 +410,15 @@
           if (Array.isArray(p.levels)) p.levels = p.levels.map((r) => r.filter((c) => c.e === undefined || c.e !== j).map((c) => (c.e > j ? { ...c, e: c.e - 1 } : c)));
           rerender(k);
         };
+        const scSel = li.querySelector('[data-e="scale"]');
+        if (scSel) scSel.onchange = () => {
+          e.scale = scSel.value;
+          e.params = e.params || {}; e.params.add = R.SCALES[e.scale].def;
+          // Healing and shields go on allies, damage on enemies.
+          const ally = R.SCALES[e.scale].heal, side = (R.TARGETS[e.target] || {}).side;
+          if (ally && side !== "ally") e.target = "ally"; else if (!ally && side === "ally") e.target = "enemy";
+          rerender(k, Number(li.dataset.i));
+        };
         const cSel = li.querySelector('[data-e="count"]');
         if (cSel) cSel.onchange = () => {
           const c = R.COUNTS[cSel.value];
@@ -423,7 +433,7 @@
           e.attr = a.id; e.params = Object.fromEntries(a.params.map((d) => [d.k, d.def]));
           e.target = ["damage", "rider", "debuff", "control"].includes(a.cat) || ["oilslicked", "mark", "reposition"].includes(a.id) ? "enemy" : a.cat === "stat" ? "self" : "ally";
           if (a.chance) e.chance = 50; else delete e.chance;
-          if (a.counts) e.count = "extra-targets"; else delete e.count;
+          if (a.counts) { e.count = "extra-targets"; e.scale = "atk"; } else { delete e.count; delete e.scale; }
           // Custom levels that grew a number this attribute doesn't have now grow its first one.
           const j = Number(li.dataset.i);
           if (Array.isArray(p.levels)) for (const r of p.levels) for (const c of r) {
