@@ -22,7 +22,9 @@
   let session = readSession();
   let state = null;
   let loading = null;
-  const filter = { q: "", element: "" };
+  // Characters browser: facets, sort, the selected hero and which of its sheets the inspector plays.
+  const filter = { q: "", els: new Set(), stars: new Set(), status: "any", sect: "", sort: "id" };
+  let selectedId = "", previewSlot = "idle", lastOrder = [];
 
   // ------------------------------------------------------------ helpers
 
@@ -89,18 +91,20 @@
     return out;
   }
 
-  const placeholder = (label) => `<div class="empty"><div>
-    <svg viewBox="0 0 64 64" fill="currentColor" aria-hidden="true"><circle cx="32" cy="22" r="12"/><path d="M10 58c2-13 11-20 22-20s20 7 22 20z"/></svg>
-    <div>${esc(label)}</div></div></div>`;
+  const placeholder = (label) => `<div class="empty"><div>${esc(label)}</div></div>`;
 
   // Art box for a slot: the WebP preview if there is one, else the sheet
   // animated on a canvas, else "Empty".
-  function artBox(slotAssets, emptyLabel) {
-    const a = slotAssets || {};
-    if (a.portrait) return `<div class="art checker"><img alt="" data-file="${esc(a.portrait.id)}" data-v="${esc(a.portrait.modifiedTime)}"></div>`;
-    if (a.preview) return `<div class="art checker"><img alt="" data-file="${esc(a.preview.id)}" data-v="${esc(a.preview.modifiedTime)}"></div>`;
-    if (a.sheet) return `<div class="art checker"><canvas data-sheet="${esc(a.sheet.id)}" data-v="${esc(a.sheet.modifiedTime)}"></canvas></div>`;
-    return placeholder(emptyLabel);
+  const floorCls = (el) => "floor fl-" + (ELEMENTS.includes(el) ? el : "none");
+  function artInner(a) {
+    if (a.portrait) return `<img alt="" data-file="${esc(a.portrait.id)}" data-v="${esc(a.portrait.modifiedTime)}">`;
+    if (a.preview) return `<img alt="" data-file="${esc(a.preview.id)}" data-v="${esc(a.preview.modifiedTime)}">`;
+    if (a.sheet) return `<canvas data-sheet="${esc(a.sheet.id)}" data-v="${esc(a.sheet.modifiedTime)}"></canvas>`;
+    return "";
+  }
+  function artBox(slotAssets, emptyLabel, element) {
+    const inner = artInner(slotAssets || {});
+    return inner ? `<div class="art ${floorCls(element)}">${inner}</div>` : placeholder(emptyLabel);
   }
 
   // Fill in every image and canvas the last render left waiting.
@@ -121,10 +125,12 @@
   function hydrate(root = app) {
     const els = $$("img[data-file], canvas[data-sheet]", root);
     if (!("IntersectionObserver" in window)) { els.forEach(fill); return; }
-    if (seeer) seeer.disconnect();
-    seeer = new IntersectionObserver((entries) => {
-      for (const e of entries) if (e.isIntersecting) { seeer.unobserve(e.target); fill(e.target); }
-    }, { rootMargin: "600px 0px" });
+    if (root === app && seeer) { seeer.disconnect(); seeer = null; }
+    if (!seeer) {
+      seeer = new IntersectionObserver((entries) => {
+        for (const e of entries) if (e.isIntersecting) { seeer.unobserve(e.target); fill(e.target); }
+      }, { rootMargin: "600px 0px" });
+    }
     els.forEach((el) => seeer.observe(el));
   }
 
@@ -148,6 +154,7 @@
   async function route() {
     if (dlg.open) dlg.close();
     if (window.Storymap) Storymap.unmount();
+    document.body.classList.remove("wide");
     if (!API || !CFG.googleClientId) return notConfigured();
     if (!session) return signIn();
     const hash = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
@@ -211,36 +218,172 @@
     return { have, of: 1 + ANIMS.length };
   }
 
+  const SLOT_ORDER = ["portrait", ...ANIMS];
+  const SLOT_SHORT = { portrait: "portrait", idle: "idle", idle1: "idle1", idle2: "idle2", skill1: "skill1", skill2: "skill2", skill3: "skill3", death: "death" };
+  const STATUS = [
+    ["any", "Any", () => true],
+    ["full", "All animations", (i) => i.anims === ANIMS.length],
+    ["idleonly", "Idle only", (i) => i.has.idle && i.anims === 1],
+    ["noidle", "No idle", (i) => !i.has.idle],
+    ["noportrait", "No portrait", (i) => !i.has.portrait],
+  ];
+  function artInfo(id) {
+    const a = assetsOf(id);
+    const has = Object.fromEntries(SLOT_ORDER.map((s) => [s, s === "portrait" ? !!a.portrait : !!(a[s] && a[s].sheet)]));
+    return { a, has, anims: ANIMS.filter((s) => has[s]).length };
+  }
+  const idNum = (id) => Number(String(id).replace(/\D/g, "")) || 0;
+  const SORTS = {
+    id: (x, y) => idNum(x.id) - idNum(y.id),
+    name: (x, y) => x.name.localeCompare(y.name),
+    stars: (x, y) => (Number(y.stars) || 0) - (Number(x.stars) || 0) || idNum(x.id) - idNum(y.id),
+    element: (x, y) => ELEMENTS.indexOf(x.element) - ELEMENTS.indexOf(y.element) || idNum(x.id) - idNum(y.id),
+    sect: (x, y) => String(x.sect || "~").localeCompare(String(y.sect || "~")) || (Number(y.stars) || 0) - (Number(x.stars) || 0),
+  };
+  const pips = (has) => `<span class="pips" aria-hidden="true">${SLOT_ORDER.map((s) => `<i class="${has[s] ? "on" : ""}" title="${s}"></i>`).join("")}</span>`;
+
   function charactersView() {
-    const list = state.characters.filter((c) =>
-      (!filter.element || c.element === filter.element) &&
-      (!filter.q || (c.name + " " + c.sect + " " + c.class).toLowerCase().includes(filter.q.toLowerCase())));
+    document.body.classList.add("wide");
+    const all = state.characters;
+    const info = new Map(all.map((c) => [c.id, artInfo(c.id)]));
+    const q = filter.q.trim().toLowerCase();
+    const statusFn = (STATUS.find((x) => x[0] === filter.status) || STATUS[0])[2];
+    // A facet's own counts ignore that facet, so each option shows what picking it would give.
+    const pass = (c, skip) =>
+      (!q || `${c.id} ${c.name} ${c.sect} ${c.class}`.toLowerCase().includes(q)) &&
+      (skip === "el" || !filter.els.size || filter.els.has(c.element)) &&
+      (skip === "stars" || !filter.stars.size || filter.stars.has(Number(c.stars))) &&
+      (skip === "status" || statusFn(info.get(c.id))) &&
+      (skip === "sect" || !filter.sect || c.sect === filter.sect);
+    const count = (skip, test) => all.filter((c) => pass(c, skip) && test(c)).length;
+    const list = all.filter((c) => pass(c)).sort(SORTS[filter.sort] || SORTS.id);
+    lastOrder = list.map((c) => c.id);
+    if (!list.some((c) => c.id === selectedId)) selectedId = list.length ? list[0].id : "";
+    const sheets = list.reduce((n, c) => n + info.get(c.id).anims, 0);
+    const sects = [...new Set(all.map((c) => c.sect).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+    const opt = (f, v, on, label, n, box = true) =>
+      `<button class="opt${on ? " on" : ""}" data-f="${f}" data-v="${esc(v)}" aria-pressed="${on}">${box ? '<span class="box"></span>' : ""}${label}<span class="n">${n}</span></button>`;
+    const summary = [
+      filter.els.size ? [...filter.els].map(cap).join(" + ") : "",
+      filter.stars.size ? [...filter.stars].sort().reverse().map((n) => n + "★").join(" ") : "",
+      filter.status !== "any" ? STATUS.find((x) => x[0] === filter.status)[1] : "",
+      filter.sect, q ? `“${filter.q.trim()}”` : "",
+    ].filter(Boolean).join(" · ") || "All";
+
     app.innerHTML = `
-      <div class="head"><h1>Characters</h1><span class="muted">${state.characters.length}</span><span class="spacer"></span>
-        <a class="btn primary" href="#/new">+ New character</a></div>
-      <div class="filters">
-        <input type="search" id="q" placeholder="Search name, sect, class" value="${esc(filter.q)}">
-        <button data-el="" class="${filter.element ? "" : "on"}">All</button>
-        ${ELEMENTS.map((e) => `<button data-el="${e}" class="${filter.element === e ? "on" : ""}"><span class="chip el-${e}">${e}</span></button>`).join("")}
-      </div>
-      ${list.length ? `<div class="cards">${list.map(cardHTML).join("")}</div>` :
-        `<div class="panel center pad muted">${state.characters.length ? "No characters match." : "No characters yet. Create the first one."}</div>`}`;
-    $("#q").oninput = (e) => { filter.q = e.target.value; const pos = e.target.selectionStart; charactersView(); const q = $("#q"); q.focus(); q.setSelectionRange(pos, pos); };
-    for (const b of $$("[data-el]")) b.onclick = () => { filter.element = b.dataset.el; charactersView(); };
+      <div class="ab">
+        <aside class="ab-side" aria-label="Filters">
+          <label class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+            <input type="search" id="q" placeholder="Filter by name, sect, ID" aria-label="Filter characters" value="${esc(filter.q)}"></label>
+          <div class="facets">
+            <div class="facet"><h3>Element</h3>
+              ${ELEMENTS.map((e) => opt("el", e, filter.els.has(e), `<span class="sq el-${e}"></span>${cap(e)}`, count("el", (c) => c.element === e))).join("")}</div>
+            <div class="facet"><h3>Rarity</h3>
+              ${[5, 4, 3, 2, 1].map((n) => opt("stars", n, filter.stars.has(n), `<span class="stars">${"★".repeat(n)}</span>`, count("stars", (c) => Number(c.stars) === n))).join("")}</div>
+            <div class="facet"><h3>Art status</h3>
+              ${STATUS.map(([k, label, fn]) => opt("status", k, filter.status === k, label, count("status", (c) => fn(info.get(c.id))), false)).join("")}</div>
+            <div class="facet"><h3>Sect</h3><div class="more">
+              ${opt("sect", "", !filter.sect, "All sects", count("sect", () => true), false)}
+              ${sects.map((t) => opt("sect", t, filter.sect === t, esc(t), count("sect", (c) => c.sect === t), false)).join("")}</div></div>
+          </div>
+        </aside>
+        <section class="ab-main" aria-label="Characters">
+          <div class="ab-bar">
+            <span class="crumbs"><h1>Characters</h1><span class="sep">/</span><b>${esc(summary)}</b></span>
+            <span class="count">${list.length} of ${all.length} · ${sheets} sheets</span>
+            ${summary !== "All" ? `<button class="link" id="clear">Clear filters</button>` : ""}
+            <span class="spacer"></span>
+            <label class="row" style="margin:0;gap:6px">Sort<select id="sort" aria-label="Sort">
+              ${[["id", "ID"], ["name", "Name"], ["stars", "Rarity"], ["element", "Element"], ["sect", "Sect"]].map(([k, l]) => `<option value="${k}"${filter.sort === k ? " selected" : ""}>${l}</option>`).join("")}
+            </select></label>
+            <a class="btn primary" href="#/new">New character</a>
+          </div>
+          ${list.length ? `<div class="tiles" id="tiles">${list.map((c) => tileHTML(c, info.get(c.id))).join("")}</div>`
+            : `<div class="none-msg">${all.length ? "Nothing matches these filters." : "No characters yet. Create the first one."}</div>`}
+        </section>
+        <aside class="ab-insp" id="insp" aria-label="Selected character"></aside>
+      </div>`;
+
+    let t = 0;
+    $("#q").oninput = (e) => {
+      clearTimeout(t);
+      t = setTimeout(() => { filter.q = e.target.value; const pos = e.target.selectionStart; charactersView(); const qi = $("#q"); qi.focus(); qi.setSelectionRange(pos, pos); }, 160);
+    };
+    $("#sort").onchange = (e) => { filter.sort = e.target.value; charactersView(); };
+    const clear = $("#clear");
+    if (clear) clear.onclick = () => { Object.assign(filter, { q: "", status: "any", sect: "" }); filter.els.clear(); filter.stars.clear(); charactersView(); };
+    for (const b of $$(".opt")) b.onclick = () => {
+      const f = b.dataset.f, v = b.dataset.v;
+      if (f === "el") filter.els.has(v) ? filter.els.delete(v) : filter.els.add(v);
+      else if (f === "stars") { const n = Number(v); filter.stars.has(n) ? filter.stars.delete(n) : filter.stars.add(n); }
+      else if (f === "status") filter.status = v;
+      else if (f === "sect") filter.sect = v;
+      charactersView();
+    };
+    const tiles = $("#tiles");
+    if (tiles) {
+      tiles.onclick = (e) => { const b = e.target.closest(".tile"); if (b) select(b.dataset.id); };
+      tiles.ondblclick = (e) => { const b = e.target.closest(".tile"); if (b) location.hash = "#/c/" + b.dataset.id; };
+    }
+    inspector();
     hydrate();
   }
 
-  function cardHTML(c) {
-    const a = assetsOf(c.id);
-    const { have, of } = completeness(c.id);
-    return `<a class="card" href="#/c/${esc(c.id)}">
-      ${a.idle && a.idle.sheet ? artBox({ preview: a.idle.preview, sheet: a.idle.sheet })
-        : a.portrait ? artBox(a.portrait) : placeholder("No idle yet")}
-      <div class="name">${esc(c.name)}</div>
-      <div class="meta">${c.element ? `<span class="chip el-${esc(c.element)}">${esc(c.element)}</span>` : ""}
-        ${c.stars ? `<span class="stars">${stars(c.stars)}</span>` : ""}</div>
-      <div class="done">${esc(cap(c.class) || "No class")} · ${have}/${of} art</div>
-      <div class="bar"><i style="width:${(have / of) * 100}%"></i></div></a>`;
+  function tileHTML(c, i) {
+    const a = i.a, idle = a.idle && a.idle.sheet ? { preview: a.idle.preview, sheet: a.idle.sheet } : a.portrait ? a.portrait : {};
+    const inner = artInner(idle);
+    return `<button class="tile${c.id === selectedId ? " on" : ""}" data-id="${esc(c.id)}" aria-pressed="${c.id === selectedId}" title="Double-click to open">
+      <div class="${floorCls(c.element)}">${inner || '<span class="muted small" style="align-self:center">No idle</span>'}</div>
+      <div class="nm"><span class="sq el-${esc(c.element || "none")}"></span><span>${esc(c.name)}</span></div>
+      <div class="sub"><span>${esc(c.id)}</span><span>${c.stars ? c.stars + "★" : ""}</span></div>
+      ${pips(i.has)}</button>`;
+  }
+
+  function select(id) {
+    if (id === selectedId) return;
+    selectedId = id;
+    previewSlot = "idle";
+    for (const b of $$(".tile")) { const on = b.dataset.id === id; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }
+    inspector();
+  }
+
+  function inspector() {
+    const box = $("#insp");
+    if (!box) return;
+    const c = state.characters.find((x) => x.id === selectedId);
+    if (!c) { box.innerHTML = `<div class="none-msg">Select a character.</div>`; return; }
+    const i = artInfo(c.id), a = i.a;
+    if (!i.has[previewSlot]) previewSlot = SLOT_ORDER.find((s) => i.has[s] && s !== "portrait") || (i.has.portrait ? "portrait" : "idle");
+    const cur = previewSlot === "portrait" ? a.portrait : a[previewSlot];
+    const m = cur && cur.sheet && cur.sheet.meta;
+    const prev = cur ? artInner(previewSlot === "portrait" ? cur : { preview: cur.preview, sheet: cur.sheet }) : "";
+    const file = cur && (cur.sheet || cur.portrait);
+    box.innerHTML = `
+      <div class="insp-h"><span class="sq el-${esc(c.element || "none")}"></span><b>${esc(c.name)}</b><span class="id">${esc(c.id)}</span>
+        <span class="spacer"></span>${c.stars ? `<span class="stars">${"★".repeat(c.stars)}</span>` : ""}</div>
+      <div class="insp-prev">
+        <div class="${floorCls(c.element)}">${prev || '<span class="muted small" style="align-self:center">No art yet</span>'}</div>
+        <div class="player"><span>${previewSlot}</span>${m ? `<span>${m.frames}f · ${m.fps} fps</span><span class="spacer"></span><span>${m.loop ? "loop" : "once"}</span>` : ""}</div>
+      </div>
+      <dl class="facts">
+        <dt>Element</dt><dd class="${c.element ? "el-" + esc(c.element) : ""}">${esc(c.element || "—")}</dd>
+        <dt>Rarity</dt><dd>${c.stars ? c.stars + "★" : "—"}</dd>
+        <dt>Class</dt><dd>${esc(c.class || "—")}</dd>
+        <dt>Sect</dt><dd style="text-transform:none">${esc(c.sect || "—")}</dd>
+      </dl>
+      <div class="insp-sec">Sheets · ${i.anims + (i.has.portrait ? 1 : 0)} / ${SLOT_ORDER.length}</div>
+      <table class="sheets"><tbody>${SLOT_ORDER.map((s) => {
+        const sm = s !== "portrait" && a[s] && a[s].sheet && a[s].sheet.meta;
+        return `<tr><td><button data-slot="${s}" class="${s === previewSlot ? "on" : ""}" ${i.has[s] ? "" : "disabled"}>
+          <span>${SLOT_SHORT[s]}</span><span class="${i.has[s] ? "st-ok" : "st-miss"}">${i.has[s] ? "ok" : "missing"}</span>
+          <span class="meta">${sm ? `${sm.frames}f · ${sm.frameWidth}×${sm.frameHeight}` : i.has[s] ? "image" : "–"}</span></button></td></tr>`;
+      }).join("")}</tbody></table>
+      <div class="insp-acts">
+        <a class="btn primary" href="#/c/${esc(c.id)}">Open character</a>
+        ${file ? `<a class="btn" target="_blank" rel="noopener" href="https://drive.google.com/file/d/${esc(file.id)}/view">Open in Drive</a>` : ""}
+      </div>`;
+    for (const b of $$(".sheets button", box)) b.onclick = () => { previewSlot = b.dataset.slot; inspector(); };
+    hydrate(box);
   }
 
   function fieldsHTML(c) {
@@ -285,11 +428,16 @@
     const { have, of } = completeness(id);
     const here = location.hash;
     const again = () => { if (stillOn(here)) characterView(id); };
+    const order = lastOrder.length ? lastOrder : state.characters.map((x) => x.id);
+    const at = order.indexOf(id);
+    const nav = { prev: at > 0 ? order[at - 1] : "", next: at >= 0 && at < order.length - 1 ? order[at + 1] : "" };
     app.innerHTML = `
-      <div class="head"><a href="#/" class="btn">← Characters</a><h1>${esc(c.name)}</h1>
-        ${c.element ? `<span class="chip el-${esc(c.element)}">${esc(c.element)}</span>` : ""}
+      <div class="head">
+        <span class="crumbs"><a href="#/">Characters</a><span class="sep">/</span><span class="sq el-${esc(c.element || "none")}"></span><h1>${esc(c.name)}</h1>
+          <span class="mono muted small">${esc(c.id)}</span></span>
         ${c.stars ? `<span class="stars">${stars(c.stars)}</span>` : ""}
-        <span class="spacer"></span><span class="muted small">${esc(c.id)} · ${have}/${of} art</span></div>
+        <span class="spacer"></span><span class="mono muted small">${have}/${of} art</span>
+        ${nav.prev ? `<a class="btn" href="#/c/${esc(nav.prev)}" aria-label="Previous character">‹</a>` : ""}${nav.next ? `<a class="btn" href="#/c/${esc(nav.next)}" aria-label="Next character">›</a>` : ""}</div>
       <div class="charpage">
         <div>
           <form class="panel" id="cform">${fieldsHTML(c)}
@@ -300,7 +448,7 @@
           <div class="slots">
           <div class="slot">
             <div class="title"><b>Portrait</b></div>
-            ${artBox(a.portrait && { portrait: a.portrait.portrait }, "Empty")}
+            ${artBox(a.portrait && { portrait: a.portrait.portrait }, "No portrait", c.element)}
             <div class="info">${a.portrait ? esc(a.portrait.portrait.name) : "PNG, JPEG or WebP"}</div>
             <div class="acts">
               <button data-portrait>${a.portrait ? "Replace" : "Upload"}</button>
@@ -309,7 +457,7 @@
             </div>
             <input type="file" id="portraitfile" accept="image/png,image/jpeg,image/webp" hidden>
           </div>
-          ${ANIMS.map((s) => animSlotHTML(s, a[s])).join("")}</div>
+          ${ANIMS.map((s) => animSlotHTML(s, a[s], c.element)).join("")}</div>
         </div>
       </div>`;
 
@@ -345,12 +493,12 @@
     hydrate();
   }
 
-  function animSlotHTML(slot, a) {
+  function animSlotHTML(slot, a, element) {
     const m = a && a.sheet && a.sheet.meta;
     return `<div class="slot">
       <div class="title"><b>${ANIM_LABEL[slot]}</b>${m ? `<span class="chip">${m.loop ? "loop" : "once"}</span>` : ""}</div>
-      ${artBox(a && a.sheet ? { preview: a.preview, sheet: a.sheet } : null, "Empty")}
-      <div class="info">${m ? `${m.frames} frames · ${m.fps} fps · ${m.frameWidth}×${m.frameHeight}` : "No spritesheet yet"}</div>
+      ${artBox(a && a.sheet ? { preview: a.preview, sheet: a.sheet } : null, "Missing", element)}
+      <div class="info">${m ? `${m.frames}f · ${m.fps} fps · ${m.frameWidth}×${m.frameHeight}` : "no sheet"}</div>
       <div class="acts">
         <button data-upload="${slot}">${m ? "Replace" : "Upload"}</button>
         ${m ? `<a class="btn" target="_blank" rel="noopener" href="https://drive.google.com/file/d/${esc(a.sheet.id)}/view">Drive</a>

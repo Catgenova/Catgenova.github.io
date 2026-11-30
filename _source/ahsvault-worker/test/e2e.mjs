@@ -167,7 +167,7 @@ await step("friend signs in and sees an empty vault", async () => {
 });
 
 await step("create a character", async () => {
-  await page.click("text=+ New character");
+  await page.click("a:has-text('New character')");
   await page.fill("#f-name", "Tiger King");
   await page.selectOption("#f-element", "fire");
   await page.selectOption("#f-class", "frontline attack");
@@ -215,7 +215,7 @@ if (sheetPath) {
     await shot("04-upload-dialog");
     await page.click("#save");
     await page.waitForFunction(() => !document.querySelector("#dlg").open, null, { timeout: 60000 });
-    await page.waitForSelector(".slot:has-text('9 frames · 12 fps · 223×222')");
+    await page.waitForSelector(".slot:has-text('9f · 12 fps · 223×222')");
     const byName = Object.fromEntries([...google.files.values()].filter((f) => !f.trashed).map((f) => [f.name, f]));
     const png = byName["c001_tigerking_idle.png"], meta = byName["c001_tigerking_idle.json"], prev = byName["c001_tigerking_idle.webp"];
     assert.ok(png && meta && prev, Object.keys(byName).join(", "));
@@ -346,7 +346,7 @@ await step("delete a scene", async () => {
 
 await step("character list", async () => {
   await page.goto("http://localhost:8080/ahsvault/#/");
-  await page.waitForSelector(".card:has-text('Tigris Rex')");
+  await page.waitForSelector(".tile:has-text('Tigris Rex')");
   await page.waitForTimeout(500);
   await shot("08-characters");
   await page.setViewportSize({ width: 390, height: 844 });

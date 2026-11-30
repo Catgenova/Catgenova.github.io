@@ -1,14 +1,10 @@
 /* AH Vault Storymap */
 :root {
-  --sm-ink: #2b2838; --sm-red: #e5484d; --sm-orange: #ee8a2c; --sm-yellow: #d9a800; --sm-green: #2f9e6a;
-  --sm-blue: #3e7bfa; --sm-purple: #8e4ec6; --sm-pink: #e93d82;
-  --sm-grid: #d9d6e6;
+  --sm-ink: #dcdee4; --sm-red: #ef6a63; --sm-orange: #f0954a; --sm-yellow: #e2c046; --sm-green: #3fb67a;
+  --sm-blue: #4c86f0; --sm-purple: #a07de6; --sm-pink: #ee6aa4;
+  --sm-grid: #2a2c31;
   --note-yellow: #fff0a3; --note-pink: #ffd5e5; --note-blue: #d2e6ff; --note-green: #d4f5de; --note-purple: #e7ddff;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) { --sm-ink: #dcd9ea; --sm-grid: #2c2a38; }
-}
-:root[data-theme="dark"] { --sm-ink: #dcd9ea; --sm-grid: #2c2a38; }
 
 body.sm-on main { max-width: none; padding: 0; }
 .sm [hidden] { display: none !important; }
