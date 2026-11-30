@@ -142,8 +142,15 @@ star level, while any single skill can still be unusual.
     Front Row Damage, Front Row Support, Center Damage, Center Support,
     Back Row Damage or Back Row Support (`positional.role`, with
     `position` front/center/back). A new kit starts from the hero's class.
-    Without a role it isn't scored and the kit can't be saved; in a row
-    other than the class's it counts at 50% instead of 90%.
+    Without a role it isn't scored (flagged, but the kit can still be
+    saved); in a row other than the class's it counts at 50% instead of 90%.
+  - Kits save at any stage. Saving over a kit last saved by the other
+    person, or saved since you opened it, asks first.
+  - `/api/state` includes the saved kits. Character cards show a Kit box
+    (a kit is saved) and a Balanced box (in band at level 1 and at max by
+    the current rubric). The character page shows the kit as players would
+    see it: icon, name, cooldown and level, and each effect in words, at
+    level 1 or max.
   - A passive or positional effect's "When" can be an event (Caster is hit,
     An ally falls, Caster deals damage…): that effect fires on its own at
     the event's rate, whatever the part's "Fires" says. So one passive can

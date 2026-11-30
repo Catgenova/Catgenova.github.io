@@ -231,12 +231,9 @@ await step("builder: a 5★ hero shows goals of 130 and 260, and scores live", a
   const before = await nickPage.textContent(".bl-line .bl-big b");
   await nickPage.fill('.bl-part[data-part="s1"] [data-p="mult"]', "180");
   await until(async () => (await nickPage.textContent(".bl-line .bl-big b")) !== before);
-  // Aniani has no class here, so the positional's role must be picked: not scored, and Save refuses.
+  // Aniani has no class here, so the positional has no role yet: flagged and not scored (saving is still allowed).
   assert.ok(await nickPage.$('.bl-pos.need'));
   assert.match(await nickPage.textContent("#blscore"), /Pick the positional's role/);
-  await nickPage.click("#blsave");
-  await until(async () => /Pick the positional's role before saving/.test(await nickPage.textContent("#toasts")));
-  assert.ok(!(google.tab("Kits") || [])[1], "nothing saved");
   await nickPage.selectOption('[data-f="role"]', "front-damage");
   await until(async () => !/Pick the positional's role/.test(await nickPage.textContent("#blscore")));
   assert.equal((await nickPage.textContent('.bl-part[data-part="positional"] .bl-name')).trim(), "Front Row Damage");
@@ -273,6 +270,60 @@ await step("builder: saving puts the kit on the Kits tab and in the log; reopeni
   await erikPage.waitForSelector(".bl-line");
   assert.equal(await erikPage.inputValue('.bl-part[data-part="s3"] .bl-name'), "Shatter");
   assert.match(await erikPage.textContent("#blstate"), /Saved by owner/);
+  // Erik saves over Nick's kit: asked first; Cancel keeps Nick's.
+  await erikPage.fill('.bl-part[data-part="s3"] .bl-name', "Shatterstorm");
+  await erikPage.click("#blsave");
+  await erikPage.waitForSelector("#confirm[open]");
+  assert.match(await erikPage.textContent("#confirm"), /last saved by owner/);
+  await erikPage.click("#confirm .cf-cancel");
+  assert.equal(JSON.parse(google.tab("Kits")[1][3]).skills.s3.name, "Shatter");
+  await erikPage.click("#blsave");
+  await erikPage.click("#confirm button[value=ok]");
+  await until(() => JSON.parse(google.tab("Kits")[1][3]).skills.s3.name === "Shatterstorm");
+  assert.equal(google.tab("Kits")[1][7], ERIK);
+  // Erik saving again over his own save doesn't ask.
+  await erikPage.fill('.bl-part[data-part="s3"] .bl-name', "Shatter");
+  await erikPage.click("#blsave");
+  await until(() => JSON.parse(google.tab("Kits")[1][3]).skills.s3.name === "Shatter");
+  assert.equal(await erikPage.$("#confirm[open]"), null);
+  // Nick's page opened before Erik's saves: asked, mentioning it changed since.
+  await nickPage.fill('.bl-part[data-part="s3"] .bl-name', "Shatter");
+  await nickPage.fill('.bl-part[data-part="s1"] [data-p="mult"]', "180");
+  await nickPage.click("#blsave");
+  await nickPage.waitForSelector("#confirm[open]");
+  assert.match(await nickPage.textContent("#confirm"), /last saved by erik.*after you opened it here/s);
+  await nickPage.click("#confirm button[value=ok]");
+  await until(() => google.tab("Kits")[1][7] === NICK);
+});
+
+await step("characters: Kit and Balanced boxes on the cards; the kit as a compendium on the character page", async () => {
+  await nickPage.goto("http://localhost:8080/ahsvault/#/"); await nickPage.reload();
+  await nickPage.waitForSelector('.tile[data-id="c001"] .kboxes');
+  const boxes = await nickPage.$$eval('.tile[data-id="c001"] .kbx', (b) => b.map((x) => [x.textContent.trim(), x.classList.contains("on")]));
+  assert.deepEqual(boxes[0], ["✓Kit", true]);
+  const bal = await nickPage.evaluate(() => { const k = Vault.state().kits.find((x) => x.char === "c001"); return Rubric.balanceOf(k.kit).balanced; });
+  assert.equal(boxes[1][1], bal);
+  await nickPage.goto("http://localhost:8080/ahsvault/#/c/c001");
+  await nickPage.waitForSelector(".kv-card");
+  assert.equal(await nickPage.$$eval(".kv-card", (c) => c.length), 5);
+  assert.match(await nickPage.textContent(".kv-s3"), /Shatter/);
+  assert.match(await nickPage.textContent(".kv-s3 .kv-meta"), /Cooldown 6 · Lv 1\/8/);
+  assert.match(await nickPage.textContent(".kv-positional"), /Front Row Damage/);
+  await nickPage.$eval("#kitview", (e) => e.scrollIntoView({ block: "start" }));
+  await shot(nickPage, "sk-14-compendium");
+  await nickPage.click('[data-kvlv="max"]');
+  await until(async () => /Cooldown 4 · Lv 8\/8/.test(await nickPage.textContent(".kv-s3 .kv-meta")));
+  assert.match(await nickPage.textContent(".kv-s3"), /Stun for 1 turn \(one enemy\) · 100% chance/);
+  // A hero with no kit gets empty boxes and a link to build one.
+  await N("POST", "/api/characters", { name: "Bare", element: "fire", stars: 2, sect: "" });
+  await nickPage.goto("http://localhost:8080/ahsvault/#/"); await nickPage.reload();
+  await nickPage.waitForSelector(".tile .kboxes");
+  const bare = await nickPage.evaluate(() => [...document.querySelectorAll(".tile")].find((t) => /Bare/.test(t.textContent)).dataset.id);
+  assert.deepEqual(await nickPage.$$eval(`.tile[data-id="${bare}"] .kbx.on`, (b) => b.length), 0);
+  await shot(nickPage, "sk-15-tiles");
+  await nickPage.goto("http://localhost:8080/ahsvault/#/c/" + bare);
+  await nickPage.waitForSelector(".kv-none");
+  assert.match(await nickPage.textContent(".kv-none"), /No kit built yet/);
 });
 
 const iconFile = { name: "icon.png", mimeType: "image/png", buffer: tinyPNG() };

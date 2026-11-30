@@ -33,6 +33,7 @@
   // Characters browser: facets, sort, the selected hero and which of its sheets the inspector plays.
   const filter = { q: "", els: new Set(), stars: new Set(), status: "any", sect: "", sort: "id" };
   let selectedId = "", previewSlot = "", lastOrder = [];
+  let kitLevel = "1"; // the character page's kit view: "1" or "max"
 
   // ------------------------------------------------------------ helpers
 
@@ -286,6 +287,22 @@
     element: (x, y) => ELEMENTS.indexOf(x.element) - ELEMENTS.indexOf(y.element) || idNum(x.id) - idNum(y.id),
     sect: (x, y) => String(x.sect || "~").localeCompare(String(y.sect || "~")) || (Number(y.stars) || 0) - (Number(x.stars) || 0),
   };
+  // Saved kits (the Sheet's Kits tab): built, and balanced by the current rubric.
+  const kitOf = (id) => ((state && state.kits) || []).find((k) => k.char === id && k.kit);
+  const balanceMemo = new Map();
+  function kitInfo(id) {
+    const k = kitOf(id);
+    if (!k || !window.Rubric) return { built: !!k, balanced: false };
+    const key = id + "@" + k.updated;
+    if (!balanceMemo.has(key)) { let b = null; try { b = Rubric.balanceOf(k.kit); } catch { /* unreadable kit */ } balanceMemo.set(key, b); }
+    const b = balanceMemo.get(key);
+    return { built: true, balanced: !!(b && b.balanced), b, rec: k };
+  }
+  const kitBoxes = (id) => {
+    const k = kitInfo(id);
+    const box = (on, label, tip) => `<span class="kbx${on ? " on" : ""}" title="${esc(tip)}"><i aria-hidden="true">${on ? "✓" : ""}</i>${label}</span>`;
+    return `<span class="kboxes">${box(k.built, "Kit", k.built ? "Kit built" : "No kit yet")}${box(k.balanced, "Balanced", k.balanced ? "In band at level 1 and at max" : k.built ? "Built, not balanced yet" : "No kit yet")}</span>`;
+  };
   const pips = (has) => `<span class="pips" aria-hidden="true">${SLOT_ORDER.map((s) => `<i class="${has[s] ? "on" : ""}" title="${s}"></i>`).join("")}</span>`;
 
   function charactersView() {
@@ -383,7 +400,7 @@
       <div class="${floorCls(c.element)}${bust || (!a.idle && a.portrait) ? " bust" : ""}">${inner || '<span class="muted small" style="align-self:center">No idle</span>'}</div>
       <div class="nm"><span class="sq el-${esc(c.element || "none")}"></span><span>${esc(c.name)}</span></div>
       <div class="sub"><span>${esc(c.id)}</span><span>${c.stars ? c.stars + "★" : ""}</span></div>
-      ${pips(i.has)}</button>`;
+      ${pips(i.has)}${kitBoxes(c.id)}</button>`;
   }
 
   function select(id) {
@@ -468,6 +485,38 @@
     };
   }
 
+  // The hero's kit as a player would see it in the Compendium.
+  function kitSection(c) {
+    const k = kitInfo(c.id);
+    if (!k.built) return `<div class="kv-none panel"><span class="muted">No kit built yet.</span> <a class="btn" href="#/skills/builder/${esc(c.id)}">Build the kit</a></div>`;
+    if (!window.Rubric) return "";
+    let d;
+    try { d = Rubric.describeKit(k.rec.kit, kitLevel === "max" ? "max" : 1); } catch { return `<div class="panel muted">This kit couldn't be read. <a href="#/skills/builder/${esc(c.id)}">Open it in the builder</a></div>`; }
+    const a = assetsOf(c.id);
+    const icon = (key) => { const f = a["icon_" + key] && a["icon_" + key].icon; return f ? `<img alt="" data-file="${esc(f.id)}" data-v="${esc(f.modifiedTime)}">` : `<span class="kv-noicon" aria-hidden="true"></span>`; };
+    const b = k.b;
+    const meta = (p) => p.key.startsWith("s") ? `${p.cooldown ? `Cooldown ${p.cooldown}` : "No cooldown"} · Lv ${p.level}/${p.top}`
+      : p.key === "passive" ? esc(p.trigger) : `${p.position ? Rubric.POSITIONS[p.position] : "No position"}${p.trigger && !/^Always/.test(p.trigger) ? " · " + esc(p.trigger) : ""}`;
+    return `<div class="kv">
+      <div class="kv-bar">
+        <div class="kv-lv" role="group" aria-label="Skill level">
+          <button class="opt${kitLevel === "max" ? "" : " on"}" data-kvlv="1" aria-pressed="${kitLevel !== "max"}">Level 1</button>
+          <button class="opt${kitLevel === "max" ? " on" : ""}" data-kvlv="max" aria-pressed="${kitLevel === "max"}">Max level</button></div>
+        ${kitBoxes(c.id)}
+        ${b ? `<span class="muted small">Power <b class="num">${Math.round(b.power)}</b>/${Math.round(b.target)} → <b class="num">${Math.round(b.maxPower)}</b>/${Math.round(b.maxTarget)}</span>` : ""}
+        <span class="spacer"></span><a class="btn" href="#/skills/builder/${esc(c.id)}">Edit in builder</a></div>
+      <ol class="kv-list">${d.parts.map((p) => `<li class="kv-card kv-${p.key}">
+        <div class="kv-icon">${icon(p.key)}</div>
+        <div class="kv-body"><div class="kv-head"><span class="kv-kind">${esc(p.kind)}</span><b>${esc(p.name || "Unnamed")}</b><span class="kv-meta">${meta(p)}</span></div>
+          ${p.lines.length ? `<ul>${p.lines.map((l) => `<li${/^Unlocks at/.test(l) ? ' class="kv-locked"' : ""}>${esc(l)}</li>`).join("")}</ul>` : `<p class="muted small">Nothing yet.</p>`}</div></li>`).join("")}</ol>
+      ${d.resources.length ? `<p class="muted small">${d.resources.map((r) => `${esc(r.name || "Resource")}: up to ${r.max}`).join(" · ")}</p>` : ""}
+      <p class="muted small">Saved by ${esc(String(k.rec.updatedBy).split("@")[0])}, ${esc(new Date(k.rec.updated).toLocaleString())}.</p>
+    </div>`;
+  }
+  function wireKitView(c) {
+    for (const b of $$("[data-kvlv]")) b.onclick = () => { kitLevel = b.dataset.kvlv; $("#kitview").innerHTML = kitSection(c); wireKitView(c); hydrate($("#kitview")); };
+  }
+
   function characterView(id) {
     const c = state.characters.find((x) => x.id === id);
     if (!c) { app.innerHTML = `<div class="panel center pad">No character ${esc(id)}. <a href="#/">Back</a></div>`; return; }
@@ -504,6 +553,8 @@
             <div class="info">Single image from before portraits were spritesheets</div>
             <div class="acts"><a class="btn" target="_blank" rel="noopener" href="https://drive.google.com/file/d/${esc(a.portrait.portrait.id)}/view">Drive</a>
               <button class="danger" data-remove="portrait">Remove</button></div></div>` : ""}</div>
+          <h2 class="section">Kit</h2>
+          <div id="kitview">${kitSection(c)}</div>
           <form class="panel lore" id="loreform">
             <div class="row"><h2 style="margin:0">Lore</h2><span class="spacer"></span>
               <span class="muted small" id="lorestate"></span><span class="mono small lore-n" id="lorecount"></span>
@@ -513,6 +564,8 @@
           </form>
         </div>
       </div>`;
+
+    wireKitView(c);
 
     // Lore: its own Save, a live counter, and a guard against leaving unsaved.
     const loreBox = $("#lore"), loreSave = $("#loresave"), loreState = $("#lorestate");

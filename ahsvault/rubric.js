@@ -508,9 +508,9 @@
     const cdef = CONDITIONS[e.condition] || CONDITIONS.always;
     const cond = cdef.up, event = cdef.event ? TRIGGERS[cdef.event].rate : undefined;
     const chance = attr.chance ? (e.chance === undefined || e.chance === "" ? 100 : Number(e.chance)) / 100 * K.accuracy : 1;
-    if (e.locked) return { pp: 0, base, w, cond, chance, event, text: `${attr.text(p)} (unlocks at level ${e.locked})`, cat: attr.cat, locked: e.locked };
+    if (e.locked) return { pp: 0, base, w, cond, chance, event, plain: attr.text(p), text: `${attr.text(p)} (unlocks at level ${e.locked})`, cat: attr.cat, locked: e.locked };
     const pp = base * w * cond * chance;
-    return { pp, base, w, cond, chance, event, text: attr.text(p) + (event !== undefined ? ` · on its own when ${cdef.label.toLowerCase()} (×${n1(event)} a turn)` : ""), cat: attr.cat };
+    return { pp, base, w, cond, chance, event, plain: attr.text(p), text: attr.text(p) + (event !== undefined ? ` · on its own when ${cdef.label.toLowerCase()} (×${n1(event)} a turn)` : ""), cat: attr.cat };
   }
 
   function scoreSkill(skill, ctx) {
@@ -790,6 +790,43 @@
     return { version: VERSION, ...min, max, growth, levelGain: G, warnings };
   }
 
+  // ------------------------------------------------------------------ for players
+  // A kit as a player would read it in the Compendium, at a level.
+  const cap1 = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1);
+  function effectLine(e, ctx) {
+    const a = ATTR[e.attr];
+    if (!a) return "";
+    const sc = scoreEffect({ ...e, locked: undefined }, ctx);
+    const c = CONDITIONS[e.condition] || CONDITIONS.always;
+    const t = TARGETS[e.target];
+    const who = !t || a.resource ? "" : t.side === "ally" && t.n === 1 && e.target === "self" ? " (self)" : ` (${t.label.toLowerCase()})`;
+    const chance = a.chance ? ` · ${Math.round(chanceOf(e))}% chance` : "";
+    let line = `${cap1(sc.plain)}${who}${chance}`;
+    if (c.event) line = `When ${c.label.charAt(0).toLowerCase() + c.label.slice(1)}: ${sc.plain}${who}${chance}`;
+    else if (e.condition && e.condition !== "always") line += ` · if ${c.label.charAt(0).toLowerCase() + c.label.slice(1)}`;
+    return e.locked ? `Unlocks at level ${e.locked}: ${line}` : line;
+  }
+  function describeKit(kit, level = 1) {
+    const lk = kitAt(kit, level), rt = partRates(lk), ctx = { resources: resourcesOf(lk, rt) };
+    const parts = rt.slots.map((s, i) => {
+      const sk = (lk.skills && lk.skills[s]) || {};
+      const top = skillAt(kit.skills && kit.skills[s], s, "max").applied + 1;
+      return { key: s, kind: `Skill ${i + 1}`, name: sk.name || "", cooldown: s === "s1" ? 0 : sk.cooldown, level: level === "max" ? top : Math.min(Number(level) || 1, top), top,
+        lines: (sk.effects || []).map((e) => effectLine(e, ctx)).filter(Boolean) };
+    });
+    const pa = kit.passive || {}, po = kit.positional || {};
+    parts.push({ key: "passive", kind: "Passive", name: pa.name || "", trigger: (TRIGGERS[pa.trigger] || TRIGGERS["always-on"]).label, lines: (pa.effects || []).map((e) => effectLine(e, ctx)).filter(Boolean) });
+    parts.push({ key: "positional", kind: "Positional", name: ROLES[po.role] ? ROLES[po.role].label : po.name || "", position: positionOf(po), trigger: (TRIGGERS[po.trigger] || TRIGGERS["always-on"]).label,
+      lines: (po.effects || []).map((e) => effectLine(e, ctx)).filter(Boolean) });
+    return { stars: rt.stars, parts, resources: ctx.resources.map((r) => ({ name: r.name, max: r.max, held: resHeld(r) })) };
+  }
+  // Balanced: in band at level 1 and at max level, by the current rubric.
+  function balanceOf(kit) {
+    const s = scoreKit(kit);
+    return { power: s.power, target: s.target, verdict: s.verdict, maxPower: s.max.power, maxTarget: s.max.target, maxVerdict: s.max.verdict,
+      balanced: s.verdict === "in band" && s.max.verdict === "in band", warnings: s.warnings };
+  }
+
   // Example kits for the rubric page (not heroes): one per kind of check.
   const EXAMPLES = [
     YARDSTICK,
@@ -835,6 +872,6 @@
       positional: { name: "Front Row Tank", role: "front-tank", position: "front", trigger: "when-hit", effects: [{ attr: "healDef", params: { pct: 5 }, target: "all-allies" }] } },
   ];
 
-  window.Rubric = { VERSION, K, SHELF, SLOTS_BY_STARS, COOLDOWN, TARGETS, CONDITIONS, TRIGGERS, COUNTS, SCALES, resHeld, resourcesAt, POSITIONS, ROLES, rowOfClass, roleOfClass, positionOf, ATTRIBUTES: Object.values(ATTR), ATTR, CATEGORIES,
+  window.Rubric = { VERSION, K, SHELF, SLOTS_BY_STARS, COOLDOWN, TARGETS, CONDITIONS, TRIGGERS, COUNTS, SCALES, resHeld, resourcesAt, POSITIONS, ROLES, rowOfClass, roleOfClass, positionOf, describeKit, balanceOf, ATTRIBUTES: Object.values(ATTR), ATTR, CATEGORIES,
     scoreEffect, scoreSkill, usageShares, scoreKit, scoreAt, rawKit, kitAt, skillAt, autoLadder, RUNGS, levelGain, rungShare, YARDSTICK, EXAMPLES, yardstickPT };
 })();

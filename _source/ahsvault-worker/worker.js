@@ -7,7 +7,7 @@
 //   GET  /setup                     owner only: connect the Google account (once)
 //   GET  /oauth/callback            Google sends the owner back here
 //   POST /api/session               { credential: <Google ID token> } -> { token, email }
-//   GET  /api/state                 characters, assets, scenes and lines in one go
+//   GET  /api/state                 characters, assets, kits, scenes and lines in one go
 //   POST /api/characters            create a character
 //   PUT  /api/characters/<id>       update a character (a rename renames its files)
 //   POST /api/assets/<id>/<slot>    upload an animation or portrait spritesheet (multipart form)
@@ -43,7 +43,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-11-30 skill-icons";
+const BUILD = "2026-11-30 kits-in-state";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -611,10 +611,11 @@ async function listAssets(g, char, slot) {
 }
 
 async function getState(g) {
-  const [data, assets] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g))]);
+  const [data, assets, kits] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits)]);
   return {
     ...data,
     assets,
+    kits,
     links: {
       folder: `https://drive.google.com/drive/folders/${g.cfg.rootId}`,
       sheet: `https://docs.google.com/spreadsheets/d/${g.cfg.sheetId}`,
