@@ -138,6 +138,10 @@ star level, while any single skill can still be unusual.
     on the resource are only extra, typed-in flow. A "+% per counted thing"
     rider can count one; it uses the average held (near the cap if it refills as fast as it drains, else
     gain ÷ loss of the cap, × 0.85).
+  - A passive or positional effect's "When" can be an event (Caster is hit,
+    An ally falls, Caster deals damage…): that effect fires on its own at
+    the event's rate, whatever the part's "Fires" says. So one passive can
+    gain a mirror each turn and lose one each time it's hit.
   - Each skill has an Upgrades panel. Standard shows the rubric's ladder
     level by level. Customize copies it into the skill's own `levels`, where
     every level is a list of changes: grow a number, raise a chance, or

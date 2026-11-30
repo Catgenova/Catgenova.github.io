@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-11-30.7";
+  const VERSION = "2026-11-30.8";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -156,6 +156,18 @@
     "burn-tick": { label: "When an enemy burn ticks", rate: 1.5 },
     "buff-stripped": { label: "When it strips a buff", rate: 0.2 },
   };
+
+  // Events: a passive or positional effect with one of these as its "When"
+  // fires on that event at the event's own rate, whatever the part's trigger
+  // is. (Aniani's passive: gain a mirror each turn, lose one when hit.)
+  const EVENT_LABEL = {
+    "when-hit": "Caster is hit", "ally-hit": "An ally is hit", "deal-damage": "Caster deals damage", "on-skill": "Caster uses a skill",
+    "turn-start": "Caster's turn starts", "on-dodge": "Caster dodges", "ally-dies": "An ally falls", "enemy-dies": "An enemy falls",
+    "battle-start": "Battle starts", "ally-healed": "An ally is healed", "ally-overheal": "A heal overflows", "ally-buffed": "An ally is buffed",
+    "ally-debuffed": "An ally is debuffed", "debuff-landed": "Caster's debuff lands", "enemy-frozen": "An enemy is frozen",
+    "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
+  };
+  for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
 
   // ------------------------------------------------------------------ attributes
   // value(p) → PP per cast on ONE target, before targeting, condition and chance.
@@ -492,11 +504,12 @@
     const tgt = TARGETS[e.target] || TARGETS[attr.cat === "damage" || attr.cat === "debuff" || attr.cat === "control" ? "enemy" : "self"];
     let w = tgt.w();
     if ((attr.multiOverheal || (attr.counts && (SCALES[e.scale] || {}).heal)) && tgt.n > 1) w *= K.overheal;
-    const cond = (CONDITIONS[e.condition] || CONDITIONS.always).up;
+    const cdef = CONDITIONS[e.condition] || CONDITIONS.always;
+    const cond = cdef.up, event = cdef.event ? TRIGGERS[cdef.event].rate : undefined;
     const chance = attr.chance ? (e.chance === undefined || e.chance === "" ? 100 : Number(e.chance)) / 100 * K.accuracy : 1;
-    if (e.locked) return { pp: 0, base, w, cond, chance, text: `${attr.text(p)} (unlocks at level ${e.locked})`, cat: attr.cat, locked: e.locked };
+    if (e.locked) return { pp: 0, base, w, cond, chance, event, text: `${attr.text(p)} (unlocks at level ${e.locked})`, cat: attr.cat, locked: e.locked };
     const pp = base * w * cond * chance;
-    return { pp, base, w, cond, chance, text: attr.text(p), cat: attr.cat };
+    return { pp, base, w, cond, chance, event, text: attr.text(p) + (event !== undefined ? ` · on its own when ${cdef.label.toLowerCase()} (×${n1(event)} a turn)` : ""), cat: attr.cat };
   }
 
   function scoreSkill(skill, ctx) {
@@ -618,14 +631,16 @@
     const list = (kit.resources || []).map((r) => ({ ...r, base: { gain: Number(r.gain) || 0, loss: Number(r.loss) || 0 }, fromEffects: { gain: 0, loss: 0 } }));
     if (!list.length) return list;
     const rt = rates || partRates(kit);
-    const parts = [...rt.slots.map((s) => [kit.skills && kit.skills[s], rt.shares[s]]), [kit.passive, rt.pRate], [kit.positional, rt.qRate]];
-    for (const [part, rate] of parts) for (const e of (part && part.effects) || []) {
+    const parts = [...rt.slots.map((s) => [kit.skills && kit.skills[s], rt.shares[s], 0]), [kit.passive, rt.pRate, 1], [kit.positional, rt.qRate, K.occupancy]];
+    for (const [part, rate, evOcc] of parts) for (const e of (part && part.effects) || []) {
       const a = ATTR[e.attr];
       if (!a || !a.resource || e.locked) continue;
       const r = list.find((x) => x.id === e.res);
       if (!r) continue;
       const amt = Number(paramsOf(a, e.params).amt) || 0;
-      r.fromEffects[a.resource] += amt * rate * (CONDITIONS[e.condition] || CONDITIONS.always).up;
+      const c = CONDITIONS[e.condition] || CONDITIONS.always;
+      // An event fires at its own rate (passives and positionals only).
+      r.fromEffects[a.resource] += amt * (c.event ? TRIGGERS[c.event].rate * evOcc : rate * c.up);
     }
     for (const r of list) { r.gain = r.base.gain + r.fromEffects.gain; r.loss = r.base.loss + r.fromEffects.loss; }
     return list;
@@ -641,14 +656,18 @@
     let active = 0, control = 0;
     for (const s of slots) {
       const sc = scoreSkill(kit.skills && kit.skills[s], ctx);
+      sc.pp = sc.effects.reduce((n, x) => n + (x.event !== undefined ? 0 : x.pp), 0); // events are for passives and positionals
       skills[s] = { ...sc, share: shares[s], perTurn: sc.pp * shares[s], cooldown: cds[s] };
       active += sc.pp * shares[s];
       control += sc.effects.filter((x) => x.cat === "control").reduce((n, x) => n + x.pp, 0) * shares[s];
     }
     const passive = scoreSkill(kit.passive, ctx), pRate = rt.pRate;
     const positional = scoreSkill(kit.positional, ctx), qRate = rt.qRate;
-    return { stars, slots, shares, skills, active, control, passive: { ...passive, rate: pRate, perTurn: passive.pp * pRate },
-      positional: { ...positional, rate: qRate, perTurn: positional.pp * qRate }, perTurn: active + passive.pp * pRate + positional.pp * qRate };
+    // Per turn: each effect at the part's rate, or at its own event's rate.
+    const perTurnOf = (sc, rate, occ) => sc.effects.reduce((n, x) => n + x.pp * (x.event !== undefined ? x.event * occ : rate), 0);
+    const pPT = perTurnOf(passive, pRate, 1), qPT = perTurnOf(positional, qRate, K.occupancy);
+    return { stars, slots, shares, skills, active, control, passive: { ...passive, rate: pRate, perTurn: pPT },
+      positional: { ...positional, rate: qRate, perTurn: qPT }, perTurn: active + pPT + qPT };
   }
 
   // The yardstick: an ordinary 3★ kit. Power 100 = this kit at level 1. Its
@@ -725,6 +744,7 @@
       }
       (sk.effects || []).forEach((e, j) => {
         const a = ATTR[e.attr];
+        if ((CONDITIONS[e.condition] || {}).event) warnings.push(`${S} effect ${j + 1}: "${CONDITIONS[e.condition].label}" is for passives and positionals; on a skill it counts for nothing`);
         if (Number(e.from) > lad.rungs.length + 1) warnings.push(`${S} effect ${j + 1} unlocks at level ${e.from}, past its last level (${lad.rungs.length + 1})`);
         if (!a || !a.chance) return;
         const open = chanceOf(e), end = chanceOf(lad.skill.effects[j]);

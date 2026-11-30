@@ -344,6 +344,17 @@
       return list.length ? `<optgroup label="${esc(label)}">${list.map((a) => `<option value="${a.id}"${a.id === sel ? " selected" : ""}>${esc(a.label)}</option>`).join("")}</optgroup>` : "";
     }).join("");
   }
+  // "When": how often the effect is on; passives and positionals also get
+  // events, which make the effect fire on its own at that event's rate.
+  function whenOptions(k, sel) {
+    const opt = ([t, d]) => `<option value="${t}"${t === sel ? " selected" : ""}>${esc(d.label)}</option>`;
+    const all = Object.entries(R.CONDITIONS);
+    const states = all.filter(([, d]) => !d.event), events = all.filter(([, d]) => d.event);
+    if (k.startsWith("s")) return states.map(opt).join("") + (events.some(([t]) => t === sel) ? `<option value="${esc(sel)}" selected>${esc(R.CONDITIONS[sel].label)} (passives only)</option>` : "");
+    return `<optgroup label="While (how much of the time)">${states.map(opt).join("")}</optgroup>
+      <optgroup label="On its own, each time…">${events.map(([t, d]) => opt([t, { label: `${d.label} · ×${n0(R.TRIGGERS[d.event].rate)}` }])).join("")}</optgroup>`;
+  }
+
   // The count a rider works out for itself (extra targets, a resource), or null.
   function autoCount(e) {
     if (String(e.count || "").startsWith("res:")) {
@@ -373,7 +384,7 @@
           return `<label>${esc(d.label)}<input type="number" data-p="${d.k}" min="${d.min}" max="${d.max}" step="${d.step || 1}" value="${esc(auto ? auto(e) : val(d))}"${auto ? ` disabled title="${String(e.count).startsWith("res:") ? "The average held, from the resource" : "Worked out from Affects"}"` : ""}></label>`;
         }).join("")}
         <label>Affects<select data-e="target">${Object.entries(R.TARGETS).map(([t, d]) => `<option value="${t}"${t === e.target ? " selected" : ""}>${esc(d.label)}</option>`).join("")}</select></label>
-        <label>When<select data-e="condition">${Object.entries(R.CONDITIONS).map(([t, d]) => `<option value="${t}"${t === (e.condition || "always") ? " selected" : ""}>${esc(d.label)}</option>`).join("")}</select></label>
+        <label>When<select data-e="condition">${whenOptions(k, e.condition || "always")}</select></label>
         ${a.chance ? `<label>Chance %<input type="number" data-e="chance" min="1" max="100" value="${esc(e.chance === undefined ? 50 : e.chance)}"></label>` : ""}
         ${k.startsWith("s") ? `<label>Unlocks at<select data-e="from">${Array.from({ length: R.RUNGS[k] + 1 }, (_, n) => n + 1).map((n) => `<option value="${n}"${n === (Number(e.from) || 1) ? " selected" : ""}>${n === 1 ? "level 1 (start)" : "level " + n}</option>`).join("")}</select></label>` : ""}
       </div>

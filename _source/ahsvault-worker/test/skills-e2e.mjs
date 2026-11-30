@@ -394,6 +394,14 @@ await step("builder: a per-count rider says what it counts", async () => {
   await nickPage.click(`${pas} [data-add]`);
   await nickPage.selectOption(`${pas} .bl-eff[data-i="1"] [data-e="attr"]`, "resLose");
   await until(async () => (await nickPage.inputValue(`${card} [data-p="count"]`)) === "3.8");
+  // The same loss as an event on a turn-start passive: "Caster is hit" fires on its own.
+  await nickPage.selectOption(`${pas} [data-f="trigger"]`, "turn-start");
+  await until(async () => (await nickPage.inputValue(`${card} [data-p="count"]`)) !== "3.8");
+  await nickPage.selectOption(`${pas} .bl-eff[data-i="1"] [data-e="condition"]`, "on:when-hit");
+  await until(async () => (await nickPage.inputValue(`${card} [data-p="count"]`)) === "3.8");
+  assert.match(await nickPage.textContent('[data-out="passive:1"]'), /on its own when caster is hit \(×1\.2 a turn\)/);
+  // Skills don't offer events.
+  assert.equal(await nickPage.$$eval(`${card} [data-e="condition"] option[value^="on:"]`, (o) => o.length), 0);
   assert.match(await nickPage.textContent('[data-held="0"]'), /\+0\.9 \/ −1\.2 a turn \(effects \+0\.9 \/ −1\.2\)/);
   assert.match(await nickPage.textContent('[data-out="passive:1"]'), /lose 1 mirror/);
   await shot(nickPage, "sk-13-resources");
