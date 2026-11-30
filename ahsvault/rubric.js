@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-11-30.1";
+  const VERSION = "2026-11-30.2";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -129,8 +129,15 @@
       value: (p) => K.hit * pct(p.mult) * K.hpPerAtk, text: (p) => `${p.mult}% max-HP damage` },
     { id: "damageTargetHp", cat: "damage", label: "Damage (% target max HP)", params: [{ k: "mult", label: "% target max HP", def: 8, min: 1, max: 50 }],
       value: (p) => K.hit * pct(p.mult) * K.hpPerAtk * 0.9, text: (p) => `damage equal to ${p.mult}% of the target's max HP` },
-    { id: "dot", cat: "damage", label: "Damage over time (poison, burn)", params: [{ k: "mult", label: "% ATK per turn", def: 30, min: 5, max: 200, step: 5 }, { k: "turns", label: "turns", def: 2, min: 1, max: 6 }],
-      chance: true, value: (p) => K.hit * pct(p.mult) * p.turns * K.dotDelay, text: (p) => `${p.mult}% ATK per turn for ${p.turns} turns` },
+    { id: "dot", cat: "damage", label: "Poison (% ATK per turn)", params: [{ k: "mult", label: "% ATK per turn", def: 30, min: 5, max: 200, step: 5 }, { k: "turns", label: "turns", def: 2, min: 1, max: 6 }],
+      chance: true, value: (p) => K.hit * pct(p.mult) * p.turns * K.dotDelay, text: (p) => `poison: ${p.mult}% ATK per turn for ${p.turns} turns` },
+    // Burn: each stack deals a % of the TARGET's max HP every turn, priced like
+    // a %-target-HP hit (so it hits tanks hardest) per stack, per turn, a little
+    // behind for arriving late. Stacks from repeated casts add up.
+    { id: "burn", cat: "damage", label: "Burn (% target max HP per turn, per stack)", params: [{ k: "pct", label: "% target max HP per stack per turn", def: 3, min: 0.5, max: 15, step: 0.5 },
+      { k: "stacks", label: "stacks applied", def: 1, min: 1, max: 5 }, { k: "turns", label: "turns", def: 2, min: 1, max: 6 }],
+      chance: true, value: (p) => K.hit * pct(p.pct) * K.hpPerAtk * 0.9 * p.stacks * p.turns * K.dotDelay,
+      text: (p) => `burn: ${p.stacks} stack${p.stacks === 1 ? "" : "s"}, each ${p.pct}% of the target's max HP per turn for ${p.turns} turns` },
     // healing and protection
     { id: "heal", cat: "heal", label: "Heal (% target max HP)", params: [{ k: "pct", label: "% max HP", def: 25, min: 1, max: 100 }],
       value: (p) => K.hit * p.pct / K.healTurn, multiOverheal: true, text: (p) => `heal ${p.pct}% max HP` },

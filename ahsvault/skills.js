@@ -111,7 +111,7 @@
       ["Heals by output type", `Healers post about 4× the raw HP/s of damage dealers at the same strength, because heals are big numbers that overheal. So a ${K.healTurn}% max-HP heal on one ally is priced as one ordinary hit, and heals on several allies keep ${pctTxt(K.overheal)}.`],
       ["Assist", `A buff gets a share of the damage it helps land: ${pctTxt(K.assist)} of what it adds.`],
       ["Tempo cap", `Pushing an action bar is worth at most ${pctTxt(K.tempoCap)} of the turn it buys: a turn is never wholly somebody else's doing.`],
-      ["Poison is damage", `Damage over time goes through DEF like everything else, so it is priced as damage, at ${pctTxt(K.dotDelay)} for arriving late.`],
+      ["Poison is damage", `Damage over time goes through DEF like everything else, so it is priced as damage, at ${pctTxt(K.dotDelay)} for arriving late. Burn scales with the target's max HP instead, priced like a %-max-HP hit for each stack, each turn.`],
       ["Full boards", `Measured 7 v 7. Each extra body an effect reaches is worth ${pctTxt(K.aoeDecay)} of the first (spread damage gets reduced, overkilled and split).`],
       ["Chance and resistance", `Debuffs and control land at the skill's own chance × ${pctTxt(K.accuracy)} accuracy against resistance.`],
     ];

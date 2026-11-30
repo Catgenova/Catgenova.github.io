@@ -116,6 +116,15 @@ await step("the pricer prices a 3-target stun with a 60% chance", async () => {
   await shot(nickPage, "sk-02-pricer");
 });
 
+await step("burn prices per stack, per turn, as % of target max HP", async () => {
+  await nickPage.selectOption("#pa", "burn");
+  await nickPage.fill("#pp-stacks", "2"); await nickPage.press("#pp-stacks", "Tab");
+  await nickPage.fill("#ph", "100"); await nickPage.press("#ph", "Tab");
+  // 100 × 3% × 8 × 0.9 per stack-turn × 2 stacks × 2 turns × 0.9 late × 0.85 accuracy = 66.1
+  await until(async () => (await nickPage.textContent(".sk-big .num")).trim() === "66.1");
+  assert.match(await nickPage.textContent(".sk-out"), /2 stacks, each 3% of the target's max HP per turn for 2 turns/);
+});
+
 await step("targets & timing and example pages render", async () => {
   await nickPage.click('a[href="#/skills/timing"]');
   await nickPage.waitForSelector(".sk-stars");
