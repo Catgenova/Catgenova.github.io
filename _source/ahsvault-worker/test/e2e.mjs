@@ -242,6 +242,15 @@ if (sheetPath) {
     for (const n of ["c001_tigerking_portrait_idle.png", "c001_tigerking_portrait_idle.json", "c001_tigerking_portrait_idle.webp"]) assert.ok(names.includes(n), n);
     assert.equal(await page.locator(".empty").count(), 11);
     assert.ok(await page.locator(".slots .floor.bust").count() >= 1);
+    // the Characters tab now shows the idle portrait instead of the battle idle
+    await page.goto("http://localhost:8080/ahsvault/#/");
+    await page.waitForSelector(".tile");
+    const pid = [...google.files.values()].find((f) => !f.trashed && f.name === "c001_tigerking_portrait_idle.webp").id;
+    await page.waitForSelector(`.tile[data-id="c001"] .floor.bust img[data-file="${pid}"]`);
+    await page.waitForSelector(`.ab-insp .floor.bust img[data-file="${pid}"]`);
+    await page.waitForSelector(".sheets button.on:has-text('portrait idle')");
+    await page.goto("http://localhost:8080/ahsvault/#/c/c001");
+    await page.waitForSelector("[data-upload='portrait_talk']");
     await page.click("[data-upload='portrait_talk']");
     await page.waitForSelector("dialog[open] >> text=Portrait talk");
     assert.equal(await page.isChecked("#loop"), true); // talk loops by default

@@ -32,7 +32,7 @@
   let loading = null;
   // Characters browser: facets, sort, the selected hero and which of its sheets the inspector plays.
   const filter = { q: "", els: new Set(), stars: new Set(), status: "any", sect: "", sort: "id" };
-  let selectedId = "", previewSlot = "idle", lastOrder = [];
+  let selectedId = "", previewSlot = "", lastOrder = [];
 
   // ------------------------------------------------------------ helpers
 
@@ -375,10 +375,10 @@
 
   function tileHTML(c, i) {
     const sheetOf = (s) => (a[s] && a[s].sheet ? { preview: a[s].preview, sheet: a[s].sheet } : null);
-    const a = i.a, idle = sheetOf("idle") || sheetOf("portrait_idle") || (a.portrait ? a.portrait : {});
-    const inner = artInner(idle);
+    const a = i.a, bust = sheetOf("portrait_idle");
+    const inner = artInner(bust || sheetOf("idle") || (a.portrait ? a.portrait : {}));
     return `<button class="tile${c.id === selectedId ? " on" : ""}" data-id="${esc(c.id)}" aria-pressed="${c.id === selectedId}" title="Double-click to open">
-      <div class="${floorCls(c.element)}">${inner || '<span class="muted small" style="align-self:center">No idle</span>'}</div>
+      <div class="${floorCls(c.element)}${bust || (!a.idle && a.portrait) ? " bust" : ""}">${inner || '<span class="muted small" style="align-self:center">No idle</span>'}</div>
       <div class="nm"><span class="sq el-${esc(c.element || "none")}"></span><span>${esc(c.name)}</span></div>
       <div class="sub"><span>${esc(c.id)}</span><span>${c.stars ? c.stars + "★" : ""}</span></div>
       ${pips(i.has)}</button>`;
@@ -387,7 +387,7 @@
   function select(id) {
     if (id === selectedId) return;
     selectedId = id;
-    previewSlot = "idle";
+    previewSlot = ""; // pick the default for the new hero
     for (const b of $$(".tile")) { const on = b.dataset.id === id; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }
     inspector();
   }
@@ -398,7 +398,7 @@
     const c = state.characters.find((x) => x.id === selectedId);
     if (!c) { box.innerHTML = `<div class="none-msg">Select a character.</div>`; return; }
     const i = artInfo(c.id), a = i.a;
-    if (!i.has[previewSlot]) previewSlot = SLOT_ORDER.find((s) => i.has[s]) || "idle";
+    if (!previewSlot || !i.has[previewSlot]) previewSlot = i.has.portrait_idle ? "portrait_idle" : SLOT_ORDER.find((s) => i.has[s]) || "idle";
     const cur = a[previewSlot];
     const m = cur && cur.sheet && cur.sheet.meta;
     const prev = cur && cur.sheet ? artInner({ preview: cur.preview, sheet: cur.sheet }) : "";
@@ -407,8 +407,8 @@
       <div class="insp-h"><span class="sq el-${esc(c.element || "none")}"></span><b>${esc(c.name)}</b><span class="id">${esc(c.id)}</span>
         <span class="spacer"></span>${c.stars ? `<span class="stars">${"★".repeat(c.stars)}</span>` : ""}</div>
       <div class="insp-prev">
-        <div class="${floorCls(c.element)}">${prev || '<span class="muted small" style="align-self:center">No art yet</span>'}</div>
-        <div class="player"><span>${previewSlot}</span>${m ? `<span>${m.frames}f · ${m.fps} fps</span><span class="spacer"></span><span>${m.loop ? "loop" : "once"}</span>` : ""}</div>
+        <div class="${floorCls(c.element)}${previewSlot.startsWith("portrait") ? " bust" : ""}">${prev || '<span class="muted small" style="align-self:center">No art yet</span>'}</div>
+        <div class="player"><span>${SLOT_SHORT[previewSlot] || previewSlot}</span>${m ? `<span>${m.frames}f · ${m.fps} fps</span><span class="spacer"></span><span>${m.loop ? "loop" : "once"}</span>` : ""}</div>
       </div>
       <dl class="facts">
         <dt>Element</dt><dd class="${c.element ? "el-" + esc(c.element) : ""}">${esc(c.element || "—")}</dd>
