@@ -366,6 +366,27 @@ await step("builder: a per-count rider says what it counts", async () => {
   await nickPage.selectOption(`${card} [data-e="scale"]`, "heal");
   await until(async () => /\+3% max HP healed per death this battle/.test(await nickPage.textContent('[data-out="s2:0"]')));
   assert.equal(await nickPage.inputValue(`${card} [data-e="target"]`), "ally");
+  // Aniani's mirrors: a resource (cap 6, +1.4 a turn, −1.2 a turn) that the rider counts.
+  await nickPage.selectOption(`${card} [data-e="scale"]`, "def");
+  await nickPage.click("#blres summary");
+  await nickPage.click("#blresadd");
+  await nickPage.fill('[data-res="0"] [data-r="name"]', "Mirror");
+  await nickPage.press('[data-res="0"] [data-r="name"]', "Tab");
+  await nickPage.fill('[data-res="0"] [data-r="gain"]', "1.4");
+  await nickPage.fill('[data-res="0"] [data-r="loss"]', "1.2");
+  await until(async () => /≈ 5\.1 held/.test(await nickPage.textContent('[data-held="0"]')));
+  await nickPage.selectOption(`${card} [data-e="count"]`, "res:r1");
+  await until(async () => /per mirror held \(≈5\.1\)/.test(await nickPage.textContent('[data-out="s2:0"]')));
+  assert.equal(await nickPage.inputValue(`${card} [data-p="count"]`), "5.1");
+  assert.equal(await nickPage.isDisabled(`${card} [data-p="count"]`), true);
+  // Draining faster than she refills lowers it everywhere at once.
+  await nickPage.fill('[data-res="0"] [data-r="loss"]', "2.8");
+  await until(async () => (await nickPage.inputValue(`${card} [data-p="count"]`)) === "2.6");
+  await shot(nickPage, "sk-13-resources");
+  // Removing the resource asks, and the rider falls back to "Something else".
+  await nickPage.click('[data-resdel="0"]');
+  await nickPage.click("#confirm button[value=ok]");
+  await until(async () => (await nickPage.inputValue(`${card} [data-e="count"]`)) === "custom");
   await shot(nickPage, "sk-12-counts");
 });
 

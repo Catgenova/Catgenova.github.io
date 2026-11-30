@@ -456,12 +456,20 @@
   }
 
   // One effect → { pp, parts } (pp before usage share / trigger rate).
-  function scoreEffect(e) {
+  // A kit's own resources (mirrors, notes, stacks…): `kit.resources` is a list
+  // of { id, name, max, gain, loss }, gained and lost per turn of the hero's.
+  // A rider can count one ("res:<id>"); its count is the average held.
+  const resHeld = (r) => avgCharges({ max: Number(r.max) || 0, gain: Number(r.gain) || 0, loss: Number(r.loss) || 0 });
+  const resPer = (r) => `${String(r.name || "charge").trim().toLowerCase() || "charge"} held`;
+
+  // ctx: { resources } from the kit the effect is part of.
+  function scoreEffect(e, ctx) {
     const attr = ATTR[e.attr];
     if (!attr) return { pp: 0, error: `unknown attribute ${e.attr}` };
     const p = paramsOf(attr, e.params);
     if (attr.counts) {
-      const c = COUNTS[e.count] || COUNTS.custom;
+      const res = String(e.count || "").startsWith("res:") && ((ctx && ctx.resources) || []).find((r) => "res:" + r.id === e.count);
+      const c = res ? { per: resPer(res), auto: () => resHeld(res) } : COUNTS[e.count] || COUNTS.custom;
       p.what = c.per;
       if (c.auto) p.count = c.auto(e);
       const sc = SCALES[e.scale] || SCALES.atk;
@@ -478,9 +486,9 @@
     return { pp, base, w, cond, chance, text: attr.text(p), cat: attr.cat };
   }
 
-  function scoreSkill(skill) {
+  function scoreSkill(skill, ctx) {
     const effects = (skill && skill.effects) || [];
-    const scored = effects.map(scoreEffect);
+    const scored = effects.map((e) => scoreEffect(e, ctx));
     return { pp: scored.reduce((n, s) => n + s.pp, 0), effects: scored };
   }
 
@@ -582,6 +590,7 @@
 
   // The whole kit → per-turn PP and its parts (unnormalized).
   function rawKit(kit) {
+    const ctx = { resources: kit.resources || [] };
     const stars = Number(kit.stars) || 3;
     const slots = SLOTS_BY_STARS[stars] || SLOTS_BY_STARS[3];
     const cds = Object.fromEntries(slots.map((s) => [s, s === "s1" ? 0 : Number((kit.skills && kit.skills[s] && kit.skills[s].cooldown) || 0)]));
@@ -589,14 +598,14 @@
     const skills = {};
     let active = 0, control = 0;
     for (const s of slots) {
-      const sc = scoreSkill(kit.skills && kit.skills[s]);
+      const sc = scoreSkill(kit.skills && kit.skills[s], ctx);
       skills[s] = { ...sc, share: shares[s], perTurn: sc.pp * shares[s], cooldown: cds[s] };
       active += sc.pp * shares[s];
       control += sc.effects.filter((x) => x.cat === "control").reduce((n, x) => n + x.pp, 0) * shares[s];
     }
     const trig = (part) => TRIGGERS[(part && part.trigger) || "always-on"] || TRIGGERS["always-on"];
-    const passive = scoreSkill(kit.passive), pRate = trig(kit.passive).rate;
-    const positional = scoreSkill(kit.positional), qRate = trig(kit.positional).rate * K.occupancy;
+    const passive = scoreSkill(kit.passive, ctx), pRate = trig(kit.passive).rate;
+    const positional = scoreSkill(kit.positional, ctx), qRate = trig(kit.positional).rate * K.occupancy;
     return { stars, slots, shares, skills, active, control, passive: { ...passive, rate: pRate, perTurn: passive.pp * pRate },
       positional: { ...positional, rate: qRate, perTurn: positional.pp * qRate }, perTurn: active + passive.pp * pRate + positional.pp * qRate };
   }
@@ -739,6 +748,6 @@
       positional: { name: "Front: ring out", trigger: "when-hit", effects: [{ attr: "healDef", params: { pct: 5 }, target: "all-allies" }] } },
   ];
 
-  window.Rubric = { VERSION, K, SHELF, SLOTS_BY_STARS, COOLDOWN, TARGETS, CONDITIONS, TRIGGERS, COUNTS, SCALES, ATTRIBUTES: Object.values(ATTR), ATTR, CATEGORIES,
+  window.Rubric = { VERSION, K, SHELF, SLOTS_BY_STARS, COOLDOWN, TARGETS, CONDITIONS, TRIGGERS, COUNTS, SCALES, resHeld, ATTRIBUTES: Object.values(ATTR), ATTR, CATEGORIES,
     scoreEffect, scoreSkill, usageShares, scoreKit, scoreAt, rawKit, kitAt, skillAt, autoLadder, RUNGS, levelGain, rungShare, YARDSTICK, EXAMPLES, yardstickPT };
 })();

@@ -130,6 +130,11 @@ star level, while any single skill can still be unusual.
     5 MB). Icons are art slots `icon_s1`, `icon_s2`, `icon_s3`,
     `icon_passive` and `icon_positional` in the hero's Drive folder
     (`c###_slug_icon_s1.png`), and can be requested on the Tasks board.
+  - Resources (mirrors, notes, stacks…) are kept on the kit as
+    `resources: [{ id, name, max, gain, loss }]`, gained and lost per turn of
+    the hero's. A "+% per counted thing" rider can count one; it uses the
+    average held (near the cap if it refills as fast as it drains, else
+    gain ÷ loss of the cap, × 0.85).
   - Each skill has an Upgrades panel. Standard shows the rubric's ladder
     level by level. Customize copies it into the skill's own `levels`, where
     every level is a list of changes: grow a number, raise a chance, or

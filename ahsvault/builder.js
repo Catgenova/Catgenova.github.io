@@ -72,10 +72,74 @@
       </div>
       <p class="muted small" id="blstate">${c && c.stars !== kit.stars ? `${esc(c.name)} is ${c.stars}★ on the Characters tab; this kit is scored as ${kit.stars}★. ` : ""}${rec ? `Saved by ${esc(rec.updatedBy.split("@")[0])}, ${esc(new Date(rec.updated).toLocaleString())}.` : hero ? "Not built yet." : "Pick a hero to save this kit to them."}</p>
       <div class="bl-score" id="blscore"></div>
+      <div id="blres">${resPanel()}</div>
       <div class="bl-parts">${PARTS.map(([k, label]) => partCard(k, label)).join("")}</div>
     </section>`;
     wire();
+    wireRes();
     score();
+  }
+
+  // ------------------------------------------------------------ resources
+  // Things the hero keeps a count of (mirrors, notes, stacks). Riders on any
+  // part can count one; the rubric uses the average held.
+  const ctx = () => ({ resources: kit.resources || [] });
+  function resPanel() {
+    const list = kit.resources || [];
+    return `<details class="bl-res"${list.length ? " open" : ""}>
+      <summary>Resources <span class="muted">· ${list.length ? list.map((r) => esc(r.name || "unnamed")).join(", ") : "mirrors, notes, stacks… that riders can count"}</span></summary>
+      <p class="muted small">Gained and lost are per turn of the hero's: add up every source (a positional's +1 a turn, a skill's +2 every ~5 turns = +0.4). A resource lost when hit loses about ${R.K.hitsTaken} a turn. It starts full.</p>
+      <ol class="bl-reslist">${list.map((r, i) => `<li data-res="${i}">
+        <label>Name<input data-r="name" maxlength="30" value="${esc(r.name)}" placeholder="Mirror"></label>
+        <label>Cap<input type="number" data-r="max" min="1" max="99" step="1" value="${esc(r.max)}"></label>
+        <label>Gained a turn<input type="number" data-r="gain" min="0" max="20" step="0.1" value="${esc(r.gain)}"></label>
+        <label>Lost a turn<input type="number" data-r="loss" min="0" max="20" step="0.1" value="${esc(r.loss)}"></label>
+        <span class="bl-held" data-held="${i}"></span>
+        <button type="button" class="link danger" data-resdel="${i}" aria-label="Remove resource" title="Remove">✕</button></li>`).join("")}</ol>
+      <button type="button" class="tiny" id="blresadd">+ Add resource</button>
+    </details>`;
+  }
+  function wireRes() {
+    const box = root.querySelector("#blres");
+    box.querySelector("#blresadd").onclick = () => {
+      kit.resources = kit.resources || [];
+      const id = "r" + (kit.resources.reduce((m, r) => Math.max(m, Number(String(r.id).slice(1)) || 0), 0) + 1);
+      kit.resources.push({ id, name: "", max: 6, gain: 1, loss: R.K.hitsTaken });
+      redrawRes(true);
+    };
+    for (const li of box.querySelectorAll("[data-res]")) {
+      const r = kit.resources[Number(li.dataset.res)];
+      for (const inp of li.querySelectorAll("[data-r]")) {
+        inp.addEventListener("input", () => {
+          const f = inp.dataset.r;
+          if (f === "name") r.name = inp.value;
+          else if (inp.value !== "" && Number.isFinite(Number(inp.value))) r[f] = Number(inp.value);
+          score();
+        });
+        // A new name shows up in every Counts list.
+        if (inp.dataset.r === "name") inp.addEventListener("change", () => refreshCounts());
+      }
+      li.querySelector("[data-resdel]").onclick = async () => {
+        const used = allEffects().filter((e) => e.count === "res:" + r.id).length;
+        if (!(await V.confirmBox({ title: `Remove ${r.name || "this resource"}?`, body: used ? `${used} rider${used === 1 ? " counts" : "s count"} it; they go back to "Something else".` : "Nothing counts it yet.", ok: "Remove" }))) return;
+        for (const e of allEffects()) if (e.count === "res:" + r.id) { e.count = "custom"; }
+        kit.resources = kit.resources.filter((x) => x !== r);
+        redrawRes(true);
+        refreshCounts();
+      };
+    }
+  }
+  function redrawRes(open) {
+    const box = root.querySelector("#blres");
+    box.innerHTML = resPanel();
+    if (open) box.querySelector("details").open = true;
+    wireRes();
+    score();
+  }
+  const allEffects = () => [...["s1", "s2", "s3"].flatMap((k) => kit.skills[k].effects || []), ...(kit.passive.effects || []), ...(kit.positional.effects || [])];
+  // Redraw the cards whose riders list counts, so new resource names appear.
+  function refreshCounts() {
+    for (const [k] of PARTS) if ((partOf(k).effects || []).some((e) => R.ATTR[e.attr] && R.ATTR[e.attr].counts)) rerender(k);
   }
 
   function partCard(k, label) {
@@ -276,6 +340,14 @@
       return list.length ? `<optgroup label="${esc(label)}">${list.map((a) => `<option value="${a.id}"${a.id === sel ? " selected" : ""}>${esc(a.label)}</option>`).join("")}</optgroup>` : "";
     }).join("");
   }
+  // The count a rider works out for itself (extra targets, a resource), or null.
+  function autoCount(e) {
+    if (String(e.count || "").startsWith("res:")) {
+      const r = (kit.resources || []).find((x) => "res:" + x.id === e.count);
+      return r ? () => Math.round(R.resHeld(r) * 10) / 10 : null;
+    }
+    return R.COUNTS[e.count] && R.COUNTS[e.count].auto ? (x) => R.COUNTS[e.count].auto(x) : null;
+  }
   function effRow(k, e, i) {
     const a = R.ATTR[e.attr] || R.ATTR.damage;
     const val = (d) => (e.params && e.params[d.k] !== undefined ? e.params[d.k] : d.def);
@@ -285,11 +357,13 @@
         <button type="button" class="link danger" data-del="${i}" aria-label="Remove effect" title="Remove">✕</button>
       </div>
       ${a.counts ? `<label class="bl-counts">Adds<select data-e="scale">${Object.entries(R.SCALES).map(([c, d]) => `<option value="${c}"${c === (e.scale || "atk") ? " selected" : ""}>${esc(d.label)}</option>`).join("")}</select></label>` : ""}
-      ${a.counts ? `<label class="bl-counts">Counts<select data-e="count">${Object.entries(R.COUNTS).map(([c, d]) => `<option value="${c}"${c === (e.count || "custom") ? " selected" : ""}>${esc(d.label)}</option>`).join("")}</select></label>` : ""}
+      ${a.counts ? `<label class="bl-counts">Counts<select data-e="count">
+        ${(kit.resources || []).length ? `<optgroup label="This hero's resources">${kit.resources.map((r) => `<option value="res:${esc(r.id)}"${e.count === "res:" + r.id ? " selected" : ""}>${esc(r.name || "Unnamed resource")} held</option>`).join("")}</optgroup>` : ""}
+        <optgroup label="On the board">${Object.entries(R.COUNTS).map(([c, d]) => `<option value="${c}"${c === (e.count || "custom") ? " selected" : ""}>${esc(d.label)}</option>`).join("")}</optgroup></select></label>` : ""}
       <div class="bl-params">
         ${a.params.map((d) => {
-          const auto = a.counts && d.k === "count" && R.COUNTS[e.count] && R.COUNTS[e.count].auto;
-          return `<label>${esc(d.label)}<input type="number" data-p="${d.k}" min="${d.min}" max="${d.max}" step="${d.step || 1}" value="${esc(auto ? auto(e) : val(d))}"${auto ? ` disabled title="Worked out from Affects"` : ""}></label>`;
+          const auto = a.counts && d.k === "count" && autoCount(e);
+          return `<label>${esc(d.label)}<input type="number" data-p="${d.k}" min="${d.min}" max="${d.max}" step="${d.step || 1}" value="${esc(auto ? auto(e) : val(d))}"${auto ? ` disabled title="${String(e.count).startsWith("res:") ? "The average held, from the resource" : "Worked out from Affects"}"` : ""}></label>`;
         }).join("")}
         <label>Affects<select data-e="target">${Object.entries(R.TARGETS).map(([t, d]) => `<option value="${t}"${t === e.target ? " selected" : ""}>${esc(d.label)}</option>`).join("")}</select></label>
         <label>When<select data-e="condition">${Object.entries(R.CONDITIONS).map(([t, d]) => `<option value="${t}"${t === (e.condition || "always") ? " selected" : ""}>${esc(d.label)}</option>`).join("")}</select></label>
@@ -348,7 +422,7 @@
       (p.effects || []).forEach((e, i) => {
         const out = root.querySelector(`[data-out="${k}:${i}"]`);
         if (!out) return;
-        const e1 = R.scoreEffect(lo.effects[i]), e2 = R.scoreEffect(hi.effects[i]);
+        const e1 = R.scoreEffect(lo.effects[i], ctx()), e2 = R.scoreEffect(hi.effects[i], ctx());
         out.innerHTML = `<span class="num">${n0(e1.pp)} PP</span>${k.startsWith("s") ? `<span class="muted"> → </span><span class="num">${n0(e2.pp)}</span>` : ""} <span class="muted">· ${esc(e1.text)}${k.startsWith("s") && e2.text !== e1.text ? ` <span class="sk-up">→ ${esc(e2.text)}</span>` : ""}</span>`;
       });
     }
@@ -356,10 +430,24 @@
       const sk = kit.skills[k];
       for (const el of root.querySelectorAll(`[data-lvpp^="${k}:"]`)) {
         const lv = Number(el.dataset.lvpp.split(":")[1]);
-        el.textContent = `${n0(R.scoreSkill(R.skillAt(sk, k, lv, share()).skill).pp)} PP`;
+        el.textContent = `${n0(R.scoreSkill(R.skillAt(sk, k, lv, share()).skill, ctx()).pp)} PP`;
       }
       const sum = root.querySelector(`[data-upsum="${k}"]`);
-      if (sum) sum.textContent = `· ${n0(R.scoreSkill(R.skillAt(sk, k, 1, share()).skill).pp)} → ${n0(R.scoreSkill(R.skillAt(sk, k, "max", share()).skill).pp)} PP per use`;
+      if (sum) sum.textContent = `· ${n0(R.scoreSkill(R.skillAt(sk, k, 1, share()).skill, ctx()).pp)} → ${n0(R.scoreSkill(R.skillAt(sk, k, "max", share()).skill, ctx()).pp)} PP per use`;
+    }
+    const rs = root.querySelector(".bl-res summary .muted");
+    if (rs && (kit.resources || []).length) rs.textContent = "· " + kit.resources.map((r) => r.name || "unnamed").join(", ");
+    (kit.resources || []).forEach((r, i) => {
+      const el = root.querySelector(`[data-held="${i}"]`);
+      if (el) el.innerHTML = `≈ <b class="num">${n0(R.resHeld(r))}</b> held on average`;
+    });
+    for (const card of root.querySelectorAll(".bl-part")) {
+      const p = partOf(card.dataset.part);
+      (p.effects || []).forEach((e, i) => {
+        const f = R.ATTR[e.attr] && R.ATTR[e.attr].counts && autoCount(e);
+        const inp = f && card.querySelector(`.bl-eff[data-i="${i}"] [data-p="count"]`);
+        if (inp) inp.value = f(e);
+      });
     }
     const st = root.querySelector("#blsave");
     if (st) st.textContent = dirty() ? "Save kit" : "Saved";
@@ -423,7 +511,7 @@
         if (cSel) cSel.onchange = () => {
           const c = R.COUNTS[cSel.value];
           e.count = cSel.value;
-          if (!c.auto) { e.params = e.params || {}; e.params.count = c.typical; }
+          if (c && !c.auto) { e.params = e.params || {}; e.params.count = c.typical; }
           rerender(k, Number(li.dataset.i));
         };
         const fromSel = li.querySelector('[data-e="from"]');
@@ -445,7 +533,7 @@
         };
         for (const sel of li.querySelectorAll('select[data-e="target"], select[data-e="condition"]')) sel.onchange = () => {
           e[sel.dataset.e] = sel.value;
-          const auto = R.ATTR[e.attr].counts && R.COUNTS[e.count] && R.COUNTS[e.count].auto;
+          const auto = R.ATTR[e.attr].counts && autoCount(e);
           const inp = li.querySelector('[data-p="count"]');
           if (auto && inp) inp.value = auto(e);
           score();
