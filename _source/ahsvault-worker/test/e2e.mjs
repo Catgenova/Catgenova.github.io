@@ -1,0 +1,364 @@
+// End-to-end check of AH Vault against a fake Google (mock-google.mjs):
+// owner setup, sign-in, characters, spritesheet upload, rename, narration.
+//
+//   node _source/ahsvault-worker/test/e2e.mjs [path/to/spritesheet.png] [screenshot-dir]
+//
+// Needs Playwright (require('playwright') must resolve: NODE_PATH=$(npm root -g)).
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import assert from "node:assert/strict";
+import { createMockGoogle, memoryKV } from "./mock-google.mjs";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+const here = path.dirname(fileURLToPath(import.meta.url));
+const site = path.resolve(here, "../../../ahsvault");
+const sheetPath = process.argv[2];
+const shots = process.argv[3];
+
+const CLIENT_ID = "test-client.apps.googleusercontent.com";
+const OWNER = "owner@example.com", FRIEND = "friend@example.com", STRANGER = "stranger@example.com";
+const google = createMockGoogle({ clientId: CLIENT_ID });
+google.installFetch();
+const { default: worker } = await import("../worker.js");
+const kv = memoryKV();
+const env = {
+  VAULT: kv, GOOGLE_CLIENT_ID: CLIENT_ID, GOOGLE_CLIENT_SECRET: "shh", SESSION_SECRET: "test-session-secret-0123456789",
+  OWNER_EMAIL: OWNER, ALLOWED_EMAILS: `${OWNER}, ${FRIEND}`, ALLOWED_ORIGINS: "http://localhost:8080",
+};
+
+// Worker on :8787
+const workerServer = http.createServer(async (req, res) => {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  const body = chunks.length ? Buffer.concat(chunks) : undefined;
+  const request = new Request("http://localhost:8787" + req.url, { method: req.method, headers: req.headers, body: ["GET", "HEAD"].includes(req.method) ? undefined : body, redirect: "manual" });
+  const out = await worker.fetch(request, env);
+  res.writeHead(out.status, Object.fromEntries(out.headers));
+  res.end(Buffer.from(await out.arrayBuffer()));
+}).listen(8787);
+
+// Page on :8080 (config.js swapped for a test one)
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".txt": "text/plain" };
+const pageServer = http.createServer((req, res) => {
+  const p = decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/^\/ahsvault\/?/, "/") || "/";
+  if (p === "/config.js") {
+    res.writeHead(200, { "Content-Type": "text/javascript" });
+    return res.end(`window.AHSVAULT_CONFIG = { api: "http://localhost:8787", googleClientId: "${CLIENT_ID}" };`);
+  }
+  const file = path.join(site, p === "/" ? "index.html" : p);
+  if (!file.startsWith(site) || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { "Content-Type": types[path.extname(file)] || "application/octet-stream" });
+  res.end(fs.readFileSync(file));
+}).listen(8080);
+
+const W = "http://localhost:8787";
+let failures = 0;
+async function step(name, fn) {
+  try { await fn(); console.log("ok   " + name); }
+  catch (e) {
+    if (typeof page !== "undefined" && shots) await page.screenshot({ path: path.join(shots, "FAIL-" + name.slice(0, 30).replace(/\W+/g, "-") + ".png"), fullPage: true }).catch(() => {});
+    failures++; console.log("FAIL " + name + "\n     " + (e.stack || e).toString().split("\n").slice(0, 4).join("\n     ")); }
+}
+
+// ---------------------------------------------------------------- API-level
+
+await step("API refuses before sign-in", async () => {
+  const r = await fetch(W + "/api/state");
+  assert.equal(r.status, 401);
+});
+
+await step("state before setup says to connect", async () => {
+  const s = await (await fetch(W + "/api/session", { method: "POST", body: JSON.stringify({ credential: google.idToken({ email: OWNER }) }) })).json();
+  const r = await fetch(W + "/api/state", { headers: { Authorization: "Bearer " + s.token } });
+  assert.equal(r.status, 503);
+  assert.match((await r.json()).error, /not connected/);
+});
+
+let state;
+await step("owner setup: wrong account refused, right one connects and builds Drive + Sheet", async () => {
+  const start = await fetch(W + "/setup", { redirect: "manual" });
+  assert.equal(start.status, 302);
+  const loc = new URL(start.headers.get("Location"));
+  assert.equal(loc.host, "accounts.google.com");
+  assert.match(loc.searchParams.get("scope"), /drive\.file/);
+  const st = loc.searchParams.get("state");
+  const wrong = await fetch(`${W}/oauth/callback?code=${encodeURIComponent(FRIEND)}&state=${encodeURIComponent(st)}`);
+  assert.equal(wrong.status, 403);
+  const bad = await fetch(`${W}/oauth/callback?code=${encodeURIComponent(OWNER)}&state=forged.state`);
+  assert.equal(bad.status, 400);
+  const ok = await fetch(`${W}/oauth/callback?code=${encodeURIComponent(OWNER)}&state=${encodeURIComponent(st)}`);
+  assert.equal(ok.status, 200, await ok.text());
+  assert.equal(await kv.get("google:refresh"), "refresh-1");
+  const names = [...google.files.values()].map((f) => f.name).sort();
+  assert.deepEqual(names, ["AH Summoners", "AH Summoners Data", "Characters"]);
+  assert.deepEqual(google.tab("Characters")[0].slice(0, 5), ["ID", "Name", "Element", "Class", "Stars"]);
+  assert.deepEqual(google.tab("Scenes")[0][2], "L1");
+});
+
+await step("setup run twice reuses the same folder and Sheet", async () => {
+  const st = new URL((await fetch(W + "/setup", { redirect: "manual" })).headers.get("Location")).searchParams.get("state");
+  const ok = await fetch(`${W}/oauth/callback?code=${encodeURIComponent(OWNER)}&state=${encodeURIComponent(st)}`);
+  assert.equal(ok.status, 200);
+  assert.equal(google.files.size, 3);
+});
+
+await step("sessions: stranger refused, forged token refused, wrong audience refused", async () => {
+  const s1 = await fetch(W + "/api/session", { method: "POST", body: JSON.stringify({ credential: google.idToken({ email: STRANGER }) }) });
+  assert.equal(s1.status, 403);
+  const t = google.idToken({ email: FRIEND });
+  const forged = t.slice(0, -6) + (t.endsWith("AAAAAA") ? "BBBBBB" : "AAAAAA");
+  assert.equal((await fetch(W + "/api/session", { method: "POST", body: JSON.stringify({ credential: forged }) })).status, 401);
+  const aud = google.idToken({ email: FRIEND, aud: "someone-else" });
+  assert.equal((await fetch(W + "/api/session", { method: "POST", body: JSON.stringify({ credential: aud }) })).status, 401);
+  const r = await fetch(W + "/api/state", { headers: { Authorization: "Bearer bogus.token" } });
+  assert.equal(r.status, 401);
+});
+
+await step("validation: bad element / class / stars / stage rejected", async () => {
+  const s = await (await fetch(W + "/api/session", { method: "POST", body: JSON.stringify({ credential: google.idToken({ email: FRIEND }) }) })).json();
+  const h = { Authorization: "Bearer " + s.token, "Content-Type": "application/json" };
+  const post = (body) => fetch(W + "/api/characters", { method: "POST", headers: h, body: JSON.stringify(body) });
+  assert.equal((await post({ name: "X", element: "earth" })).status, 400);
+  assert.equal((await post({ name: "X", class: "midline tank" })).status, 400);
+  assert.equal((await post({ name: "X", stars: 6 })).status, 400);
+  assert.equal((await post({ name: "" })).status, 400);
+  const sc = await fetch(W + "/api/scenes", { method: "PUT", headers: h, body: JSON.stringify({ stage: "1/1", phase: "pre" }) });
+  assert.equal(sc.status, 400);
+});
+
+// ---------------------------------------------------------------- in the page
+
+var page;
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+await ctx.route("https://accounts.google.com/gsi/client", (route) => route.fulfill({
+  contentType: "text/javascript",
+  body: `window.google = { accounts: { id: {
+    initialize(o) { window.__gis = o; },
+    renderButton(el) { const b = document.createElement('button'); b.id = 'fake-google'; b.textContent = 'Sign in with Google (test)';
+      b.onclick = () => window.__gis.callback({ credential: window.__TOKEN }); el.append(b); },
+    disableAutoSelect() {} } } };`,
+}));
+page = await ctx.newPage();
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+// 4xx answers the tests provoke on purpose show up as console errors; ignore those.
+page.on("console", (m) => { if (m.type() === "error" && !/status of (401|403|409)/.test(m.text())) errors.push(m.text()); });
+const shot = async (name) => { if (shots) await page.screenshot({ path: path.join(shots, name + ".png"), fullPage: true }); };
+
+await step("stranger can't sign in on the page", async () => {
+  await page.addInitScript((t) => { window.__TOKEN = t; }, google.idToken({ email: STRANGER }));
+  await page.goto("http://localhost:8080/ahsvault/");
+  await page.click("#fake-google");
+  await page.waitForSelector("#signmsg:has-text('not on the vault')");
+  await shot("01-signin-refused");
+});
+
+await step("friend signs in and sees an empty vault", async () => {
+  await page.evaluate((t) => { window.__TOKEN = t; }, google.idToken({ email: FRIEND, given_name: "Friend" }));
+  await page.click("#fake-google");
+  await page.waitForSelector("h1:has-text('Characters')");
+  await page.waitForSelector("text=No characters yet");
+  assert.ok(await page.isVisible(`#who >> text=${FRIEND}`));
+});
+
+await step("create a character", async () => {
+  await page.click("text=+ New character");
+  await page.fill("#f-name", "Tiger King");
+  await page.selectOption("#f-element", "fire");
+  await page.selectOption("#f-class", "frontline attack");
+  await page.selectOption("#f-stars", "5");
+  await page.fill("#f-sect", "Ember Fist");
+  await page.fill("#f-skill1", "Cannon Roar: deals 200% ATK to one enemy.");
+  await page.fill("#f-positionalPassive", "Front row: +15% DEF");
+  await shot("02-new-character");
+  await page.click("button:has-text('Create')");
+  await page.waitForSelector("h1:has-text('Tiger King')");
+  const row = google.tab("Characters")[1];
+  assert.deepEqual(row.slice(0, 7), ["c001", "Tiger King", "fire", "frontline attack", 5, "Ember Fist", "Cannon Roar: deals 200% ATK to one enemy."]);
+  assert.equal(row[11], FRIEND);
+  assert.ok([...google.files.values()].some((f) => f.name === "c001_tigerking" && f.mimeType.endsWith("folder")));
+  assert.equal(await page.locator(".empty").count(), 8); // portrait + 7 animations
+  await shot("03-character-empty");
+});
+
+await step("duplicate name refused", async () => {
+  const s = await (await fetch(W + "/api/session", { method: "POST", body: JSON.stringify({ credential: google.idToken({ email: OWNER }) }) })).json();
+  const r = await fetch(W + "/api/characters", { method: "POST", headers: { Authorization: "Bearer " + s.token, "Content-Type": "application/json" }, body: JSON.stringify({ name: "tiger king" }) });
+  assert.equal(r.status, 409);
+});
+
+if (sheetPath) {
+  await step("upload portrait", async () => {
+    // A 64x64 crop of the sheet's first frame does as a portrait.
+    const png = await page.evaluate(async () => {
+      const c = document.createElement("canvas"); c.width = c.height = 64;
+      const x = c.getContext("2d"); x.fillStyle = "#e2553a"; x.beginPath(); x.arc(32, 32, 28, 0, 7); x.fill();
+      return c.toDataURL("image/png").split(",")[1];
+    });
+    await page.setInputFiles("#portraitfile", { name: "face.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+    await page.waitForSelector(".info:has-text('c001_tigerking_portrait.png')");
+    assert.equal(await page.locator(".empty").count(), 7);
+  });
+
+  await step("upload idle spritesheet: frames found, repacked, PNG + JSON + WebP saved", async () => {
+    await page.click("[data-upload='idle']");
+    await page.setInputFiles("#sfile", sheetPath);
+    await page.waitForSelector("#work:not([hidden])");
+    assert.equal(await page.inputValue("#cols"), "9");
+    await page.waitForSelector(".note.warn:has-text('repacked')");
+    await page.waitForTimeout(400);
+    await shot("04-upload-dialog");
+    await page.click("#save");
+    await page.waitForFunction(() => !document.querySelector("#dlg").open, null, { timeout: 60000 });
+    await page.waitForSelector(".slot:has-text('9 frames · 12 fps · 223×222')");
+    const byName = Object.fromEntries([...google.files.values()].filter((f) => !f.trashed).map((f) => [f.name, f]));
+    const png = byName["c001_tigerking_idle.png"], meta = byName["c001_tigerking_idle.json"], prev = byName["c001_tigerking_idle.webp"];
+    assert.ok(png && meta && prev, Object.keys(byName).join(", "));
+    assert.equal(png.data.readUInt32BE(16), 2007); // IHDR width
+    assert.equal(png.data.readUInt32BE(20), 222);
+    const m = JSON.parse(meta.data.toString());
+    assert.equal(m.frameWidth, 223); assert.equal(m.frameCount, 9); assert.equal(m.loop, true); assert.equal(m.source.repacked, true);
+    assert.equal(prev.data.subarray(0, 4).toString(), "RIFF");
+    const previewsFolder = google.files.get(prev.parents[0]);
+    assert.equal(previewsFolder.name, "previews");
+    fs.writeFileSync(path.join(shots || "/tmp", "drive-idle.png"), png.data);
+    fs.writeFileSync(path.join(shots || "/tmp", "drive-idle.webp"), prev.data);
+    fs.writeFileSync(path.join(shots || "/tmp", "drive-idle.json"), meta.data);
+  });
+
+  await step("re-upload replaces the same Drive files (version history), death defaults to play-once", async () => {
+    const before = [...google.files.values()].find((f) => f.name === "c001_tigerking_idle.png");
+    await page.click("[data-upload='idle']");
+    await page.setInputFiles("#sfile", sheetPath);
+    await page.fill("#fps", "10");
+    await page.waitForTimeout(300);
+    await page.click("#save");
+    await page.waitForSelector(".slot:has-text('10 fps')");
+    const after = [...google.files.values()].filter((f) => f.name === "c001_tigerking_idle.png");
+    assert.equal(after.length, 1); assert.equal(after[0].id, before.id); assert.equal(after[0].versions, 1);
+
+    await page.click("[data-upload='death']");
+    assert.equal(await page.isChecked("#loop"), false);
+    await page.setInputFiles("#sfile", sheetPath);
+    await page.click("#save");
+    await page.waitForSelector(".slot:has-text('Death') >> text=once");
+  });
+
+  await step("character page shows animated previews", async () => {
+    await page.waitForFunction(() => [...document.querySelectorAll(".slot img")].filter((i) => i.complete && i.naturalWidth > 0).length >= 3);
+    await shot("05-character-filled");
+  });
+}
+
+await step("rename renames the Drive folder and files", async () => {
+  await page.fill("#f-name", "Tigris");
+  await page.click("#cform button:has-text('Save')");
+  await page.waitForSelector("h1:has-text('Tigris')");
+  const live = [...google.files.values()].filter((f) => !f.trashed).map((f) => f.name);
+  assert.ok(live.includes("c001_tigris"), live.join(", "));
+  assert.ok(!live.some((n) => n.includes("tigerking")), live.join(", "));
+  assert.equal(google.tab("Characters")[1][1], "Tigris");
+});
+
+await step("second character, then a pre-battle scene for 1-1", async () => {
+  await page.goto("http://localhost:8080/ahsvault/#/new");
+  await page.fill("#f-name", "Mira");
+  await page.selectOption("#f-element", "water");
+  await page.selectOption("#f-class", "backline support");
+  await page.click("button:has-text('Create')");
+  await page.waitForSelector("h1:has-text('Mira')");
+  await page.click("nav >> text=Narration");
+  await page.waitForSelector("text=No scenes yet");
+  await page.click("text=+ New scene");
+  await page.fill("#stage", "1-1");
+  await page.selectOption("[data-slot='L1']", "Tigris");
+  await page.selectOption("[data-slot='R2']", "Mira");
+  assert.equal(await page.locator(".line").count(), 15);
+  const sp = page.locator("[data-speaker]");
+  await sp.nth(0).selectOption("Tigris"); await page.locator("[data-text]").nth(0).fill("Stand aside, little fish.");
+  await sp.nth(1).selectOption("Mira"); await page.locator("[data-text]").nth(1).fill("The tide disagrees.");
+  await page.fill("#comments", "Camera pans left to right.");
+  await shot("06-scene-editor");
+  await page.click("button:has-text('Save to Sheet')");
+  await page.waitForSelector("h1:has-text('Stage 1-1 · Pre-battle')");
+  assert.deepEqual(google.tab("Scenes")[1].slice(0, 9), ["1-1", "pre", "Tigris", "", "", "", "Mira", "", "Camera pans left to right."]);
+  assert.deepEqual(google.tab("Lines")[1], ["1-1", "pre", 1, "Tigris", "Stand aside, little fish."]);
+  assert.deepEqual(google.tab("Lines")[2], ["1-1", "pre", 2, "Mira", "The tide disagrees."]);
+});
+
+await step("post-battle 1-1, and 10-1 sorts after 2-1", async () => {
+  for (const [stage, phase, text] of [["10-1", "pre", "Late game"], ["2-1", "post", "Middle"], ["1-1", "post", "We won."]]) {
+    await page.goto("http://localhost:8080/ahsvault/#/scene/new");
+    await page.fill("#stage", stage);
+    await page.click(`.seg label:has-text('${phase === "pre" ? "Pre-battle" : "Post-battle"}')`);
+    assert.equal(await page.isChecked(`[name=phase][value=${phase}]`), true);
+    await page.selectOption("[data-slot='L1']", "Mira");
+    await page.locator("[data-speaker]").nth(0).selectOption("Mira");
+    await page.locator("[data-text]").nth(0).fill(text);
+    await page.click("button:has-text('Save to Sheet')");
+    await page.waitForSelector(`h1:has-text('Stage ${stage}')`);
+  }
+  assert.deepEqual(google.tab("Scenes").slice(1).filter((r) => r[0]).map((r) => r[0] + r[1]), ["1-1pre", "1-1post", "2-1post", "10-1pre"]);
+  await page.click("nav >> text=Narration");
+  await page.waitForSelector("td:has-text('10-1')");
+  await shot("07-scenes-list");
+});
+
+await step("same stage + phase twice is refused", async () => {
+  await page.goto("http://localhost:8080/ahsvault/#/scene/new");
+  await page.fill("#stage", "1-1");
+  await page.click("button:has-text('Save to Sheet')");
+  await page.waitForSelector(".toast.err:has-text('already exists')");
+});
+
+await step("editing a scene: fewer lines clears the leftovers; renaming a character updates narration", async () => {
+  await page.goto("http://localhost:8080/ahsvault/#/scene/1-1/pre");
+  await page.waitForSelector("h1:has-text('Stage 1-1')");
+  await page.locator("[data-text]").nth(1).fill("");
+  await page.locator("[data-speaker]").nth(1).selectOption("");
+  await page.evaluate(() => { document.querySelector("#toasts").innerHTML = ""; });
+  await page.click("button:has-text('Save to Sheet')");
+  await page.waitForSelector(".toast:has-text('Stage 1-1 pre-battle saved')");
+  const lines = google.tab("Lines").slice(1).filter((r) => r[0]);
+  assert.equal(lines.filter((r) => r[0] === "1-1" && r[1] === "pre").length, 1);
+  assert.equal(lines.length, 4);
+
+  await page.goto("http://localhost:8080/ahsvault/#/c/c001");
+  await page.fill("#f-name", "Tigris Rex");
+  await page.click("#cform button:has-text('Save')");
+  await page.waitForSelector("h1:has-text('Tigris Rex')");
+  assert.equal(google.tab("Scenes")[1][2], "Tigris Rex");
+  assert.equal(google.tab("Lines")[1][3], "Tigris Rex");
+});
+
+await step("delete a scene", async () => {
+  page.once("dialog", (d) => d.accept());
+  await page.goto("http://localhost:8080/ahsvault/#/scene/2-1/post");
+  await page.click("#del");
+  await page.waitForSelector("h1:has-text('Battle narration')");
+  assert.deepEqual(google.tab("Scenes").slice(1).filter((r) => r[0]).map((r) => r[0] + r[1]), ["1-1pre", "1-1post", "10-1pre"]);
+});
+
+await step("character list", async () => {
+  await page.goto("http://localhost:8080/ahsvault/#/");
+  await page.waitForSelector(".card:has-text('Tigris Rex')");
+  await page.waitForTimeout(500);
+  await shot("08-characters");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("http://localhost:8080/ahsvault/#/c/c001");
+  await page.waitForSelector("h1:has-text('Tigris Rex')");
+  await page.waitForTimeout(500);
+  await shot("09-phone");
+});
+
+await step("no page errors", async () => { assert.deepEqual(errors, [], errors.join("\n")); });
+
+await browser.close();
+workerServer.close(); pageServer.close();
+console.log(failures ? `\n${failures} failed` : "\nall passed");
+process.exit(failures ? 1 : 0);

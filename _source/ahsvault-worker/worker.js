@@ -1,0 +1,806 @@
+// AH Vault: the back end of pere.games/ahsvault (a Cloudflare Worker with one
+// KV namespace). It acts as one Google account (the vault's owner) so every
+// file lands in that account's Drive, and it lets in only the emails listed in
+// ALLOWED_EMAILS. Character data and battle narration live in a Google Sheet
+// the Worker creates; art lives in Drive folders, one per character.
+//
+//   GET  /setup                     owner only: connect the Google account (once)
+//   GET  /oauth/callback            Google sends the owner back here
+//   POST /api/session               { credential: <Google ID token> } -> { token, email }
+//   GET  /api/state                 characters, assets, scenes and lines in one go
+//   POST /api/characters            create a character
+//   PUT  /api/characters/<id>       update a character (a rename renames its files)
+//   POST /api/assets/<id>/<slot>    upload portrait or an animation (multipart form)
+//   DELETE /api/assets/<id>/<slot>  move that slot's files to the Drive trash
+//   GET  /api/files/<fileId>        the bytes of one vault file
+//   PUT  /api/scenes                create or replace one scene (stage + phase)
+//   DELETE /api/scenes/<stage>/<phase>
+//
+// Bindings (Workers > this worker > Settings):
+//   VAULT                 KV namespace (Google refresh token, folder ids, keys)
+//   GOOGLE_CLIENT_ID      OAuth Web client id (also typed into ahsvault/config.js)
+//   GOOGLE_CLIENT_SECRET  secret
+//   SESSION_SECRET        secret: any long random string
+//   OWNER_EMAIL           the Google account whose Drive holds the vault
+//   ALLOWED_EMAILS        comma-separated emails that may use the vault
+//   ALLOWED_ORIGINS       (optional) comma-separated; default below
+//
+// Scope is drive.file: the Worker can only see files it created itself, which
+// is everything in the vault. Files added to the folder by hand in Drive are
+// invisible to it.
+
+const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
+const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
+const SESSION_DAYS = 30;
+const ROOT_NAME = "AH Summoners";
+const SHEET_NAME = "AH Summoners Data";
+
+export const ELEMENTS = ["fire", "wind", "water", "dark", "light"];
+export const CLASSES = ["frontline support", "frontline attack", "frontline tank", "center support", "center attack",
+  "backline support", "backline attack"];
+export const ANIMATIONS = ["idle", "idle1", "idle2", "skill1", "skill2", "skill3", "death"];
+export const SLOTS = ["portrait", ...ANIMATIONS];
+export const SCENE_SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
+export const PHASES = ["pre", "post"];
+
+// Sheet columns. The app writes these headers when it creates the Sheet and
+// reads columns by position, so add new columns only at the end.
+export const CHAR_COLS = ["ID", "Name", "Element", "Class", "Stars", "Sect", "Skill 1", "Skill 2", "Skill 3",
+  "Positional Passive", "Hero Passive", "Created By", "Updated"];
+const CHAR_KEYS = ["id", "name", "element", "class", "stars", "sect", "skill1", "skill2", "skill3",
+  "positionalPassive", "heroPassive", "createdBy", "updated"];
+export const SCENE_COLS = ["Stage", "Phase", ...SCENE_SLOTS, "Comments", "Submitted By", "Updated"];
+export const LINE_COLS = ["Stage", "Phase", "#", "Speaker", "Text"];
+const MAX_LINES = 60;
+
+const DRIVE = "https://www.googleapis.com/drive/v3";
+const UPLOAD = "https://www.googleapis.com/upload/drive/v3";
+const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
+const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs";
+const FOLDER_MIME = "application/vnd.google-apps.folder";
+const FILE_FIELDS = "id,name,mimeType,modifiedTime,size,appProperties,parents";
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const origins = (env.ALLOWED_ORIGINS || DEFAULT_ORIGINS).split(",").map((s) => s.trim()).filter(Boolean);
+    const origin = request.headers.get("Origin") || "";
+    const cors = {
+      "Access-Control-Allow-Origin": origins.includes(origin) ? origin : origins[0],
+      "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+      "Access-Control-Max-Age": "86400",
+      "Vary": "Origin",
+    };
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+    try {
+      const res = await route(request, env, url);
+      const headers = new Headers(res.headers);
+      for (const [k, v] of Object.entries(cors)) headers.set(k, v);
+      return new Response(res.body, { status: res.status, headers });
+    } catch (err) {
+      const status = err instanceof HttpError ? err.status : 500;
+      if (status === 500) console.error(err && err.stack || err);
+      return json({ error: err.message || String(err) }, status, cors);
+    }
+  },
+};
+
+function json(body, status = 200, extra = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...extra },
+  });
+}
+
+function kvOf(env) {
+  const kv = env.VAULT || env.vault || env["ahsvault"];
+  if (!kv) throw new HttpError(500, "KV namespace not bound: add a KV binding named VAULT");
+  return kv;
+}
+
+function need(env, ...names) {
+  for (const n of names) if (!env[n]) throw new HttpError(500, `Worker setting ${n} is missing`);
+}
+
+async function route(request, env, url) {
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const method = request.method;
+
+  if (path === "/" && method === "GET") {
+    const connected = !!(await kvOf(env).get("google:refresh"));
+    return new Response(`AH Vault worker. Google account ${connected ? "connected" : "NOT connected: open /setup"}.\n`,
+      { headers: { "Content-Type": "text/plain" } });
+  }
+  if (path === "/setup" && method === "GET") return setupStart(env, url);
+  if (path === "/oauth/callback" && method === "GET") return setupFinish(env, url);
+  if (path === "/api/session" && method === "POST") return createSession(request, env);
+
+  if (!path.startsWith("/api/")) throw new HttpError(404, "not found");
+  const user = await requireSession(request, env);
+  const g = new Google(env);
+  const parts = path.split("/").slice(2).map(decodeURIComponent); // after /api/
+
+  if (parts[0] === "state" && method === "GET") return json(await getState(g));
+  if (parts[0] === "characters" && parts.length === 1 && method === "POST") {
+    return json(await createCharacter(g, await request.json(), user), 201);
+  }
+  if (parts[0] === "characters" && parts.length === 2 && method === "PUT") {
+    return json(await updateCharacter(g, parts[1], await request.json()));
+  }
+  if (parts[0] === "assets" && parts.length === 3 && method === "POST") {
+    return json(await uploadAsset(g, parts[1], parts[2], await request.formData(), user), 201);
+  }
+  if (parts[0] === "assets" && parts.length === 3 && method === "DELETE") {
+    return json(await deleteAsset(g, parts[1], parts[2]));
+  }
+  if (parts[0] === "files" && parts.length === 2 && method === "GET") return getFile(g, parts[1]);
+  if (parts[0] === "scenes" && parts.length === 1 && method === "PUT") {
+    return json(await saveScene(g, await request.json(), user));
+  }
+  if (parts[0] === "scenes" && parts.length === 3 && method === "DELETE") {
+    return json(await deleteScene(g, parts[1], parts[2]));
+  }
+  throw new HttpError(404, "not found");
+}
+
+// ---------------------------------------------------------------- setup (owner)
+
+async function setupStart(env, url) {
+  need(env, "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "SESSION_SECRET", "OWNER_EMAIL");
+  const state = await signToken({ p: "oauth", x: Date.now() + 10 * 60 * 1000 }, env.SESSION_SECRET);
+  const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  auth.search = new URLSearchParams({
+    client_id: env.GOOGLE_CLIENT_ID,
+    redirect_uri: url.origin + "/oauth/callback",
+    response_type: "code",
+    scope: SCOPES,
+    access_type: "offline",
+    prompt: "consent",
+    login_hint: env.OWNER_EMAIL,
+    state,
+  }).toString();
+  return Response.redirect(auth.toString(), 302);
+}
+
+async function setupFinish(env, url) {
+  need(env, "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "SESSION_SECRET", "OWNER_EMAIL");
+  const page = (title, body, status = 200) => new Response(
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<title>${title}</title><body style="font:16px/1.5 system-ui;max-width:36rem;margin:3rem auto;padding:0 1rem">` +
+    `<h1 style="font-size:1.4rem">${title}</h1>${body}</body>`,
+    { status, headers: { "Content-Type": "text/html; charset=utf-8" } });
+
+  if (url.searchParams.get("error")) return page("Not connected", `<p>Google said: ${esc(url.searchParams.get("error"))}</p>`, 400);
+  const st = await verifyToken(url.searchParams.get("state") || "", env.SESSION_SECRET);
+  if (!st || st.p !== "oauth") return page("Not connected", "<p>That link expired. Open /setup again.</p>", 400);
+
+  const res = await fetch(TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      code: url.searchParams.get("code") || "",
+      client_id: env.GOOGLE_CLIENT_ID,
+      client_secret: env.GOOGLE_CLIENT_SECRET,
+      redirect_uri: url.origin + "/oauth/callback",
+      grant_type: "authorization_code",
+    }),
+  });
+  const tok = await res.json();
+  if (!res.ok) return page("Not connected", `<p>Google refused the code: ${esc(tok.error_description || tok.error || res.status)}</p>`, 400);
+  // The ID token came straight from Google over TLS, so its claims can be read as is.
+  const claims = JSON.parse(b64urlDecodeText(String(tok.id_token || "").split(".")[1] || "e30"));
+  if (!sameEmail(claims.email, env.OWNER_EMAIL)) {
+    return page("Wrong account", `<p>You signed in as ${esc(claims.email || "?")}, but the vault belongs to the account in OWNER_EMAIL. Open /setup again and pick that account.</p>`, 403);
+  }
+  if (!String(tok.scope || "").includes("drive.file")) {
+    return page("Not connected", "<p>Drive access was not granted. Open /setup again and tick the Drive box.</p>", 400);
+  }
+  if (!tok.refresh_token) return page("Not connected", "<p>Google sent no refresh token. Open /setup again.</p>", 400);
+
+  const kv = kvOf(env);
+  await kv.put("google:refresh", tok.refresh_token);
+  await kv.put("google:access", JSON.stringify({ t: tok.access_token, x: Date.now() + (tok.expires_in - 120) * 1000 }));
+  const g = new Google(env);
+  const cfg = await g.setup(true);
+  return page("Connected", `<p>The vault now saves to ${esc(claims.email)}'s Google Drive.</p>` +
+    `<p><a href="https://drive.google.com/drive/folders/${cfg.rootId}">Open the “${ROOT_NAME}” folder</a> · ` +
+    `<a href="https://docs.google.com/spreadsheets/d/${cfg.sheetId}">Open the Sheet</a></p>`);
+}
+
+// ------------------------------------------------------------------- sessions
+
+async function createSession(request, env) {
+  need(env, "GOOGLE_CLIENT_ID", "SESSION_SECRET", "ALLOWED_EMAILS");
+  const { credential } = await request.json().catch(() => ({}));
+  if (!credential) throw new HttpError(400, "credential missing");
+  const claims = await verifyGoogleIdToken(credential, env);
+  if (!claims) throw new HttpError(401, "Google sign-in could not be verified");
+  const allowed = env.ALLOWED_EMAILS.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const email = String(claims.email || "").toLowerCase();
+  if (!claims.email_verified || !allowed.includes(email)) throw new HttpError(403, `${email || "That account"} is not on the vault's list`);
+  const token = await signToken({ p: "session", e: email, x: Date.now() + SESSION_DAYS * 86400 * 1000 }, env.SESSION_SECRET);
+  return json({ token, email, name: claims.given_name || claims.name || email.split("@")[0] });
+}
+
+async function requireSession(request, env) {
+  need(env, "SESSION_SECRET", "ALLOWED_EMAILS");
+  const m = (request.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i);
+  const data = m && (await verifyToken(m[1], env.SESSION_SECRET));
+  if (!data || data.p !== "session") throw new HttpError(401, "sign in again");
+  // Taking someone off ALLOWED_EMAILS locks them out straight away.
+  const allowed = env.ALLOWED_EMAILS.split(",").map((s) => s.trim().toLowerCase());
+  if (!allowed.includes(data.e)) throw new HttpError(401, "sign in again");
+  return data.e;
+}
+
+let jwksCache = null; // { keys, at }
+
+async function googleKeys(force) {
+  if (!force && jwksCache && Date.now() - jwksCache.at < 3600 * 1000) return jwksCache.keys;
+  const res = await fetch(CERTS_URL);
+  if (!res.ok) throw new HttpError(502, "could not fetch Google's signing keys");
+  jwksCache = { keys: (await res.json()).keys || [], at: Date.now() };
+  return jwksCache.keys;
+}
+
+export async function verifyGoogleIdToken(jwt, env) {
+  const parts = String(jwt).split(".");
+  if (parts.length !== 3) return null;
+  let header, claims;
+  try {
+    header = JSON.parse(b64urlDecodeText(parts[0]));
+    claims = JSON.parse(b64urlDecodeText(parts[1]));
+  } catch { return null; }
+  if (header.alg !== "RS256") return null;
+  let jwk = (await googleKeys(false)).find((k) => k.kid === header.kid);
+  if (!jwk) jwk = (await googleKeys(true)).find((k) => k.kid === header.kid);
+  if (!jwk) return null;
+  const key = await crypto.subtle.importKey("jwk", { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: "RS256", ext: true },
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64urlToBytes(parts[2]),
+    new TextEncoder().encode(parts[0] + "." + parts[1]));
+  if (!ok) return null;
+  const now = Date.now() / 1000;
+  if (claims.aud !== env.GOOGLE_CLIENT_ID) return null;
+  if (claims.iss !== "accounts.google.com" && claims.iss !== "https://accounts.google.com") return null;
+  if (!(claims.exp > now - 60)) return null;
+  return claims;
+}
+
+async function hmacKey(secret) {
+  return crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+
+export async function signToken(data, secret) {
+  const body = b64urlEncode(new TextEncoder().encode(JSON.stringify(data)));
+  const sig = await crypto.subtle.sign("HMAC", await hmacKey(secret), new TextEncoder().encode(body));
+  return body + "." + b64urlEncode(new Uint8Array(sig));
+}
+
+export async function verifyToken(token, secret) {
+  const [body, sig] = String(token).split(".");
+  if (!body || !sig) return null;
+  let ok = false;
+  try {
+    ok = await crypto.subtle.verify("HMAC", await hmacKey(secret), b64urlToBytes(sig), new TextEncoder().encode(body));
+  } catch { return null; }
+  if (!ok) return null;
+  const data = JSON.parse(b64urlDecodeText(body));
+  return data.x > Date.now() ? data : null;
+}
+
+// ------------------------------------------------------------- Google client
+
+class Google {
+  constructor(env) { this.env = env; this.kv = kvOf(env); this.cfg = null; }
+
+  async accessToken(force) {
+    if (!force) {
+      const cached = JSON.parse((await this.kv.get("google:access")) || "null");
+      if (cached && cached.x > Date.now()) return cached.t;
+    }
+    const refresh = await this.kv.get("google:refresh");
+    if (!refresh) throw new HttpError(503, "The vault's Google account is not connected yet (the owner opens /setup on the worker).");
+    const res = await fetch(TOKEN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: this.env.GOOGLE_CLIENT_ID,
+        client_secret: this.env.GOOGLE_CLIENT_SECRET,
+        refresh_token: refresh,
+        grant_type: "refresh_token",
+      }),
+    });
+    const tok = await res.json();
+    if (!res.ok) {
+      if (tok.error === "invalid_grant") {
+        throw new HttpError(503, "Google revoked the vault's access (or the app is still in Testing mode). The owner opens /setup on the worker again.");
+      }
+      throw new HttpError(502, "Google token refresh failed: " + (tok.error_description || tok.error || res.status));
+    }
+    await this.kv.put("google:access", JSON.stringify({ t: tok.access_token, x: Date.now() + (tok.expires_in - 120) * 1000 }));
+    return tok.access_token;
+  }
+
+  // Any Google API call. Retries once with a fresh token on 401.
+  async call(url, init = {}, raw = false) {
+    for (let attempt = 0; ; attempt++) {
+      const token = await this.accessToken(attempt > 0);
+      const headers = new Headers(init.headers || {});
+      headers.set("Authorization", "Bearer " + token);
+      const res = await fetch(url, { ...init, headers });
+      if (res.status === 401 && attempt === 0) continue;
+      if (raw) return res;
+      const text = await res.text();
+      const body = text ? JSON.parse(text) : {};
+      if (!res.ok) {
+        const msg = (body.error && (body.error.message || body.error)) || res.statusText;
+        throw new HttpError(res.status === 404 ? 404 : 502, `Google: ${msg}`);
+      }
+      return body;
+    }
+  }
+
+  async listFiles(q) {
+    const out = [];
+    let pageToken = "";
+    do {
+      const u = new URL(DRIVE + "/files");
+      u.search = new URLSearchParams({ q, fields: `nextPageToken,files(${FILE_FIELDS})`, pageSize: "1000", spaces: "drive", ...(pageToken ? { pageToken } : {}) }).toString();
+      const res = await this.call(u.toString());
+      out.push(...(res.files || []));
+      pageToken = res.nextPageToken || "";
+    } while (pageToken);
+    return out;
+  }
+
+  createFolder(name, parent, appProperties) {
+    return this.call(`${DRIVE}/files?fields=${FILE_FIELDS}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, mimeType: FOLDER_MIME, parents: parent ? [parent] : undefined, appProperties }),
+    });
+  }
+
+  // Create a file with content, or replace an existing file's content (Drive
+  // keeps the old content in the file's version history).
+  upload({ id, name, mimeType, parents, appProperties, data }) {
+    const boundary = "ahsvault" + crypto.randomUUID().replace(/-/g, "");
+    const meta = id ? { name, mimeType, appProperties } : { name, mimeType, parents, appProperties };
+    const body = new Blob([
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n`,
+      `--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`, data, `\r\n--${boundary}--`,
+    ]);
+    const url = id
+      ? `${UPLOAD}/files/${id}?uploadType=multipart&fields=${FILE_FIELDS}`
+      : `${UPLOAD}/files?uploadType=multipart&fields=${FILE_FIELDS}`;
+    return this.call(url, {
+      method: id ? "PATCH" : "POST",
+      headers: { "Content-Type": `multipart/related; boundary=${boundary}` },
+      body,
+    });
+  }
+
+  patchFile(id, meta) {
+    return this.call(`${DRIVE}/files/${id}?fields=${FILE_FIELDS}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(meta),
+    });
+  }
+
+  sheetsGet(ranges) {
+    const u = new URL(`${SHEETS}/${this.cfg.sheetId}/values:batchGet`);
+    for (const r of ranges) u.searchParams.append("ranges", r);
+    u.searchParams.set("valueRenderOption", "UNFORMATTED_VALUE");
+    return this.call(u.toString()).then((r) => (r.valueRanges || []).map((v) => v.values || []));
+  }
+
+  sheetsUpdate(data) {
+    return this.call(`${SHEETS}/${this.cfg.sheetId}/values:batchUpdate`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ valueInputOption: "RAW", data }),
+    });
+  }
+
+  sheetsClear(ranges) {
+    return this.call(`${SHEETS}/${this.cfg.sheetId}/values:batchClear`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ranges }),
+    });
+  }
+
+  sheetsAppend(range, rows) {
+    return this.call(`${SHEETS}/${this.cfg.sheetId}/values/${encodeURIComponent(range)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ values: rows }),
+    });
+  }
+
+  // Folder and Sheet ids, made on first use. `fresh` looks them up in Drive
+  // again instead of trusting KV (used by /setup).
+  async setup(fresh = false) {
+    if (this.cfg) return this.cfg;
+    if (!fresh) {
+      const saved = JSON.parse((await this.kv.get("cfg")) || "null");
+      if (saved) return (this.cfg = saved);
+    }
+    const find = async (role) => (await this.listFiles(
+      `appProperties has { key='ahsvault' and value='${role}' } and trashed=false`))[0];
+    const root = (await find("root")) || (await this.createFolder(ROOT_NAME, null, { ahsvault: "root" }));
+    const chars = (await find("characters")) || (await this.createFolder("Characters", root.id, { ahsvault: "characters" }));
+    let sheet = await find("sheet");
+    if (!sheet) {
+      sheet = await this.call(`${DRIVE}/files?fields=${FILE_FIELDS}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: SHEET_NAME, mimeType: "application/vnd.google-apps.spreadsheet", parents: [root.id], appProperties: { ahsvault: "sheet" } }),
+      });
+      this.cfg = { rootId: root.id, charsId: chars.id, sheetId: sheet.id };
+      await this.formatSheet();
+    }
+    this.cfg = { rootId: root.id, charsId: chars.id, sheetId: sheet.id };
+    await this.kv.put("cfg", JSON.stringify(this.cfg));
+    return this.cfg;
+  }
+
+  async formatSheet() {
+    const info = await this.call(`${SHEETS}/${this.cfg.sheetId}?fields=sheets.properties`);
+    const firstId = info.sheets[0].properties.sheetId;
+    const header = (sheetId, n) => ({
+      repeatCell: {
+        range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: n },
+        cell: { userEnteredFormat: { textFormat: { bold: true }, backgroundColor: { red: 0.93, green: 0.91, blue: 0.97 } } },
+        fields: "userEnteredFormat(textFormat,backgroundColor)",
+      },
+    });
+    const list = (sheetId, col, values) => ({
+      setDataValidation: {
+        range: { sheetId, startRowIndex: 1, startColumnIndex: col, endColumnIndex: col + 1 },
+        rule: { condition: { type: "ONE_OF_LIST", values: values.map((v) => ({ userEnteredValue: String(v) })) }, strict: true, showCustomUi: true },
+      },
+    });
+    const text = (sheetId, col) => ({ // keep "1-1" as text, never a date
+      repeatCell: {
+        range: { sheetId, startRowIndex: 1, startColumnIndex: col, endColumnIndex: col + 1 },
+        cell: { userEnteredFormat: { numberFormat: { type: "TEXT" } } }, fields: "userEnteredFormat.numberFormat",
+      },
+    });
+    await this.call(`${SHEETS}/${this.cfg.sheetId}:batchUpdate`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ requests: [
+        { updateSheetProperties: { properties: { sheetId: firstId, title: "Characters", gridProperties: { frozenRowCount: 1 } }, fields: "title,gridProperties.frozenRowCount" } },
+        { addSheet: { properties: { sheetId: 101, title: "Scenes", gridProperties: { frozenRowCount: 1 } } } },
+        { addSheet: { properties: { sheetId: 102, title: "Lines", gridProperties: { frozenRowCount: 1 } } } },
+        header(firstId, CHAR_COLS.length), header(101, SCENE_COLS.length), header(102, LINE_COLS.length),
+        list(firstId, 2, ELEMENTS), list(firstId, 3, CLASSES), list(firstId, 4, [1, 2, 3, 4, 5]), list(101, 1, PHASES), list(102, 1, PHASES),
+        text(101, 0), text(102, 0),
+      ] }),
+    });
+    await this.sheetsUpdate([
+      { range: "Characters!A1", values: [CHAR_COLS] },
+      { range: "Scenes!A1", values: [SCENE_COLS] },
+      { range: "Lines!A1", values: [LINE_COLS] },
+    ]);
+  }
+}
+
+// ----------------------------------------------------------------- the vault
+
+export function slugify(name) {
+  const s = String(name || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return s.slice(0, 40) || "hero";
+}
+
+const fileBase = (c) => `${c.id}_${slugify(c.name)}`;
+const now = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
+const cell = (v) => (v === undefined || v === null ? "" : v);
+
+function rowToChar(row) {
+  const c = {};
+  CHAR_KEYS.forEach((k, i) => { c[k] = cell(row[i]); });
+  c.id = String(c.id);
+  c.name = String(c.name);
+  c.stars = Number(c.stars) || "";
+  return c;
+}
+const charToRow = (c) => CHAR_KEYS.map((k) => cell(c[k]));
+
+function cleanCharacter(input, existing = {}) {
+  const str = (v, max = 2000) => String(v === undefined ? "" : v).trim().slice(0, max);
+  const c = { ...existing };
+  for (const k of ["name", "sect", "skill1", "skill2", "skill3", "positionalPassive", "heroPassive"]) {
+    if (input[k] !== undefined) c[k] = str(input[k], k === "name" ? 60 : 2000);
+  }
+  if (input.element !== undefined) {
+    const e = str(input.element).toLowerCase();
+    if (e && !ELEMENTS.includes(e)) throw new HttpError(400, "element must be one of " + ELEMENTS.join(", "));
+    c.element = e;
+  }
+  if (input.class !== undefined) {
+    const k = str(input.class).toLowerCase().replace(/\s+/g, " ");
+    if (k && !CLASSES.includes(k)) throw new HttpError(400, "class must be one of " + CLASSES.join(", "));
+    c.class = k;
+  }
+  if (input.stars !== undefined) {
+    const s = input.stars === "" ? "" : Number(input.stars);
+    if (s !== "" && !(Number.isInteger(s) && s >= 1 && s <= 5)) throw new HttpError(400, "stars must be 1 to 5");
+    c.stars = s;
+  }
+  if (!c.name) throw new HttpError(400, "a character needs a name");
+  return c;
+}
+
+async function readAll(g) {
+  await g.setup();
+  const [chars, scenes, lines] = await g.sheetsGet(["Characters!A2:M", "Scenes!A2:K", "Lines!A2:E"]);
+  return {
+    characters: chars.filter((r) => r[0]).map(rowToChar),
+    scenes: scenes.filter((r) => r[0]).map((r) => ({
+      stage: String(r[0]), phase: String(r[1] || "pre"),
+      slots: Object.fromEntries(SCENE_SLOTS.map((s, i) => [s, String(cell(r[2 + i]))])),
+      comments: String(cell(r[8])), submittedBy: String(cell(r[9])), updated: String(cell(r[10])),
+    })),
+    lines: lines.filter((r) => r[0]).map((r) => ({
+      stage: String(r[0]), phase: String(r[1] || "pre"), n: Number(r[2]) || 0, speaker: String(cell(r[3])), text: String(cell(r[4])),
+    })),
+  };
+}
+
+async function listAssets(g) {
+  const files = await g.listFiles("appProperties has { key='ahsvault' and value='asset' } and trashed=false");
+  return files.map((f) => ({
+    id: f.id, name: f.name, mimeType: f.mimeType, modifiedTime: f.modifiedTime, size: Number(f.size) || 0,
+    char: f.appProperties.char, slot: f.appProperties.slot, kind: f.appProperties.kind,
+    meta: f.appProperties.kind === "sheet" ? {
+      columns: +f.appProperties.columns || 1, rows: +f.appProperties.rows || 1, frames: +f.appProperties.frames || 1,
+      frameWidth: +f.appProperties.frameWidth || 0, frameHeight: +f.appProperties.frameHeight || 0,
+      fps: +f.appProperties.fps || 12, loop: f.appProperties.loop !== "false",
+    } : undefined,
+  }));
+}
+
+async function getState(g) {
+  const [data, assets] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g))]);
+  return {
+    ...data,
+    assets,
+    links: {
+      folder: `https://drive.google.com/drive/folders/${g.cfg.rootId}`,
+      sheet: `https://docs.google.com/spreadsheets/d/${g.cfg.sheetId}`,
+    },
+  };
+}
+
+async function createCharacter(g, input, user) {
+  const { characters } = await readAll(g);
+  const next = characters.reduce((m, c) => Math.max(m, Number(String(c.id).replace(/\D/g, "")) || 0), 0) + 1;
+  const c = cleanCharacter(input, { id: "c" + String(next).padStart(3, "0"), createdBy: user });
+  if (characters.some((o) => o.name.toLowerCase() === c.name.toLowerCase())) throw new HttpError(409, `There is already a character named ${c.name}`);
+  c.updated = now();
+  const folder = await g.createFolder(fileBase(c), g.cfg.charsId, { ahsvault: "charfolder", char: c.id });
+  await g.sheetsAppend("Characters!A:M", [charToRow(c)]);
+  return { character: c, folderId: folder.id };
+}
+
+async function charFolder(g, id) {
+  const found = await g.listFiles(`appProperties has { key='char' and value='${id}' } and appProperties has { key='ahsvault' and value='charfolder' } and trashed=false`);
+  return found[0] || null;
+}
+
+async function updateCharacter(g, id, input) {
+  const data = await readAll(g);
+  const idx = data.characters.findIndex((c) => c.id === id);
+  if (idx < 0) throw new HttpError(404, "no character " + id);
+  const old = data.characters[idx];
+  const c = cleanCharacter(input, old);
+  if (data.characters.some((o) => o.id !== id && o.name.toLowerCase() === c.name.toLowerCase())) throw new HttpError(409, `There is already a character named ${c.name}`);
+  c.updated = now();
+  const writes = [{ range: `Characters!A${idx + 2}:M${idx + 2}`, values: [charToRow(c)] }];
+
+  if (c.name !== old.name) {
+    // Keep file names and the narration in step with the new name.
+    const oldBase = fileBase(old), newBase = fileBase(c);
+    if (oldBase !== newBase) {
+      const folder = await charFolder(g, id);
+      if (folder) await g.patchFile(folder.id, { name: newBase });
+      const files = (await listAssets(g)).filter((f) => f.char === id);
+      for (const f of files) {
+        if (f.name.startsWith(oldBase)) await g.patchFile(f.id, { name: newBase + f.name.slice(oldBase.length) });
+      }
+    }
+    const scenes = data.scenes.map((s) => ({ ...s, slots: Object.fromEntries(Object.entries(s.slots).map(([k, v]) => [k, v === old.name ? c.name : v])) }));
+    const lines = data.lines.map((l) => (l.speaker === old.name ? { ...l, speaker: c.name } : l));
+    await writeNarration(g, scenes, lines, data);
+  }
+  await g.sheetsUpdate(writes);
+  return { character: c };
+}
+
+const SHEET_MIME = "image/png";
+const PORTRAIT_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
+
+async function uploadAsset(g, id, slot, form, user) {
+  if (!SLOTS.includes(slot)) throw new HttpError(400, "unknown slot " + slot);
+  const { characters } = await readAll(g);
+  const c = characters.find((o) => o.id === id);
+  if (!c) throw new HttpError(404, "no character " + id);
+  let folder = await charFolder(g, id);
+  if (!folder) folder = await g.createFolder(fileBase(c), g.cfg.charsId, { ahsvault: "charfolder", char: id });
+  const existing = (await listAssets(g)).filter((f) => f.char === id && f.slot === slot);
+  const base = `${fileBase(c)}_${slot}`;
+  const props = (kind, extra = {}) => ({ ahsvault: "asset", char: id, slot, kind, ...extra });
+  const put = (kind, file) => {
+    const prev = existing.find((f) => f.kind === kind);
+    return g.upload({ id: prev && prev.id, parents: [file.parent || folder.id], name: file.name, mimeType: file.mimeType, appProperties: props(kind, file.props), data: file.data });
+  };
+  const out = [];
+
+  if (slot === "portrait") {
+    const img = form.get("image");
+    if (!img || typeof img === "string") throw new HttpError(400, "image missing");
+    const ext = PORTRAIT_TYPES[img.type];
+    if (!ext) throw new HttpError(400, "portrait must be PNG, JPEG or WebP");
+    const prev = existing.find((f) => f.kind === "portrait");
+    if (prev && !prev.name.endsWith("." + ext)) { // a different format: start a new file
+      await g.patchFile(prev.id, { trashed: true });
+      existing.splice(existing.indexOf(prev), 1);
+    }
+    out.push(await put("portrait", { name: `${base}.${ext}`, mimeType: img.type, data: img }));
+    return { files: out };
+  }
+
+  const sheet = form.get("sheet");
+  if (!sheet || typeof sheet === "string") throw new HttpError(400, "sheet missing");
+  if (sheet.type !== SHEET_MIME) throw new HttpError(400, "spritesheet must be a PNG");
+  let meta;
+  try { meta = JSON.parse(form.get("meta") || ""); } catch { throw new HttpError(400, "meta missing"); }
+  const n = (v, lo, hi) => { const x = Math.round(Number(v)); if (!(x >= lo && x <= hi)) throw new HttpError(400, "bad meta"); return x; };
+  const m = {
+    character: id,
+    animation: slot,
+    frameWidth: n(meta.frameWidth, 1, 16384),
+    frameHeight: n(meta.frameHeight, 1, 16384),
+    columns: n(meta.columns, 1, 512),
+    rows: n(meta.rows, 1, 512),
+    frameCount: n(meta.frameCount, 1, 4096),
+    fps: n(meta.fps, 1, 120),
+    loop: meta.loop !== false,
+    order: "left-to-right, top-to-bottom",
+    source: { file: String(meta.source && meta.source.file || "").slice(0, 200), width: n(meta.source && meta.source.width, 1, 65536), height: n(meta.source && meta.source.height, 1, 65536), repacked: !!(meta.source && meta.source.repacked) },
+    uploadedBy: user,
+    uploaded: now(),
+  };
+  const sheetProps = {
+    columns: String(m.columns), rows: String(m.rows), frames: String(m.frameCount),
+    frameWidth: String(m.frameWidth), frameHeight: String(m.frameHeight), fps: String(m.fps), loop: String(m.loop),
+  };
+  out.push(await put("sheet", { name: `${base}.png`, mimeType: SHEET_MIME, data: sheet, props: sheetProps }));
+  out.push(await put("meta", { name: `${base}.json`, mimeType: "application/json", data: JSON.stringify(m, null, 2) + "\n" }));
+
+  const preview = form.get("preview");
+  if (preview && typeof preview !== "string") {
+    if (preview.type !== "image/webp") throw new HttpError(400, "preview must be WebP");
+    let pf = (await g.listFiles(`'${folder.id}' in parents and appProperties has { key='ahsvault' and value='previews' } and trashed=false`))[0];
+    if (!pf) pf = await g.createFolder("previews", folder.id, { ahsvault: "previews", char: id });
+    out.push(await put("preview", { name: `${base}.webp`, mimeType: "image/webp", data: preview, parent: pf.id }));
+  } else {
+    const old = existing.find((f) => f.kind === "preview"); // stale now
+    if (old) await g.patchFile(old.id, { trashed: true });
+  }
+  return { files: out };
+}
+
+async function deleteAsset(g, id, slot) {
+  if (!SLOTS.includes(slot)) throw new HttpError(400, "unknown slot " + slot);
+  await g.setup();
+  const files = (await listAssets(g)).filter((f) => f.char === id && f.slot === slot);
+  for (const f of files) await g.patchFile(f.id, { trashed: true });
+  return { trashed: files.length };
+}
+
+async function getFile(g, fileId) {
+  if (!/^[A-Za-z0-9_-]{10,200}$/.test(fileId)) throw new HttpError(400, "bad file id");
+  const res = await g.call(`${DRIVE}/files/${fileId}?alt=media`, {}, true);
+  if (!res.ok) throw new HttpError(res.status === 404 ? 404 : 502, "could not read that file");
+  return new Response(res.body, {
+    headers: {
+      "Content-Type": res.headers.get("Content-Type") || "application/octet-stream",
+      // The page asks with ?v=<modifiedTime>, so a changed file gets a new URL.
+      "Cache-Control": "private, max-age=31536000, immutable",
+    },
+  });
+}
+
+function stageKey(stage) {
+  return String(stage).split("-").map((p) => String(Number(p) || 0).padStart(4, "0")).join("-");
+}
+
+function sortNarration(scenes, lines) {
+  const k = (o) => stageKey(o.stage) + (o.phase === "post" ? "1" : "0");
+  scenes.sort((a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0));
+  lines.sort((a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : a.n - b.n));
+}
+
+async function writeNarration(g, scenes, lines, before) {
+  sortNarration(scenes, lines);
+  const sceneRows = scenes.map((s) => [s.stage, s.phase, ...SCENE_SLOTS.map((k) => s.slots[k] || ""), s.comments, s.submittedBy, s.updated]);
+  const lineRows = lines.map((l) => [l.stage, l.phase, l.n, l.speaker, l.text]);
+  // Clear only the rows that are going away, then write everything in one go.
+  const clear = [];
+  if (before.scenes.length > scenes.length) clear.push(`Scenes!A${scenes.length + 2}:K${before.scenes.length + 1}`);
+  if (before.lines.length > lines.length) clear.push(`Lines!A${lines.length + 2}:E${before.lines.length + 1}`);
+  if (clear.length) await g.sheetsClear(clear);
+  const data = [];
+  if (sceneRows.length) data.push({ range: `Scenes!A2:K${sceneRows.length + 1}`, values: sceneRows });
+  if (lineRows.length) data.push({ range: `Lines!A2:E${lineRows.length + 1}`, values: lineRows });
+  if (data.length) await g.sheetsUpdate(data);
+}
+
+function cleanStage(stage) {
+  const s = String(stage || "").trim();
+  if (!/^\d{1,3}-\d{1,3}$/.test(s)) throw new HttpError(400, "stage looks like 1-1 or 3-2");
+  return s;
+}
+
+async function saveScene(g, input, user) {
+  const stage = cleanStage(input.stage);
+  const phase = String(input.phase || "");
+  if (!PHASES.includes(phase)) throw new HttpError(400, "phase is pre or post");
+  const data = await readAll(g);
+  const str = (v, max) => String(v === undefined || v === null ? "" : v).trim().slice(0, max);
+  const scene = {
+    stage, phase,
+    slots: Object.fromEntries(SCENE_SLOTS.map((k) => [k, str(input.slots && input.slots[k], 60)])),
+    comments: str(input.comments, 5000), submittedBy: user, updated: now(),
+  };
+  const newLines = (Array.isArray(input.lines) ? input.lines : [])
+    .map((l) => ({ speaker: str(l && l.speaker, 60), text: str(l && l.text, 2000) }))
+    .filter((l) => l.text || l.speaker)
+    .slice(0, MAX_LINES)
+    .map((l, i) => ({ stage, phase, n: i + 1, ...l }));
+  // A stage renamed in the form arrives with `was` so the old copy is replaced.
+  const was = input.was && input.was.stage ? { stage: String(input.was.stage), phase: String(input.was.phase) } : null;
+  const same = (o, k) => o.stage === k.stage && o.phase === k.phase;
+  if ((!was || !same(was, scene)) && data.scenes.some((s) => same(s, scene))) {
+    throw new HttpError(409, `${stage} ${phase === "pre" ? "pre-battle" : "post-battle"} already exists: open it from the list to edit it`);
+  }
+  const drop = (o) => same(o, scene) || (was && same(o, was));
+  const scenes = data.scenes.filter((s) => !drop(s)).concat([scene]);
+  const lines = data.lines.filter((l) => !drop(l)).concat(newLines);
+  await writeNarration(g, scenes, lines, data);
+  return { scene, lines: newLines };
+}
+
+async function deleteScene(g, stage, phase) {
+  const data = await readAll(g);
+  const keep = (o) => !(o.stage === stage && o.phase === phase);
+  await writeNarration(g, data.scenes.filter(keep), data.lines.filter(keep), data);
+  return { ok: true };
+}
+
+// --------------------------------------------------------------------- bits
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+function sameEmail(a, b) {
+  return String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+}
+
+function b64urlEncode(bytes) {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function b64urlToBytes(s) {
+  const bin = atob(String(s).replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
+function b64urlDecodeText(s) {
+  return new TextDecoder().decode(b64urlToBytes(s));
+}
