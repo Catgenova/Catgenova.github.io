@@ -449,3 +449,4 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
   .sk-star { padding: 6px; } .sk-star .num { font-size: 16px; }
   .sk-dl { grid-template-columns: 1fr; } .sk-dl dd { margin-bottom: 6px; }
 }
+.sk-game { font: 11px var(--mono); color: var(--dim); margin-top: 1px; }

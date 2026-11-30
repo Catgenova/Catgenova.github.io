@@ -70,6 +70,7 @@
     const p = Object.fromEntries(a.params.map((d) => [d.k, d.def]));
     return `<tr>
       <td><b>${esc(a.label)}</b>${a.source === "custom" ? ` <span class="sk-chip custom" title="Added from proposal ${esc(a.proposal || "")}">custom</span>` : ""}
+        ${a.game ? `<div class="sk-game" title="The web game's mechanic">${esc(a.game)}</div>` : ""}
         ${a.rationale ? `<div class="muted small">${esc(a.rationale)}</div>` : ""}</td>
       <td class="muted">${esc(a.text(p))}</td>
       <td class="num">${n0(a.value(p))}</td>
@@ -101,6 +102,9 @@
     debuff: "· mirror of buffs, on enemies, with a chance to land",
     control: "· a skipped enemy turn",
     tempo: `· capped at ${pctTxt(R && R.K ? R.K.tempoCap : 0.6)} of a turn's output`,
+    rider: "· extras on a skill's hit: set the size of the hit they ride",
+    combo: "· worth what they set up: set how much of it there is",
+    board: "· bodies and positions",
     stat: "· standing modifiers, priced per turn",
     signature: "· for effects the library can't express yet",
   };
@@ -306,7 +310,7 @@
     if (sec === "pricer") {
       const redraw = () => { const y = root.querySelector(".sk-main").scrollTop; draw("pricer"); root.querySelector(".sk-main").scrollTop = y; };
       $("#pa").onchange = (e) => { pricer.attr = e.target.value; pricer.params = {}; const a = R.ATTR[pricer.attr];
-        pricer.target = ["damage", "debuff", "control"].includes(a.cat) ? "enemy" : a.cat === "stat" ? "self" : "ally"; redraw(); $("#pa").focus(); };
+        pricer.target = ["damage", "rider", "debuff", "control"].includes(a.cat) || ["oilslicked", "mark", "reposition"].includes(a.id) ? "enemy" : a.cat === "stat" ? "self" : "ally"; redraw(); $("#pa").focus(); };
       for (const i of root.querySelectorAll("[data-k]")) i.onchange = () => { pricer.params[i.dataset.k] = Number(i.value); redraw(); $(`#pp-${i.dataset.k}`).focus(); };
       $("#pt").onchange = (e) => { pricer.target = e.target.value; redraw(); $("#pt").focus(); };
       $("#pc").onchange = (e) => { pricer.condition = e.target.value; redraw(); $("#pc").focus(); };
