@@ -632,7 +632,8 @@
   // Default positional icons that ship with the site (ahsvault/roles/<role>.png).
   // A role without one borrows from any hero of that role who has uploaded one.
   const ROLE_ICONS = { "front-support": "roles/front-support.png", "front-damage": "roles/front-damage.png",
-    "center-damage": "roles/center-damage.png", "center-support": "roles/center-support.png", "back-damage": "roles/back-damage.png" };
+    "center-damage": "roles/center-damage.png", "center-support": "roles/center-support.png", "back-damage": "roles/back-damage.png",
+    "back-support": "roles/back-support.png" };
   const rowOfClass = (cls) => { const c = String(cls || "").toLowerCase(); return c.startsWith("front") ? "front" : c.startsWith("center") ? "center" : c.startsWith("back") ? "back" : ""; };
   const roleOfClass = (cls) => (Object.entries(ROLES).find(([, r]) => r.cls === String(cls || "").toLowerCase()) || [""])[0];
   const positionOf = (pos) => (pos && ROLES[pos.role] ? ROLES[pos.role].position : pos && pos.position) || "";

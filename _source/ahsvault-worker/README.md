@@ -146,7 +146,7 @@ star level, while any single skill can still be unusual.
     saved); in a row other than the class's it counts at 50% instead of 90%.
   - Positional icons fill in by role: a hero's own upload, else the role's
     default shipped in `ahsvault/roles/<role>.png` (front-support,
-    front-damage, center-damage, center-support, back-damage), else the
+    front-damage, center-damage, center-support, back-damage, back-support), else the
     icon of any other hero with the same role who uploaded one. To add a
     role default, drop `<role>.png` in that folder and list it in
     `ROLE_ICONS` in rubric.js.
