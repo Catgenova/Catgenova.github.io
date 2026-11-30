@@ -173,13 +173,12 @@ await step("create a character", async () => {
   await page.selectOption("#f-class", "frontline attack");
   await page.selectOption("#f-stars", "5");
   await page.fill("#f-sect", "Ember Fist");
-  await page.fill("#f-skill1", "Cannon Roar: deals 200% ATK to one enemy.");
-  await page.fill("#f-positionalPassive", "Front row: +15% DEF");
+  assert.equal(await page.$("#f-skill1"), null, "skills are built on the Skills tab, not here");
   await shot("02-new-character");
   await page.click("button:has-text('Create')");
   await page.waitForSelector("h1:has-text('Tiger King')");
   const row = google.tab("Characters")[1];
-  assert.deepEqual(row.slice(0, 7), ["c001", "Tiger King", "fire", "frontline attack", 5, "Ember Fist", "Cannon Roar: deals 200% ATK to one enemy."]);
+  assert.deepEqual(row.slice(0, 7), ["c001", "Tiger King", "fire", "frontline attack", 5, "Ember Fist", ""]);
   assert.equal(row[11], FRIEND);
   assert.ok([...google.files.values()].some((f) => f.name === "c001_tigerking" && f.mimeType.endsWith("folder")));
   assert.equal(await page.locator(".empty").count(), 12); // 7 animations + 5 dialogue portraits

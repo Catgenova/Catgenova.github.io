@@ -466,7 +466,6 @@
   function fieldsHTML(c) {
     c = c || {};
     const opt = (v, cur, label) => `<option value="${esc(v)}"${String(v) === String(cur) ? " selected" : ""}>${esc(label || v)}</option>`;
-    const ta = (k, label) => `<div class="field"><label for="f-${k}">${label}</label><textarea id="f-${k}" name="${k}" rows="2">${esc(c[k])}</textarea></div>`;
     return `
       <div class="field"><label for="f-name">Name</label><input id="f-name" name="name" required maxlength="60" value="${esc(c.name)}" autocomplete="off"></div>
       <div class="grid2">
@@ -474,9 +473,9 @@
         <div class="field"><label for="f-class">Class</label><select id="f-class" name="class">${opt("", c.class, "—")}${CLASSES.map((k) => opt(k, c.class, cap(k))).join("")}</select></div>
         <div class="field"><label for="f-stars">Star level</label><select id="f-stars" name="stars">${opt("", c.stars, "—")}${[1, 2, 3, 4, 5].map((n) => opt(n, c.stars, stars(n) + "  " + n)).join("")}</select></div>
         <div class="field"><label for="f-sect">Sect</label><input id="f-sect" name="sect" value="${esc(c.sect)}" autocomplete="off"></div>
-      </div>
-      ${ta("skill1", "Skill 1")}${ta("skill2", "Skill 2")}${ta("skill3", "Skill 3")}
-      ${ta("positionalPassive", "Positional passive")}${ta("heroPassive", "Hero passive")}`;
+      </div>`;
+    // Skills, the passive and the positional are built on the Skills tab now (the
+    // old text columns stay on the Sheet, untouched by this form).
   }
 
   const formData = (form) => Object.fromEntries(new FormData(form).entries());
