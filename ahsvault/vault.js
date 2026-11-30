@@ -104,19 +104,28 @@
   }
 
   // Fill in every image and canvas the last render left waiting.
+  function fill(el) {
+    if (el.tagName === "IMG") {
+      fileURL({ id: el.dataset.file, modifiedTime: el.dataset.v }).then((u) => { el.src = u; }).catch(() => { el.alt = "couldn't load"; });
+      return;
+    }
+    const a = state.assets.find((x) => x.id === el.dataset.sheet);
+    if (!a) return;
+    fileURL(a).then((u) => {
+      const im = new Image();
+      im.onload = () => Sprite.play(el, im, a.meta);
+      im.src = u;
+    }).catch(() => {});
+  }
+  let seeer = null;
   function hydrate(root = app) {
-    for (const img of $$("img[data-file]", root)) {
-      fileURL({ id: img.dataset.file, modifiedTime: img.dataset.v }).then((u) => { img.src = u; }).catch(() => { img.alt = "couldn't load"; });
-    }
-    for (const cv of $$("canvas[data-sheet]", root)) {
-      const a = state.assets.find((x) => x.id === cv.dataset.sheet);
-      if (!a) continue;
-      fileURL(a).then((u) => {
-        const im = new Image();
-        im.onload = () => Sprite.play(cv, im, a.meta);
-        im.src = u;
-      }).catch(() => {});
-    }
+    const els = $$("img[data-file], canvas[data-sheet]", root);
+    if (!("IntersectionObserver" in window)) { els.forEach(fill); return; }
+    if (seeer) seeer.disconnect();
+    seeer = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting) { seeer.unobserve(e.target); fill(e.target); }
+    }, { rootMargin: "600px 0px" });
+    els.forEach((el) => seeer.observe(el));
   }
 
   function setNav(which) {
@@ -225,7 +234,8 @@
     const a = assetsOf(c.id);
     const { have, of } = completeness(c.id);
     return `<a class="card" href="#/c/${esc(c.id)}">
-      ${a.portrait ? artBox(a.portrait) : placeholder("No portrait")}
+      ${a.idle && a.idle.sheet ? artBox({ preview: a.idle.preview, sheet: a.idle.sheet })
+        : a.portrait ? artBox(a.portrait) : placeholder("No idle yet")}
       <div class="name">${esc(c.name)}</div>
       <div class="meta">${c.element ? `<span class="chip el-${esc(c.element)}">${esc(c.element)}</span>` : ""}
         ${c.stars ? `<span class="stars">${stars(c.stars)}</span>` : ""}</div>
@@ -282,6 +292,12 @@
         <span class="spacer"></span><span class="muted small">${esc(c.id)} · ${have}/${of} art</span></div>
       <div class="charpage">
         <div>
+          <form class="panel" id="cform">${fieldsHTML(c)}
+            <div class="row end"><span class="muted small" id="saved"></span><button class="primary" type="submit">Save</button></div></form>
+        </div>
+        <div>
+          <h2>Art</h2>
+          <div class="slots">
           <div class="slot">
             <div class="title"><b>Portrait</b></div>
             ${artBox(a.portrait && { portrait: a.portrait.portrait }, "Empty")}
@@ -293,12 +309,7 @@
             </div>
             <input type="file" id="portraitfile" accept="image/png,image/jpeg,image/webp" hidden>
           </div>
-          <form class="panel" id="cform" style="margin-top:1rem">${fieldsHTML(c)}
-            <div class="row end"><span class="muted small" id="saved"></span><button class="primary" type="submit">Save</button></div></form>
-        </div>
-        <div>
-          <h2>Animations</h2>
-          <div class="slots">${ANIMS.map((s) => animSlotHTML(s, a[s])).join("")}</div>
+          ${ANIMS.map((s) => animSlotHTML(s, a[s])).join("")}</div>
         </div>
       </div>`;
 
