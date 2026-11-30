@@ -110,6 +110,19 @@ star level, while any single skill can still be unusual.
   4. Power is the kit's value per turn against the yardstick 3★ kit, which is
      Power 100.
 - **Star targets:** 1★ 70, 2★ 85, 3★ 100, 4★ 115, 5★ 130, each ±6%.
+- **Skill levels:** every kit is scored at level 1 and at max level, and each
+  end has its own target. The max-level target is the level-1 target × how
+  much the yardstick grows over the skills that star level fields.
+  - Skill 1 has 5 rungs, skill 2 has 6 and skill 3 has 7. Passives and
+    positionals don't level.
+  - Skills 2 and 3 end with two −1 cooldown rungs.
+  - A chance to land opens at 50% and reaches 100% at max.
+  - The standard ladder grows each number 10% of its level-1 value a rung.
+    A skill can carry its own `levels`, which are checked against these rules.
+- **Hero-specific mechanics:** most break into library pieces (a trigger, a
+  condition and generic effects). Only what's left over gets its own weight:
+  propose it on the Skills page, naming the hero, and it's priced like any
+  other custom attribute.
   - 1★ heroes field skill 1 only, 2★ skills 1–2, and 3★ and up all three.
   - Skill 2 has a 2–4 turn cooldown and skill 3 a 4–7 turn cooldown.
 - **Tuning:** every tunable (the `K` table, `SHELF`, targeting, conditions,
@@ -117,7 +130,7 @@ star level, while any single skill can still be unusual.
 - **New attributes:**
   - Anyone can propose one on Skills › Proposals. It lands on the Attributes
     tab: `ID · Name · Category · Description · Example · Proposed By ·
-    Proposed · Updated By · Updated · Withdrawn`.
+    Proposed · Updated By · Updated · Withdrawn · Hero`.
   - It can't be used in a kit until it has been priced and added to
     `ATTRIBUTES` in `rubric.js`, with `source: "custom"`,
     `proposal: "<id>"` and a `rationale`.

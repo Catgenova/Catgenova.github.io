@@ -77,7 +77,8 @@
 
   // Which slots each star level fields, and their cooldown ranges.
   const SLOTS_BY_STARS = { 1: ["s1"], 2: ["s1", "s2"], 3: ["s1", "s2", "s3"], 4: ["s1", "s2", "s3"], 5: ["s1", "s2", "s3"] };
-  const COOLDOWN = { s1: { min: 0, max: 0, label: "no cooldown" }, s2: { min: 2, max: 4, label: "short (2–4)" }, s3: { min: 4, max: 7, label: "long (4–7)" } };
+  // Cooldowns at level 1; the last two rungs take 2 off by max level.
+  const COOLDOWN = { s1: { min: 0, max: 0, label: "no cooldown" }, s2: { min: 3, max: 5, label: "short (3–5)" }, s3: { min: 5, max: 8, label: "long (5–8)" } };
 
   // ------------------------------------------------------------------ targeting
   // Expected bodies on a full 7-hero formation; weight = 1 + aoeDecay × (n − 1),
@@ -122,6 +123,16 @@
     "target-front": { label: "Target stands in the front row", up: 0.65 },
     "target-center": { label: "Target stands on the center hex", up: 0.17 },
     "target-back": { label: "Target stands in the back row", up: 0.17 },
+    "target-high": { label: "Target above 50% HP", up: 0.6 },
+    "target-off-hex": { label: "Target off its positional hex", up: 0.3 },
+    "target-weak-element": { label: "Target is an element it beats", up: 0.2 },
+    "target-meter-low": { label: "Target below 50% action bar", up: 0.45 },
+    "target-meter-very-low": { label: "Target below 25% action bar", up: 0.25 },
+    "target-meter-high": { label: "Target above 50% action bar", up: 0.5 },
+    "caster-faster": { label: "Caster faster than the target", up: 0.5 },
+    "caster-fastest": { label: "Caster fastest on the field", up: 0.25 },
+    "caster-buffed-3": { label: "Caster holds 3+ buffs", up: 0.3 },
+    "ally-in-party": { label: "A named ally is in the party", up: 0.25 },
   };
   // Passive triggers: how many times per turn of the hero's they fire.
   const TRIGGERS = {
@@ -157,6 +168,9 @@
   const healPP = (pHp) => (pHp / K.healTurn) * K.hit;
   // PP of a %-target-max-HP tick or hit.
   const tgtHp = (pHp) => K.hit * pct(pHp) * K.hpPerAtk * 0.9;
+  // Average charges held: a counter gained as fast as it is lost sits near its
+  // cap (it starts full); one drained faster sits at gain/loss of the cap.
+  const avgCharges = (p) => Math.min(p.max, p.max * (p.loss > 0 ? Math.min(1, p.gain / p.loss) : 1)) * 0.85;
   const P = (k, label, def, min, max, step) => ({ k, label, def, min, max, ...(step ? { step } : {}) });
   const TURNS = (def = 2, max = 5) => P("turns", "turns", def, 1, max);
 
@@ -187,6 +201,14 @@
       text: (p) => `${p.mult}% ATK, then ${p.hop}% to hop to another enemy (≈${n1(1 / (1 - pct(p.hop)))} hits)` },
     { id: "spendBank", cat: "damage", game: "spendPouch", label: "Release a stored bank of damage", params: [P("cap", "% caster max HP banked (cap)", 12.5, 1, 40, 0.5), P("fill", "% full when spent", 80, 10, 100, 5)],
       value: (p) => K.hit * pct(p.cap * p.fill / 100) * K.hpPerAtk, text: (p) => `spend a bank of up to ${p.cap}% max HP (≈${p.fill}% full) as one hit` },
+    // A hit that scales with a counter the hero keeps (mirrors, notes, stacks).
+    // The counter's average is worked out from its cap and how fast it is
+    // gained and lost: a counter refilled faster than it drains sits near full.
+    { id: "counterDamage", cat: "damage", game: "perMirror (Aniani), Long Note (Aster), lantern (Malachar)", label: "Counter-scaled hit",
+      params: [P("mult", "% base", 60, 0, 500, 5), P("per", "% per charge", 30, 1, 200, 5), P("max", "charge cap", 6, 1, 20),
+        P("gain", "charges gained per turn", 1.4, 0, 6, 0.1), P("loss", "charges lost per turn", 1.2, 0, 6, 0.1), P("scale", "stat rate (ATK 100 · DEF 75 · max HP 800)", 100, 10, 800, 5)],
+      ladder: ["mult", "per"], value: (p) => K.hit * pct(p.scale) * (pct(p.mult) + pct(p.per) * avgCharges(p)),
+      text: (p) => `${p.mult}% + ${p.per}% per charge (≈${n1(avgCharges(p))} of ${p.max} held on average)` },
     { id: "detonateDots", cat: "damage", game: "detonate, detonateDoom", label: "Detonate damage over time", params: [P("pp", "PP of DoT/doom left on the target", 60, 5, 400, 5)],
       value: (p) => p.pp * 0.35, text: (p) => `deal every DoT/doom on the target now (≈${p.pp} PP waiting), removing them` },
 
@@ -205,6 +227,9 @@
       params: [P("share", "% of damage dealt", 50, 5, 100, 5), P("hit", "% ATK of the hit it rides", 100, 10, 1000, 10)],
       value: (p) => healPP(pct(p.hit) * pct(p.share) * (100 / K.hpPerAtk) * 0.6) * K.overheal,
       text: (p) => `heals ${p.share}% of the damage a ${p.hit}% ATK hit deals` },
+    { id: "missingHp", cat: "rider", game: "Franz, Shrike, Ike (missing-HP scaling)", label: "Rider: × damage by missing HP",
+      params: [P("k", "% more at 0 HP", 30, 5, 200, 5), P("missing", "% HP missing on average", 40, 5, 90, 5), P("hit", "% ATK of the hit it rides", 100, 10, 1000, 10)],
+      value: (p) => K.hit * pct(p.hit) * pct(p.k) * pct(p.missing), text: (p) => `up to +${p.k}% damage as HP runs out (≈${p.missing}% missing) on a ${p.hit}% ATK hit` },
     { id: "resetOnKill", cat: "rider", game: "resetOnKill", label: "Rider: cooldown resets on a kill", params: [P("pp", "PP of this skill", 200, 20, 800, 10)],
       value: (p) => p.pp * 0.3 * 0.5, text: (p) => `a kill hands this skill straight back (skill worth ≈${p.pp} PP)` },
 
@@ -213,6 +238,8 @@
       value: (p) => healPP(p.pct), multiOverheal: true, text: (p) => `heal ${p.pct}% max HP` },
     { id: "healAtk", cat: "heal", game: "heal", label: "Heal (% caster ATK)", params: [P("pct", "% ATK", 150, 10, 800, 10)],
       value: (p) => atkHeal(p.pct), multiOverheal: true, text: (p) => `heal ${p.pct}% of the caster's ATK` },
+    { id: "healDef", cat: "heal", game: "Toll's positional (heal off DEF)", label: "Heal (% caster DEF)", params: [P("pct", "% DEF", 5, 1, 300)],
+      value: (p) => atkHeal(p.pct * K.defPerAtk), multiOverheal: true, text: (p) => `heal ${p.pct}% of the caster's DEF` },
     { id: "hot", cat: "heal", game: "hot", label: "Heal over time", params: [P("pct", "% max HP per turn", 8, 1, 40), TURNS(2, 6)],
       value: (p) => healPP(p.pct) * p.turns * K.dotDelay, multiOverheal: true, text: (p) => `heal ${p.pct}% max HP per turn ${turnsTxt(p.turns)}` },
     { id: "healPerDot", cat: "heal", game: "healPerDot", label: "Heal per DoT on the enemy side", params: [P("pct", "% ATK per DoT", 20, 5, 100, 5), P("dots", "expected DoTs", 3, 0, 12)],
@@ -223,6 +250,8 @@
       value: (p) => K.incomingTurn * 1.5 * (1 - Math.pow(0.4, p.turns)), text: (p) => `bubble: the next hit is swallowed whole, ${turnsTxt(p.turns)}` },
     { id: "revive", cat: "heal", game: "revive, eggBearer", label: "Revive", params: [P("pct", "% max HP restored", 30, 1, 100)],
       value: (p) => 150 + healPP(p.pct) * 0.5, text: (p) => `revive with ${p.pct}% HP` },
+    { id: "cheatDeath", cat: "heal", game: "lastEmber (Stella), Nemeris", label: "Cheat death (once a battle)", params: [P("pct", "% max HP left standing", 1, 1, 60)],
+      value: (p) => 90 + healPP(p.pct) * 0.5, text: (p) => `the first lethal blow each battle leaves it at ${p.pct}% HP instead` },
     { id: "eatCorpses", cat: "heal", game: "eatCorpses", label: "Consume corpses (heal per body)", params: [P("pct", "% caster max HP per corpse", 12, 1, 40), P("bodies", "expected corpses", 2, 0, 8)],
       value: (p) => healPP(p.pct * p.bodies) * K.overheal + 15 * p.bodies, text: (p) => `eat every corpse: heal ${p.pct}% max HP each (≈${p.bodies}), and none can be revived` },
     { id: "cleanse", cat: "heal", game: "cleanse, removeStatus", label: "Cleanse debuffs", params: [P("count", "debuffs removed", 1, 1, 5)],
@@ -310,11 +339,23 @@
     { id: "extendKind", cat: "combo", game: "buffExtraTurns, debuffExtraTurns, shieldExtraTurns, doomExtraTurns, dotExtraTurns",
       label: "Extend: +turns on one kind of effect", params: [P("turns", "extra turns", 1, 1, 3), P("pp", "PP per turn of that effect", 15, 1, 200)],
       value: (p) => p.turns * p.pp, text: (p) => `buffs, debuffs, shields or DoTs it applies last ${plural(p.turns, "turn")} longer (≈${p.pp} PP a turn each)` },
+    { id: "overflow", cat: "combo", game: "Cain, Posie, Peck, Khema, Orien (overheal overflow)", label: "Overflow: turn overhealing into something",
+      params: [P("share", "% of the overflow", 50, 5, 100, 5), P("pp", "PP of overheal spilled per turn", 25, 1, 200)],
+      value: (p) => pct(p.share) * p.pp * 0.8, text: (p) => `${p.share}% of overheal (≈${p.pp} PP a turn) becomes damage, a shield, a heal or a bank` },
+    { id: "freeCast", cat: "combo", game: "chain (Oak, Posie), Ari, Koe (free casts)", label: "Free cast of one of its own skills",
+      params: [P("pp", "PP of the skill cast", 100, 5, 800, 5), P("rate", "% chance (or casts per turn × 100)", 25, 1, 200, 1)],
+      value: (p) => p.pp * pct(p.rate) * 0.9, text: (p) => `casts a skill worth ≈${p.pp} PP for free (${p.rate}%)` },
     { id: "growAtk", cat: "combo", game: "raise, atkPerDebuff", label: "Grow: permanent +ATK (capped)", params: [P("amt", "% base ATK per cast", 10, 1, 50), P("cap", "% cap", 30, 5, 100, 5)],
       value: (p) => pct(Math.min(p.amt, p.cap)) * K.allyTurn * K.horizon * 0.5 * Math.min(1, p.cap / (p.amt * 3)),
       text: (p) => `+${p.amt}% base ATK for the rest of the fight (cap ${p.cap}%), can't be removed` },
     { id: "immunity", cat: "combo", game: "critProof, slowGuard, meterGuard, unstrippableBuffs", label: "Immunity to one kind of effect", params: [P("pp", "PP per turn it would cost", 12, 1, 100)],
       value: (p) => p.pp, text: (p) => `immune to one kind of effect (crits, slows, meter drain, strips…), worth ≈${p.pp} PP a turn` },
+
+    // Costs: a kit can pay for power. These score below zero.
+    { id: "selfCost", cat: "combo", game: "Aurek (HP cost per hit)", label: "Cost: lose % max HP", params: [P("pct", "% max HP lost", 3, 1, 50)],
+      value: (p) => -healPP(p.pct) * 0.7, text: (p) => `costs the caster ${p.pct}% max HP` },
+    { id: "drawback", cat: "combo", game: "Andrew (−DEF), Necros fallback", label: "Cost: hand-priced drawback", params: [P("pp", "PP it costs", 20, 1, 300)],
+      value: (p) => -Number(p.pp), text: (p) => `drawback worth −${p.pp} PP` },
 
     // ---------------------------------------------------------- hard control
     { id: "stun", cat: "control", game: "stun", label: "Stun", params: [TURNS(1, 3)],
@@ -416,6 +457,82 @@
     return Object.fromEntries(slots.map((s) => [s, used[s] / turns]));
   }
 
+  // ------------------------------------------------------------------ skill levels
+  // The web game's ladder rules, kept:
+  //   - Skill 1 has 5 rungs (levels 1–6), skill 2 has 6 (1–7), skill 3 has 7
+  //     (1–8). Passives and positionals don't level.
+  //   - Skills 2 and 3 open one turn slower; their last two rungs are −1
+  //     cooldown each (floor 1).
+  //   - A chance opens at 50% and reaches 100% at max.
+  //   - The game grows damage a flat 10 points a rung on ATK/DEF and 5 on a
+  //     health pool. That doubles a 20% heal by max level while a 100% hit
+  //     grows ×1.5, so the standard ladder here grows every number by 10% of
+  //     its level-1 value a rung instead (the same +10 on a 100% hit).
+  // A skill's `levels` is its list of rungs; each rung is a list of changes:
+  //   { e: <effect index>, k: <param>, add: <n> }   grow a number
+  //   { e: <effect index>, chance: <n> }           raise the chance to land
+  //   { cooldown: -1 }                             shorten the cooldown
+  //   { addEffect: { attr, params, target, ... } } a new effect from that level on
+  // A skill without `levels` gets the standard ladder (autoLadder).
+  const RUNGS = { s1: 5, s2: 6, s3: 7 };
+  const chanceOf = (e) => (e.chance === undefined || e.chance === "" ? 100 : Number(e.chance));
+  function stdStep(attr) {
+    const d = attr.params[0];
+    if (!d || attr.cat === "rider" || attr.cat === "stat" || attr.cat === "signature") return 0;
+    if (/^% (ATK|DEF)\b|^% base/.test(d.label)) return 10;
+    if (/per turn|per stack|per DoT/.test(d.label)) return 1;
+    if (/^%/.test(d.label)) return 5;
+    return 0;
+  }
+  // Which numbers grow: an attribute's `ladder` keys, else its first parameter.
+  const ladderOf = (a) => a.ladder || (stdStep(a) ? [a.params[0].k] : []);
+  const roundStep = (x) => (Math.abs(x) >= 10 ? Math.round(x) : Math.round(x * 2) / 2) || (x > 0 ? 0.5 : 0);
+  function autoLadder(skill, slot) {
+    const n = RUNGS[slot] || 0, cd = slot === "s1" ? 0 : 2, grow = n - cd;
+    const effs = (skill && skill.effects) || [];
+    const rungs = [];
+    for (let i = 0; i < grow; i++) {
+      const ch = [];
+      effs.forEach((e, j) => {
+        const a = ATTR[e.attr];
+        if (!a) return;
+        for (const k of ladderOf(a)) {
+          const d = a.params.find((x) => x.k === k);
+          const base = e.params && e.params[k] !== undefined && e.params[k] !== "" ? Number(e.params[k]) : d ? d.def : 0;
+          if (base > 0) ch.push({ e: j, k, add: roundStep(base * 0.1) });
+        }
+        if (a.chance && chanceOf(e) < 100) ch.push({ e: j, chance: (100 - chanceOf(e)) / grow });
+      });
+      rungs.push(ch);
+    }
+    for (let i = 0; i < cd; i++) rungs.push([{ cooldown: -1 }]);
+    return rungs;
+  }
+  function skillAt(skill, slot, level) {
+    if (!skill) return { skill, rungs: [], applied: 0 };
+    const rungs = Array.isArray(skill.levels) ? skill.levels : autoLadder(skill, slot);
+    const n = level === "max" ? rungs.length : Math.max(0, Math.min(rungs.length, Number(level) - 1));
+    const out = { ...skill, cooldown: Number(skill.cooldown) || 0, effects: (skill.effects || []).map((e) => ({ ...e, params: { ...(e.params || {}) } })) };
+    for (const r of rungs.slice(0, n)) for (const c of r) {
+      if (c.cooldown) { out.cooldown = Math.max(1, out.cooldown + Number(c.cooldown)); continue; }
+      if (c.addEffect) { out.effects.push({ ...c.addEffect, params: { ...(c.addEffect.params || {}) } }); continue; }
+      const e = out.effects[c.e];
+      if (!e) continue;
+      if (c.chance) e.chance = Math.min(100, chanceOf(e) + Number(c.chance));
+      if (c.k) {
+        const d = ATTR[e.attr] && ATTR[e.attr].params.find((x) => x.k === c.k);
+        const cur = e.params[c.k] !== undefined && e.params[c.k] !== "" ? Number(e.params[c.k]) : d ? d.def : 0;
+        e.params[c.k] = Math.round((cur + Number(c.add)) * 100) / 100;
+      }
+    }
+    return { skill: out, rungs, applied: n };
+  }
+  function kitAt(kit, level) {
+    const skills = {};
+    for (const [s, sk] of Object.entries(kit.skills || {})) skills[s] = skillAt(sk, s, level).skill;
+    return { ...kit, skills };
+  }
+
   // The whole kit → per-turn PP and its parts (unnormalized).
   function rawKit(kit) {
     const stars = Number(kit.stars) || 3;
@@ -430,56 +547,94 @@
       active += sc.pp * shares[s];
       control += sc.effects.filter((x) => x.cat === "control").reduce((n, x) => n + x.pp, 0) * shares[s];
     }
-    const trigger = TRIGGERS[(kit.passive && kit.passive.trigger) || "always-on"] || TRIGGERS["always-on"];
-    const passive = scoreSkill(kit.passive);
-    const passivePT = passive.pp * trigger.rate;
-    const positional = scoreSkill(kit.positional);
-    const positionalPT = positional.pp * K.occupancy;
-    return { stars, slots, shares, skills, active, control, passive: { ...passive, rate: trigger.rate, perTurn: passivePT },
-      positional: { ...positional, perTurn: positionalPT }, perTurn: active + passivePT + positionalPT };
+    const trig = (part) => TRIGGERS[(part && part.trigger) || "always-on"] || TRIGGERS["always-on"];
+    const passive = scoreSkill(kit.passive), pRate = trig(kit.passive).rate;
+    const positional = scoreSkill(kit.positional), qRate = trig(kit.positional).rate * K.occupancy;
+    return { stars, slots, shares, skills, active, control, passive: { ...passive, rate: pRate, perTurn: passive.pp * pRate },
+      positional: { ...positional, rate: qRate, perTurn: positional.pp * qRate }, perTurn: active + passive.pp * pRate + positional.pp * qRate };
   }
 
-  // The yardstick: what an ordinary 3★ kit looks like. Power 100 = this.
+  // The yardstick: an ordinary 3★ kit. Power 100 = this kit at level 1. Its
+  // standard ladders set how much every kit should grow by max level.
   const YARDSTICK = {
     name: "Yardstick 3★ (ordinary)", stars: 3,
     skills: {
       s1: { name: "Strike", cooldown: 0, effects: [{ attr: "damage", params: { mult: 100 }, target: "enemy" }] },
-      s2: { name: "Sweep", cooldown: 3, effects: [{ attr: "damage", params: { mult: 70 }, target: "front-enemies" }] },
-      s3: { name: "Finisher", cooldown: 5, effects: [{ attr: "damage", params: { mult: 220 }, target: "enemy" },
-        { attr: "debuffDef", params: { amt: 25, turns: 2 }, target: "enemy", chance: 75 }] },
+      s2: { name: "Sweep", cooldown: 4, effects: [{ attr: "damage", params: { mult: 70 }, target: "front-enemies" }] },
+      s3: { name: "Finisher", cooldown: 6, effects: [{ attr: "damage", params: { mult: 220 }, target: "enemy" },
+        { attr: "debuffDef", params: { amt: 25, turns: 2 }, target: "enemy", chance: 50 }] },
     },
     passive: { name: "Steady", trigger: "always-on", effects: [{ attr: "statAtk", params: { amt: 8 }, target: "self" }] },
     positional: { name: "Hold the line", effects: [{ attr: "statDef", params: { amt: 10 }, target: "self" }] },
   };
   const yardstickPT = () => rawKit(YARDSTICK).perTurn;
+  // How much the yardstick grows from level 1 to max: every kit's max-level target.
+  // Counted over the skills a star level fields, since a 1★ (skill 1 only) has
+  // no cooldowns to shorten.
+  const gainCache = {};
+  function levelGain(stars = 3) {
+    const st = Number(stars) || 3;
+    if (!gainCache[st]) { const y = { ...YARDSTICK, stars: st }; gainCache[st] = rawKit(kitAt(y, "max")).perTurn / rawKit(y).perTurn; }
+    return gainCache[st];
+  }
 
-  function scoreKit(kit) {
-    const r = rawKit(kit);
+  function scoreAt(kit, level) {
+    const lk = kitAt(kit, level);
+    const r = rawKit(lk);
     const unit = yardstickPT();
     const power = (r.perTurn / unit) * 100;
-    const target = 100 * (SHELF[r.stars] || 1);
+    const target = 100 * (SHELF[r.stars] || 1) * (level === "max" ? levelGain(r.stars) : 1);
     const lo = target * (1 - K.band), hi = target * (1 + K.band);
     const verdict = power < lo ? "under" : power > hi ? "over" : "in band";
-    const warnings = [];
-    for (const s of r.slots) {
-      const sk = kit.skills && kit.skills[s];
-      const cd = r.skills[s].cooldown, rule = COOLDOWN[s];
-      if (!sk || !(sk.effects || []).length) warnings.push(`${s.toUpperCase()} has no effects yet`);
-      else if (s !== "s1" && (cd < rule.min || cd > rule.max)) warnings.push(`${s.toUpperCase()} cooldown ${cd} is outside the ${rule.label} range`);
-    }
-    for (const s of ["s2", "s3"]) if (!r.slots.includes(s) && kit.skills && kit.skills[s] && (kit.skills[s].effects || []).length) warnings.push(`${r.stars}★ heroes don't field ${s.toUpperCase()}: it isn't scored`);
-    if (r.active > 0 && r.control / r.active > K.controlCap) warnings.push(`Hard control is ${Math.round((r.control / r.active) * 100)}% of active value (cap ${Math.round(K.controlCap * 100)}%)`);
-    const sig = [...r.slots.map((s) => r.skills[s]), r.passive, r.positional].some((x) => x.effects.some((e) => e.cat === "signature"));
-    if (sig) warnings.push("Contains a hand-priced signature effect: its weight needs testing in play");
     const pp = (x) => (x / unit) * 100; // PP per turn → Power points
     return {
-      version: VERSION, stars: r.stars, power, target, lo, hi, verdict, warnings,
+      level, stars: r.stars, slots: r.slots, power, target, lo, hi, verdict, control: r.active > 0 ? r.control / r.active : 0, kit: lk,
       parts: {
-        skills: Object.fromEntries(r.slots.map((s) => [s, { cast: r.skills[s].pp, share: r.skills[s].share, power: pp(r.skills[s].perTurn), effects: r.skills[s].effects }])),
+        skills: Object.fromEntries(r.slots.map((s) => [s, { cast: r.skills[s].pp, share: r.skills[s].share, cooldown: r.skills[s].cooldown, power: pp(r.skills[s].perTurn), effects: r.skills[s].effects }])),
         passive: { cast: r.passive.pp, rate: r.passive.rate, power: pp(r.passive.perTurn), effects: r.passive.effects },
-        positional: { cast: r.positional.pp, power: pp(r.positional.perTurn), effects: r.positional.effects },
+        positional: { cast: r.positional.pp, rate: r.positional.rate, power: pp(r.positional.perTurn), effects: r.positional.effects },
       },
     };
+  }
+
+  // Score a kit at level 1 and at max level; each is held to its own band.
+  function scoreKit(kit) {
+    const min = scoreAt(kit, 1), max = scoreAt(kit, "max");
+    const warnings = [];
+    const pct0 = (x) => Math.round(x * 100);
+    for (const s of min.slots) {
+      const sk = kit.skills && kit.skills[s];
+      const cd = min.parts.skills[s].cooldown, rule = COOLDOWN[s];
+      const S = s.toUpperCase();
+      if (!sk || !(sk.effects || []).length) { warnings.push(`${S} has no effects yet`); continue; }
+      if (s !== "s1" && (cd < rule.min || cd > rule.max)) warnings.push(`${S} cooldown ${cd} at level 1 is outside the ${rule.label} range`);
+      const lad = skillAt(sk, s, "max");
+      if (Array.isArray(sk.levels)) {
+        if (lad.rungs.length !== RUNGS[s]) warnings.push(`${S} has ${lad.rungs.length} rungs; the standard is ${RUNGS[s]}`);
+        if (s !== "s1") {
+          const tail = lad.rungs.slice(-2);
+          if (tail.length < 2 || tail.some((r) => !(r.length === 1 && Number(r[0].cooldown) === -1))) warnings.push(`${S}'s last two rungs should each be −1 cooldown`);
+        }
+        lad.rungs.forEach((r, i) => { if (!r.length) warnings.push(`${S} rung ${i + 1} changes nothing`); });
+      }
+      (sk.effects || []).forEach((e, j) => {
+        const a = ATTR[e.attr];
+        if (!a || !a.chance) return;
+        const open = chanceOf(e), end = chanceOf(lad.skill.effects[j]);
+        const name = a.label.replace(/^\w+: /, "");
+        if (open > 50) warnings.push(`${S} ${name} opens at ${open}% to land; the rule is 50%`);
+        if (end < 100) warnings.push(`${S} ${name} reaches ${Math.round(end)}% at max, not 100%`);
+      });
+    }
+    for (const s of ["s2", "s3"]) if (!min.slots.includes(s) && kit.skills && kit.skills[s] && (kit.skills[s].effects || []).length) warnings.push(`${min.stars}★ heroes don't field ${s.toUpperCase()}: it isn't scored`);
+    for (const [lv, r] of [["level 1", min], ["max level", max]]) {
+      if (r.control > K.controlCap) warnings.push(`Hard control is ${pct0(r.control)}% of active value at ${lv} (cap ${pct0(K.controlCap)}%)`);
+    }
+    const growth = max.power / min.power, G = levelGain(min.stars);
+    if (Math.abs(growth / G - 1) > 0.1) warnings.push(`Grows ×${n1(growth)} from level 1 to max; the yardstick grows ×${n1(G)}`);
+    const sig = [...min.slots.map((s) => min.parts.skills[s]), min.parts.passive, min.parts.positional].some((x) => x.effects.some((e) => e.cat === "signature"));
+    if (sig) warnings.push("Contains a hand-priced signature effect: its weight needs testing in play");
+    return { version: VERSION, ...min, max, growth, levelGain: G, warnings };
   }
 
   // Example kits for the rubric page (not heroes): one per kind of check.
@@ -491,22 +646,42 @@
       positional: { name: "Brace", effects: [{ attr: "statDef", params: { amt: 8 }, target: "self" }] } },
     { name: "4★ healer", stars: 4,
       skills: {
-        s1: { name: "Mend", cooldown: 0, effects: [{ attr: "heal", params: { pct: 20 }, target: "lowest-ally" }, { attr: "damage", params: { mult: 30 }, target: "enemy" }] },
-        s2: { name: "Wellspring", cooldown: 3, effects: [{ attr: "hot", params: { pct: 6, turns: 2 }, target: "all-allies" }] },
-        s3: { name: "Absolution", cooldown: 5, effects: [{ attr: "heal", params: { pct: 15 }, target: "all-allies" }, { attr: "cleanse", params: { count: 1 }, target: "all-allies" }] },
+        s1: { name: "Mend", cooldown: 0, effects: [{ attr: "heal", params: { pct: 18 }, target: "lowest-ally" }, { attr: "damage", params: { mult: 30 }, target: "enemy" }] },
+        s2: { name: "Wellspring", cooldown: 4, effects: [{ attr: "hot", params: { pct: 6, turns: 2 }, target: "all-allies" }] },
+        s3: { name: "Absolution", cooldown: 6, effects: [{ attr: "heal", params: { pct: 15 }, target: "all-allies" }, { attr: "cleanse", params: { count: 1 }, target: "all-allies" }] },
       },
       passive: { name: "Devotion", trigger: "turn-start", effects: [{ attr: "shield", params: { pct: 5 }, target: "lowest-ally" }] },
       positional: { name: "Sanctuary", effects: [{ attr: "statDef", params: { amt: 10 }, target: "self" }] } },
     { name: "5★ glass cannon (too strong)", stars: 5,
       skills: {
         s1: { name: "Rend", cooldown: 0, effects: [{ attr: "damage", params: { mult: 160 }, target: "enemy" }] },
-        s2: { name: "Cleave", cooldown: 2, effects: [{ attr: "damage", params: { mult: 140 }, target: "enemy-row" }] },
-        s3: { name: "Execution", cooldown: 4, effects: [{ attr: "damage", params: { mult: 450 }, target: "enemy" }, { attr: "stun", params: { turns: 1 }, target: "enemy", chance: 100 }] },
+        s2: { name: "Cleave", cooldown: 3, effects: [{ attr: "damage", params: { mult: 140 }, target: "enemy-row" }] },
+        s3: { name: "Execution", cooldown: 5, effects: [{ attr: "damage", params: { mult: 450 }, target: "enemy" }, { attr: "stun", params: { turns: 1 }, target: "enemy", chance: 50 }] },
       },
       passive: { name: "Bloodlust", trigger: "always-on", effects: [{ attr: "statAtk", params: { amt: 25 }, target: "self" }] },
       positional: { name: "Flank", effects: [{ attr: "statAtk", params: { amt: 15 }, target: "self" }] } },
+    // A real kit from the web game, rebuilt from generic pieces with its own
+    // ladders: Aniani's mirrors (6 max, start full; −1 per hit taken, +1 a turn
+    // on the front hex, +2 from S3) feed every hit she makes, and each hit she
+    // takes reflects 25% back while a mirror is left.
+    { name: "Aniani (web game kit, 5★)", stars: 5,
+      skills: {
+        s1: { name: "Shard", cooldown: 0, effects: [{ attr: "counterDamage", params: { mult: 60, per: 30, max: 6, gain: 1.4, loss: 1.2, scale: 75 }, target: "enemy" }],
+          levels: Array.from({ length: 5 }, () => [{ e: 0, k: "mult", add: 10 }, { e: 0, k: "per", add: 5 }]) },
+        s2: { name: "Glass Row", cooldown: 4, effects: [{ attr: "counterDamage", params: { mult: 40, per: 20, max: 6, gain: 1.4, loss: 1.2, scale: 75 }, target: "enemy-row" }],
+          levels: [...Array.from({ length: 4 }, () => [{ e: 0, k: "mult", add: 10 }, { e: 0, k: "per", add: 5 }]), [{ cooldown: -1 }], [{ cooldown: -1 }]] },
+        s3: { name: "Hall of Mirrors", cooldown: 6, effects: [{ attr: "counterDamage", params: { mult: 70, per: 40, max: 6, gain: 1.4, loss: 1.2, scale: 75 }, target: "enemy" }],
+          levels: [...Array.from({ length: 5 }, () => [{ e: 0, k: "mult", add: 10 }, { e: 0, k: "per", add: 5 }]), [{ cooldown: -1 }], [{ cooldown: -1 }]] },
+      },
+      passive: { name: "Mirrors", trigger: "when-hit", effects: [{ attr: "reflect", params: { share: 25, charges: 1 }, target: "self" }] },
+      positional: { name: "Front: +1 mirror a turn", effects: [] } },
+    // Toll's passive and positional: both fire on every hit he survives.
+    { name: "Toll's passive and positional (on a plain 5★ kit)", stars: 5,
+      skills: YARDSTICK.skills,
+      passive: { name: "Toll the bell", trigger: "when-hit", effects: [{ attr: "damageDef", params: { mult: 10 }, target: "all-enemies" }] },
+      positional: { name: "Front: ring out", trigger: "when-hit", effects: [{ attr: "healDef", params: { pct: 5 }, target: "all-allies" }] } },
   ];
 
   window.Rubric = { VERSION, K, SHELF, SLOTS_BY_STARS, COOLDOWN, TARGETS, CONDITIONS, TRIGGERS, ATTRIBUTES: Object.values(ATTR), ATTR, CATEGORIES,
-    scoreEffect, scoreSkill, usageShares, scoreKit, rawKit, YARDSTICK, EXAMPLES, yardstickPT };
+    scoreEffect, scoreSkill, usageShares, scoreKit, scoreAt, rawKit, kitAt, skillAt, autoLadder, RUNGS, levelGain, YARDSTICK, EXAMPLES, yardstickPT };
 })();

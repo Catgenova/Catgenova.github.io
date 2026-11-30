@@ -4,13 +4,14 @@
 (function () {
   "use strict";
   let V, R, root = null, props = [], loaded = false, editing = null;
-  const SECTIONS = [["library", "Library"], ["pricer", "Price an effect"], ["timing", "Targets & timing"], ["examples", "Example kits"], ["proposals", "Proposals"]];
+  const SECTIONS = [["library", "Library"], ["pricer", "Price an effect"], ["timing", "Targets & timing"], ["levels", "Skill levels"], ["examples", "Example kits"], ["proposals", "Proposals"]];
   const CAT_NEW = ["damage", "heal", "buff", "debuff", "control", "tempo", "stat", "other"];
   const pricer = { attr: "damage", params: {}, target: "enemy", condition: "always", chance: 100 };
 
   const esc = (s) => String(s === undefined || s === null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const n0 = (x) => (Math.round(x * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 });
   const pctTxt = (x) => `${Math.round(x * 100)}%`;
+  const n1 = (x) => (Math.round(x * 100) / 100).toFixed(2);
   const me = () => V.session().email;
 
   async function mount(el, opts) {
@@ -34,7 +35,7 @@
   function draw(sec, focus) {
     if (!root) return;
     cur = sec;
-    const body = { library, pricer: pricerView, timing, examples, proposals }[sec](focus);
+    const body = { library, pricer: pricerView, timing, levels, examples, proposals }[sec](focus);
     root.innerHTML = `<div class="sk">
       <div class="ab-bar">
         <span class="crumbs"><h1>Skills</h1><span class="sep">/</span><b>Scoring rubric</b></span>
@@ -212,34 +213,79 @@
     </section>`;
   }
 
-  // ------------------------------------------------------------ examples
-  function meter(s) {
-    const max = 160;
-    const at = (v) => `${Math.min(100, (v / max) * 100)}%`;
-    return `<div class="sk-meter" role="img" aria-label="Power ${n0(s.power)}, target ${n0(s.lo)} to ${n0(s.hi)}">
-      <span class="band" style="left:${at(s.lo)};width:calc(${at(s.hi)} - ${at(s.lo)})"></span>
-      <span class="bar ${s.verdict === "in band" ? "ok" : s.verdict}" style="width:${at(s.power)}"></span>
-    </div>`;
-  }
-  const effList = (list) => list.map((e) => `<li>${esc(e.text)}${e.w && e.w !== 1 ? ` <span class="muted">×${n0(e.w)}</span>` : ""}${e.cond < 1 ? ` <span class="muted">· ${pctTxt(e.cond)} of the time</span>` : ""}${e.chance < 1 ? ` <span class="muted">· lands ${pctTxt(e.chance)}</span>` : ""} <span class="num muted">${n0(e.pp)} PP</span></li>`).join("");
-  function kitCard(kit) {
-    const s = R.scoreKit(kit);
-    const row = (label, name, cast, extra, power, effects) => `<tr>
-      <td><b>${esc(label)}</b> ${esc(name || "")}<ul class="sk-eff">${effList(effects)}</ul></td>
-      <td class="num">${n0(cast)}</td><td class="num muted">${extra}</td><td class="num">${n0(power)}</td></tr>`;
-    const slotRows = Object.entries(s.parts.skills).map(([k, p]) => {
-      const sk = kit.skills[k];
-      return row(k.toUpperCase(), sk.name, p.cast, `${pctTxt(p.share)}${sk.cooldown ? ` · cd ${sk.cooldown}` : ""}`, p.power, p.effects);
+  // ------------------------------------------------------------ skill levels
+  function levels() {
+    const Y = R.YARDSTICK, unit = R.yardstickPT();
+    const maxLv = Math.max(...Object.values(R.RUNGS)) + 1;
+    const rows = Array.from({ length: maxLv }, (_, i) => i + 1).map((lv) => {
+      const r = R.rawKit(R.kitAt(Y, lv));
+      const cells = ["s1", "s2", "s3"].map((k) => {
+        const top = R.RUNGS[k] + 1, sk = R.skillAt(Y.skills[k], k, Math.min(lv, top)).skill;
+        const e = R.scoreEffect(sk.effects[0]);
+        return `<td class="num${lv > top ? " muted" : ""}">${esc(e.text.replace(/ damage$/, ""))}${sk.cooldown ? ` · cd ${sk.cooldown}` : ""}</td>`;
+      }).join("");
+      return `<tr><th>Lv ${lv}</th>${cells}<td class="num">${n0((r.perTurn / unit) * 100)}</td></tr>`;
     }).join("");
-    return `<article class="sk-kit">
-      <header><h3>${esc(kit.name)}</h3><span class="sk-chip ${s.verdict === "in band" ? "ok" : s.verdict}">${s.verdict === "in band" ? "in band" : s.verdict === "over" ? "too strong" : "too weak"}</span>
-        <span class="sk-pow"><b class="num">${n0(s.power)}</b> <span class="muted">/ ${Math.round(s.target)} target</span></span></header>
-      ${meter(s)}
+    return `<section class="sk-sec">
+      <h2>Skill levels</h2>
+      <p class="muted">Every kit is scored at level 1 and at max level, and each end has its own target. Two heroes of the same star level should be equal when neither has been levelled, and again when both are maxed.</p>
+      <dl class="sk-dl">
+        <dt>Levels</dt><dd>Skill 1 has ${R.RUNGS.s1} rungs (levels 1–${R.RUNGS.s1 + 1}), skill 2 has ${R.RUNGS.s2} (1–${R.RUNGS.s2 + 1}), skill 3 has ${R.RUNGS.s3} (1–${R.RUNGS.s3 + 1}). Passives and positionals don't level.</dd>
+        <dt>Cooldowns</dt><dd>Skills 2 and 3 open one turn slower than they'll end. Their last two rungs are −1 cooldown each.</dd>
+        <dt>Chances</dt><dd>A chance to land opens at 50% and reaches 100% at max.</dd>
+        <dt>Growth</dt><dd>The standard ladder grows each number by 10% of its level-1 value a rung (+10 on a 100% hit). The web game used flat steps (+10 on any ATK number, +5 on any heal), which doubles a 20% heal while a 100% hit grows ×1.5.</dd>
+        <dt>Targets at max</dt><dd>Level-1 target × how much the yardstick grows over the same skills: ×${n1(R.levelGain(1))} for 1★ (skill 1 only), ×${n1(R.levelGain(2))} for 2★, ×${n1(R.levelGain(3))} for 3★ and up.</dd>
+        <dt>Custom ladders</dt><dd>A skill can set its own rungs (any number may grow, a new effect can unlock at a level). It is checked against the rules above, and the kit still has to land in both bands.</dd>
+      </dl>
+      <h3>The yardstick, level by level</h3>
       <div class="scroll"><table class="sk-table">
-        <thead><tr><th>Part</th><th class="num">PP per use</th><th class="num">Used</th><th class="num">Power</th></tr></thead>
+        <thead><tr><th>Level</th><th class="num">Skill 1</th><th class="num">Skill 2</th><th class="num">Skill 3</th><th class="num">Power</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+      <div class="sk-stars">${[1, 2, 3, 4, 5].map((st) => `<div class="sk-star"><b>${"★".repeat(st)}</b><span class="num lv">${Math.round(100 * R.SHELF[st])} → ${Math.round(100 * R.SHELF[st] * R.levelGain(st))}</span>
+        <span class="muted small">level 1 → max</span></div>`).join("")}</div>
+    </section>`;
+  }
+
+  // ------------------------------------------------------------ examples
+  function meter(s, scale, label) {
+    const at = (v) => `${Math.min(100, (v / scale) * 100)}%`;
+    return `<div class="sk-mrow"><span class="sk-mlab">${esc(label)}</span>
+      <div class="sk-meter" role="img" aria-label="${esc(label)}: Power ${n0(s.power)}, target ${n0(s.lo)} to ${n0(s.hi)}">
+        <span class="band" style="left:${at(s.lo)};width:calc(${at(s.hi)} - ${at(s.lo)})"></span>
+        <span class="bar ${s.verdict === "in band" ? "ok" : s.verdict}" style="width:${at(s.power)}"></span>
+      </div>
+      <span class="sk-mval"><b class="num">${n0(s.power)}</b> <span class="muted">/ ${Math.round(s.target)}</span></span>
+      ${verdictChip(s.verdict)}</div>`;
+  }
+  const verdictChip = (v) => `<span class="sk-chip ${v === "in band" ? "ok" : v}">${v === "in band" ? "in band" : v === "over" ? "too strong" : "too weak"}</span>`;
+  const effList = (list, maxList) => list.map((e, i) => {
+    const m = maxList && maxList[i];
+    return `<li>${esc(e.text)}${m && m.text !== e.text ? ` <span class="sk-up">→ ${esc(m.text)}</span>` : ""}${e.w && e.w !== 1 ? ` <span class="muted">×${n0(e.w)}</span>` : ""}${e.cond < 1 ? ` <span class="muted">· ${pctTxt(e.cond)} of the time</span>` : ""}${e.chance < 1 ? ` <span class="muted">· lands ${pctTxt(e.chance)}${m && m.chance !== e.chance ? ` → ${pctTxt(m.chance)}` : ""}</span>` : ""}</li>`;
+  }).join("") + (maxList && maxList.length > list.length ? maxList.slice(list.length).map((m) => `<li class="sk-up">at max: ${esc(m.text)}</li>`).join("") : "");
+  function kitCard(kit) {
+    const s = R.scoreKit(kit), x = s.max;
+    const scale = Math.max(x.hi, x.power, s.power) * 1.08;
+    const row = (label, name, a, b, useA, useB, effects, maxEffects) => `<tr>
+      <td><b>${esc(label)}</b> ${esc(name || "")}<ul class="sk-eff">${effList(effects, maxEffects)}</ul></td>
+      <td class="num">${n0(a.cast)}<span class="muted"> · ${useA}</span></td><td class="num">${n0(a.power)}</td>
+      <td class="num">${n0(b.cast)}<span class="muted"> · ${useB}</span></td><td class="num">${n0(b.power)}</td></tr>`;
+    const slotRows = Object.keys(s.parts.skills).map((k) => {
+      const a = s.parts.skills[k], b = x.parts.skills[k];
+      const lv = R.skillAt(kit.skills[k], k, "max");
+      return row(k.toUpperCase(), `${kit.skills[k].name} · Lv 1–${lv.applied + 1}`, a, b,
+        `${pctTxt(a.share)}${a.cooldown ? ` cd ${a.cooldown}` : ""}`, `${pctTxt(b.share)}${b.cooldown ? ` cd ${b.cooldown}` : ""}`, a.effects, b.effects);
+    }).join("");
+    const fixed = (label, part, use) => row(label, kit[part].name, s.parts[part], x.parts[part], use, use, s.parts[part].effects);
+    return `<article class="sk-kit">
+      <header><h3>${esc(kit.name)}</h3><span class="muted small">grows ×${n1(s.growth)} · the yardstick ×${n1(s.levelGain)}</span></header>
+      ${meter(s, scale, "Level 1")}
+      ${meter(x, scale, "Max level")}
+      <div class="scroll"><table class="sk-table">
+        <thead><tr><th>Part</th><th class="num">Level 1: PP · used</th><th class="num">Power</th><th class="num">Max: PP · used</th><th class="num">Power</th></tr></thead>
         <tbody>${slotRows}
-          ${row("Passive", kit.passive.name, s.parts.passive.cast, `×${n0(s.parts.passive.rate)}/turn`, s.parts.passive.power, s.parts.passive.effects)}
-          ${row("Positional", kit.positional.name, s.parts.positional.cast, pctTxt(R.K.occupancy), s.parts.positional.power, s.parts.positional.effects)}
+          ${fixed("Passive", "passive", `×${n0(s.parts.passive.rate)}/turn`)}
+          ${fixed("Positional", "positional", `×${n0(s.parts.positional.rate)}/turn`)}
         </tbody>
       </table></div>
       ${s.warnings.length ? `<ul class="sk-warn">${s.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
@@ -248,8 +294,9 @@
   function examples() {
     return `<section class="sk-sec">
       <h2>Example kits</h2>
-      <p class="muted">Made-up kits, not heroes, scored by the rubric. The yardstick defines Power 100; the others show a kit under, over and in band.
-        The skill builder will score real kits the same way as you build them.</p>
+      <p class="muted">Each kit is scored twice: every skill at level 1, and every skill at max level. Each has its own target, so heroes are balanced against each other at both ends.
+        The yardstick defines Power 100 at level 1. The made-up kits show in band, under and over. Aniani's is rebuilt from her web-game kit, with her ladders, and Toll's passive and positional sit on a plain kit.
+        <span class="sk-up">→</span> marks what a skill becomes at max level.</p>
       ${R.EXAMPLES.map(kitCard).join("")}
     </section>`;
   }
@@ -268,7 +315,7 @@
         ${lib.rationale ? `<p class="muted small">${esc(lib.rationale)}</p>` : ""}`;
     }
     return `<article class="sk-prop${p.id === focus ? " focus" : ""}" id="attr-${esc(p.id)}">
-      <header><b>${esc(p.name)}</b><span class="sk-chip">${esc(p.category)}</span><span class="sk-chip ${status[0]}">${status[1]}</span>
+      <header><b>${esc(p.name)}</b><span class="sk-chip">${esc(p.category)}</span>${p.hero ? `<a class="sk-chip hero" href="#/c/${esc(p.hero)}">${esc(heroName(p.hero))}</a>` : ""}<span class="sk-chip ${status[0]}">${status[1]}</span>
         <span class="spacer"></span><span class="muted small mono">${esc(p.id)} · ${esc(who)} · ${esc(new Date(p.proposed).toLocaleDateString())}</span></header>
       <p>${esc(p.description)}</p>
       ${p.example ? `<p class="muted small">Example: ${esc(p.example)}</p>` : ""}
@@ -283,12 +330,15 @@
     const gone = props.filter((p) => p.withdrawn);
     return `<section class="sk-sec">
       <h2>Propose an attribute</h2>
-      <p class="muted">Describe an effect the library can't express. It isn't usable in kits until it has been given a weight in the same currency as the rest, with the reasoning written down.
+      <p class="muted">Describe an effect the library can't express, or a hero's one-of-a-kind mechanic. It isn't usable in kits until it has been given a weight in the same currency as the rest, with the reasoning written down.
         Proposals are kept on the Sheet's Attributes tab.</p>
+      <p class="muted small">Most hero mechanics break into library pieces: a trigger, a condition and generic effects. Aniani's mirrors are a counter-scaled hit plus a reflect when hit; Toll's bell is a %-DEF hit on all enemies when hit.
+        Only what's left over needs its own weight. Name the hero so the weight is kept with them.</p>
       <form class="sk-propform" id="pf">
         <div class="grid2">
           <div><label for="pfn">Name</label><input id="pfn" maxlength="80" required value="${esc(ed ? ed.name : "")}" placeholder="e.g. Mark for death"></div>
           <div><label for="pfc">Category</label><select id="pfc">${CAT_NEW.map((c) => `<option${ed && ed.category === c ? " selected" : ""}>${c}</option>`).join("")}</select></div>
+          <div><label for="pfh">Hero (if it's theirs alone)</label><select id="pfh"><option value="">Any hero</option>${heroes().map((c) => `<option value="${esc(c.id)}"${ed && ed.hero === c.id ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
         </div>
         <label for="pfd">What it does</label>
         <textarea id="pfd" rows="3" maxlength="2000" required placeholder="The rule, in game terms: what triggers it, who it affects, how much and for how long.">${esc(ed ? ed.description : "")}</textarea>
@@ -303,6 +353,9 @@
       ${gone.length ? `<details class="sk-gone"><summary>Withdrawn (${gone.length})</summary>${gone.map((p) => propCard(p, focus)).join("")}</details>` : ""}`}
     </section>`;
   }
+
+  const heroes = () => ((V.state() && V.state().characters) || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+  const heroName = (id) => (heroes().find((c) => c.id === id) || { name: id }).name;
 
   // ------------------------------------------------------------ wiring
   function wire(sec, focus) {
@@ -319,7 +372,7 @@
     if (sec === "proposals") {
       $("#pf").onsubmit = async (e) => {
         e.preventDefault();
-        const body = { name: $("#pfn").value, category: $("#pfc").value, description: $("#pfd").value, example: $("#pfe").value };
+        const body = { name: $("#pfn").value, category: $("#pfc").value, hero: $("#pfh").value, description: $("#pfd").value, example: $("#pfe").value };
         const btn = $("#pf button[type=submit]"); btn.disabled = true;
         try {
           if (editing) {

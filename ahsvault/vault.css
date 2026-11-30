@@ -450,3 +450,17 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
   .sk-dl { grid-template-columns: 1fr; } .sk-dl dd { margin-bottom: 6px; }
 }
 .sk-game { font: 11px var(--mono); color: var(--dim); margin-top: 1px; }
+.sk-mrow { display: grid; grid-template-columns: 78px 1fr auto auto; align-items: center; gap: 10px; margin: 6px 0; }
+.sk-mrow .sk-meter { margin: 0; }
+.sk-mlab { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; }
+.sk-mval b { font-size: 16px; font-weight: 500; }
+.sk-up { color: #9cc3ff; }
+.sk-chip.hero { color: var(--gold); border-color: #6b5a2a; text-decoration: none; }
+.sk .scroll { overflow-x: auto; max-width: 100%; }
+@media (max-width: 760px) {
+  .sk-wrap { grid-template-columns: minmax(0, 1fr); }
+  .sk-mrow { grid-template-columns: 62px minmax(0, 1fr) auto; }
+  .sk-mrow .sk-chip { grid-column: 2 / -1; justify-self: start; }
+}
+.sk-sec .sk-stars { margin-top: 14px; }
+.sk-star .num.lv { font-size: 15px; white-space: nowrap; }

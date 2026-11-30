@@ -22,8 +22,8 @@
 //   POST /api/chat                  { text }
 //   GET  /api/log[?limit=n]         newest changes first (the Sheet's Log tab)
 //   GET  /api/attributes            proposed skill attributes (the Sheet's Attributes tab)
-//   POST /api/attributes            { name, category, description, example } -> new proposal
-//   PUT  /api/attributes/<id>       { name?, category?, description?, example?, withdrawn? }
+//   POST /api/attributes            { name, category, hero?, description, example } -> new proposal
+//   PUT  /api/attributes/<id>       { name?, category?, hero?, description?, example?, withdrawn? }
 //   GET  /api/storymap              the Storymap board (storymap.json in Drive)
 //   POST /api/storymap              { items: [...], comments: [...] } merged item by item
 //
@@ -41,7 +41,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-11-30 skill-attributes";
+const BUILD = "2026-11-30 skill-attributes-hero";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -1062,19 +1062,19 @@ async function listLog(g, limit) {
 // added to ahsvault/rubric.js, whose entry names the proposal's id. The page
 // shows a proposal as priced once rubric.js has an entry for it.
 
-export const ATTR_COLS = ["ID", "Name", "Category", "Description", "Example", "Proposed By", "Proposed", "Updated By", "Updated", "Withdrawn"];
+export const ATTR_COLS = ["ID", "Name", "Category", "Description", "Example", "Proposed By", "Proposed", "Updated By", "Updated", "Withdrawn", "Hero"];
 export const ATTR_CATS = ["damage", "heal", "buff", "debuff", "control", "tempo", "stat", "other"];
 
 const rowToAttr = (r, i) => ({
   id: String(r[0]), name: String(cell(r[1])), category: String(cell(r[2])), description: String(cell(r[3])), example: String(cell(r[4])),
   proposedBy: String(cell(r[5])), proposed: String(cell(r[6])), updatedBy: String(cell(r[7])), updated: String(cell(r[8])),
-  withdrawn: String(cell(r[9])), row: i + 2,
+  withdrawn: String(cell(r[9])), hero: String(cell(r[10])), row: i + 2,
 });
-const attrToRow = (a) => [a.id, a.name, a.category, a.description, a.example, a.proposedBy, a.proposed, a.updatedBy, a.updated, a.withdrawn || ""];
+const attrToRow = (a) => [a.id, a.name, a.category, a.description, a.example, a.proposedBy, a.proposed, a.updatedBy, a.updated, a.withdrawn || "", a.hero || ""];
 
 async function readAttributes(g) {
   await ensureTab(g, "Attributes", ATTR_COLS);
-  const [rows] = await g.sheetsGet(["Attributes!A2:J"]);
+  const [rows] = await g.sheetsGet(["Attributes!A2:K"]);
   return rows.map(rowToAttr).filter((a) => a.id);
 }
 
@@ -1085,6 +1085,11 @@ async function listAttributes(g) {
 function cleanAttr(a, body, partial) {
   const set = (k, max) => { if (body[k] !== undefined) a[k] = String(body[k]).trim().slice(0, max); };
   set("name", 80); set("description", 2000); set("example", 500);
+  if (body.hero !== undefined) {
+    const h = String(body.hero || "").trim();
+    if (h && !/^c\d{3,6}$/.test(h)) throw new HttpError(400, "hero is a character id like c001");
+    a.hero = h;
+  }
   if (body.category !== undefined || !partial) {
     const c = String(body.category || "").trim().toLowerCase();
     if (!ATTR_CATS.includes(c)) throw new HttpError(400, "category is one of " + ATTR_CATS.join(", "));
@@ -1098,9 +1103,11 @@ async function proposeAttribute(g, body, user) {
   const all = await readAttributes(g);
   const next = all.reduce((m, a) => Math.max(m, Number(a.id.replace(/\D/g, "")) || 0), 0) + 1;
   const a = { id: "a" + String(next).padStart(4, "0"), name: "", category: "", description: "", example: "",
-    proposedBy: user, proposed: now(), updatedBy: user, updated: now(), withdrawn: "" };
+    proposedBy: user, proposed: now(), updatedBy: user, updated: now(), withdrawn: "", hero: "" };
   cleanAttr(a, body || {}, false);
-  await g.sheetsAppend("Attributes!A:J", [attrToRow(a)]);
+  // The Hero column came later: keep the header row complete on older tabs.
+  await g.sheetsUpdate([{ range: "Attributes!A1:K1", values: [ATTR_COLS] }]);
+  await g.sheetsAppend("Attributes!A:K", [attrToRow(a)]);
   await logChange(g, { area: "Skills", action: "proposed", target: a.id, summary: `Proposed the attribute "${a.name}" (${a.id})`, link: `#/skills/attr/${a.id}` });
   return { attribute: a };
 }
@@ -1114,7 +1121,7 @@ async function updateAttribute(g, id, body, user) {
   if (body.withdrawn) a.withdrawn = now();
   else cleanAttr(a, body, true);
   a.updatedBy = user; a.updated = now();
-  await g.sheetsUpdate([{ range: `Attributes!A${a.row}:J${a.row}`, values: [attrToRow(a)] }]);
+  await g.sheetsUpdate([{ range: `Attributes!A${a.row}:K${a.row}`, values: [attrToRow(a)] }]);
   await logChange(g, { area: "Skills", action: body.withdrawn ? "withdrew" : "edited", target: a.id,
     summary: `${body.withdrawn ? "Withdrew" : "Edited"} the attribute proposal "${a.name}" (${a.id})`, link: `#/skills/attr/${a.id}` });
   const { row, ...out } = a;

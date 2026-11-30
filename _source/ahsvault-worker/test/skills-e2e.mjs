@@ -93,7 +93,13 @@ await step("the rubric scores its own examples as labelled", async () => {
   await nickPage.waitForSelector(".sk-table");
   const r = await nickPage.evaluate(() => Rubric.EXAMPLES.map((k) => [k.name, Rubric.scoreKit(k).verdict, Math.round(Rubric.scoreKit(k).power)]));
   assert.equal(r[0][2], 100, "the yardstick is Power 100");
-  assert.deepEqual(r.map((x) => x[1]), ["in band", "under", "in band", "over"]);
+  assert.deepEqual(r.map((x) => x[1]), ["in band", "in band", "in band", "over", "over", "under"]);
+  const mx = await nickPage.evaluate(() => Rubric.EXAMPLES.slice(0, 3).map((k) => Rubric.scoreKit(k).max.verdict));
+  assert.deepEqual(mx, ["in band", "in band", "in band"], "balanced at max level too");
+  // The standard ladder: S1 100% → 150% at level 6; S3's chance 50% → 100%, cooldown 6 → 4.
+  const y = await nickPage.evaluate(() => [Rubric.skillAt(Rubric.YARDSTICK.skills.s1, "s1", "max").skill.effects[0].params.mult,
+    Rubric.skillAt(Rubric.YARDSTICK.skills.s3, "s3", "max").skill.effects[1].chance, Rubric.skillAt(Rubric.YARDSTICK.skills.s3, "s3", "max").skill.cooldown]);
+  assert.deepEqual(y, [150, 100, 4]);
 });
 
 await step("Skills nav is on; the library lists every attribute with a price", async () => {
@@ -132,8 +138,14 @@ await step("targets & timing and example pages render", async () => {
   await shot(nickPage, "sk-03-timing");
   await nickPage.click('a[href="#/skills/examples"]');
   await nickPage.waitForSelector(".sk-kit");
-  assert.equal(await nickPage.$$eval(".sk-kit", (s) => s.length), 4);
-  assert.match(await nickPage.textContent(".sk-kit:last-child"), /too strong/);
+  assert.equal(await nickPage.$$eval(".sk-kit", (s) => s.length), 6);
+  assert.equal(await nickPage.$$eval(".sk-kit:first-of-type .sk-mrow", (s) => s.length), 2);
+  await shot(nickPage, "sk-04a-examples");
+  assert.match(await nickPage.textContent(".sk-kit:nth-of-type(4)"), /too strong/);
+  await nickPage.click('a[href="#/skills/levels"]');
+  await nickPage.waitForSelector(".sk-sec h2");
+  await until(async () => /Lv 8/.test(await nickPage.textContent(".sk-main")));
+  await shot(nickPage, "sk-04b-levels");
   await shot(nickPage, "sk-04-examples");
 });
 
@@ -142,12 +154,15 @@ await step("Erik proposes an attribute; it lands on the Attributes tab and in th
   await erikPage.waitForSelector("#pf");
   await erikPage.fill("#pfn", "Mark for death");
   await erikPage.selectOption("#pfc", "debuff");
+  await erikPage.selectOption("#pfh", "c001");
   await erikPage.fill("#pfd", "Marked enemies take 20% more damage from every source for 2 turns.");
   await erikPage.fill("#pfe", "Skill 3: 180% ATK, then mark the target");
   await erikPage.click("#pf button[type=submit]");
   await erikPage.waitForSelector("#attr-a0001");
   const rows = google.tab("Attributes");
   assert.deepEqual(rows[0].slice(0, 4), ["ID", "Name", "Category", "Description"]);
+  assert.equal(rows[0][10], "Hero"); assert.equal(rows[1][10], "c001");
+  assert.match(await erikPage.textContent("#attr-a0001"), /Aniani/);
   assert.equal(rows[1][0], "a0001"); assert.equal(rows[1][1], "Mark for death"); assert.equal(rows[1][2], "debuff"); assert.equal(rows[1][5], ERIK);
   const log = google.tab("Log").at(-1);
   assert.equal(log[3], "Skills"); assert.match(log[6], /Proposed the attribute "Mark for death" \(a0001\)/); assert.equal(log[7], "#/skills/attr/a0001");
@@ -158,6 +173,7 @@ await step("Erik proposes an attribute; it lands on the Attributes tab and in th
 await step("the API refuses a proposal with no description or a bad category", async () => {
   assert.equal((await N("POST", "/api/attributes", { name: "x", category: "debuff", description: "" })).status, 400);
   assert.equal((await N("POST", "/api/attributes", { name: "x", category: "nope", description: "y" })).status, 400);
+  assert.equal((await N("POST", "/api/attributes", { name: "x", category: "debuff", description: "y", hero: "Aniani" })).status, 400);
 });
 
 await step("Nick follows the sitelog link, edits it, then Erik withdraws a second one", async () => {
@@ -200,7 +216,8 @@ await step("phone layout", async () => {
   await nickPage.goto(URL0 + "/examples");
   await nickPage.waitForSelector(".sk-kit");
   const over = await nickPage.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-  assert.ok(over <= 0, "no sideways scroll, got " + over);
+  const wide = await nickPage.evaluate(() => [...document.querySelectorAll(".sk-main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest(".scroll")).slice(0, 5).map((e) => e.className || e.tagName));
+  assert.ok(over <= 0, "no sideways scroll, got " + over + " " + wide.join(","));
   await shot(nickPage, "sk-07-phone");
 });
 
