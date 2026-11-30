@@ -193,12 +193,13 @@
     if (window.Tasks) Tasks.unmount();
     if (window.Chat) Chat.unmount();
     if (window.Sitelog) Sitelog.unmount();
+    if (window.Skills) Skills.unmount();
     document.body.classList.remove("wide");
     if (!API || !CFG.googleClientId) return notConfigured();
     if (!session) return signIn();
     const hash = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
     const [page, a, b] = hash.split("/");
-    const navKey = page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : page === "chat" ? "chat" : page === "log" ? "log" : "characters";
+    const navKey = page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : page === "chat" ? "chat" : page === "log" ? "log" : page === "skills" ? "skills" : "characters";
     setNav(navKey);
     try {
       if (!state) app.innerHTML = `<p class="muted center pad"><span class="spinner"></span> Loading the vault…</p>`;
@@ -213,6 +214,7 @@
       if (page === "tasks") return Tasks.mount(app, a === "new" ? { newFor: b || "" } : a === "card" ? { open: b } : {});
       if (page === "chat") return Chat.mount(app);
       if (page === "log") return Sitelog.mount(app);
+      if (page === "skills") return Skills.mount(app, a === "attr" ? { attr: b } : { section: a });
       location.hash = "#/";
     } catch (e) {
       if (!session) return;

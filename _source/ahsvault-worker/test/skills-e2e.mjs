@@ -1,0 +1,203 @@
+// End-to-end check of the Skills page (scoring rubric + attribute proposals), against the fake Google.
+//   NODE_PATH=$(npm root -g) node _source/ahsvault-worker/test/skills-e2e.mjs [screenshot-dir]
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import zlib from "node:zlib";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import assert from "node:assert/strict";
+import { createMockGoogle, memoryKV } from "./mock-google.mjs";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+const here = path.dirname(fileURLToPath(import.meta.url));
+const site = path.resolve(here, "../../../ahsvault");
+const shots = process.argv[2];
+
+const CLIENT_ID = "test-client.apps.googleusercontent.com";
+const NICK = "owner@example.com", ERIK = "erik@example.com";
+const google = createMockGoogle({ clientId: CLIENT_ID });
+google.installFetch();
+const { default: worker } = await import("../worker.js");
+const env = { VAULT: memoryKV(), GOOGLE_CLIENT_ID: CLIENT_ID, GOOGLE_CLIENT_SECRET: "shh", SESSION_SECRET: "test-session-secret-0123456789",
+  OWNER_EMAIL: NICK, ALLOWED_EMAILS: `${NICK},${ERIK}`, ALLOWED_ORIGINS: "http://localhost:8080" };
+const workerServer = http.createServer(async (req, res) => {
+  const chunks = []; for await (const c of req) chunks.push(c);
+  const request = new Request("http://localhost:8787" + req.url, { method: req.method, headers: req.headers,
+    body: ["GET", "HEAD"].includes(req.method) ? undefined : Buffer.concat(chunks), redirect: "manual" });
+  const out = await worker.fetch(request, env);
+  res.writeHead(out.status, Object.fromEntries(out.headers)); res.end(Buffer.from(await out.arrayBuffer()));
+}).listen(8787);
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const pageServer = http.createServer((req, res) => {
+  const p = decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/^\/ahsvault\/?/, "/") || "/";
+  if (p === "/config.js") { res.writeHead(200, { "Content-Type": "text/javascript" }); return res.end(`window.AHSVAULT_CONFIG = { api: "http://localhost:8787", googleClientId: "${CLIENT_ID}" };`); }
+  const file = path.join(site, p === "/" ? "index.html" : p);
+  if (!file.startsWith(site) || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { "Content-Type": types[path.extname(file)] || "application/octet-stream" }); res.end(fs.readFileSync(file));
+}).listen(8080);
+
+const W = "http://localhost:8787";
+let failures = 0;
+const pages = [];
+async function step(name, fn) {
+  try { await fn(); console.log("ok   " + name); }
+  catch (e) {
+    if (shots) for (const [i, p] of pages.entries()) await p.screenshot({ path: path.join(shots, `FAIL-${i}-` + name.slice(0, 26).replace(/\W+/g, "-") + ".png") }).catch(() => {});
+    failures++; console.log("FAIL " + name + "\n     " + String(e.stack || e).split("\n").slice(0, 5).join("\n     "));
+  }
+}
+async function until(fn, ms = 10000) {
+  const t = Date.now();
+  for (;;) { try { const v = await fn(); if (v) return v; } catch { /* retry */ } if (Date.now() - t > ms) throw new Error("timed out waiting"); await new Promise((r) => setTimeout(r, 150)); }
+}
+function tinyPNG() {
+  const w = 8, h = 4, raw = Buffer.alloc((w * 4 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw.writeUInt32BE(0x33aaffff, y * (w * 4 + 1) + 1 + x * 4);
+  const chunk = (type, data) => { const b = Buffer.alloc(8 + data.length + 4); b.writeUInt32BE(data.length, 0); b.write(type, 4); data.copy(b, 8); b.writeUInt32BE(zlib.crc32(Buffer.concat([Buffer.from(type), data])) >>> 0, 8 + data.length); return b; };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+const st = new URL((await fetch(W + "/setup", { redirect: "manual" })).headers.get("Location")).searchParams.get("state");
+await fetch(`${W}/oauth/callback?code=${encodeURIComponent(NICK)}&state=${encodeURIComponent(st)}`);
+const signIn = async (email, given_name) => (await (await fetch(W + "/api/session", { method: "POST", body: JSON.stringify({ credential: google.idToken({ email, given_name }) }) })).json());
+const nick = await signIn(NICK, "Nick"), erik = await signIn(ERIK, "Erik");
+const as = (s) => async (method, p, body) => {
+  const r = await fetch(W + p, { method, headers: { Authorization: "Bearer " + s.token, ...(body instanceof FormData ? {} : { "Content-Type": "application/json" }) },
+    body: body instanceof FormData ? body : body && JSON.stringify(body) });
+  return { status: r.status, body: await r.json() };
+};
+const N = as(nick), E = as(erik);
+await N("POST", "/api/characters", { name: "Aniani", element: "water", stars: 5, sect: "Cryst" });
+
+const browser = await chromium.launch();
+async function open(s) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await ctx.addInitScript((sess) => { localStorage.setItem("ahsvault.session", JSON.stringify(sess)); }, s);
+  await ctx.route("https://accounts.google.com/gsi/client", (r) => r.fulfill({ contentType: "text/javascript", body: "" }));
+  const p = await ctx.newPage();
+  p.errors = [];
+  p.on("pageerror", (e) => p.errors.push(e.message));
+  p.on("console", (m) => { if (m.type() === "error" && !/status of (401|403|409)/.test(m.text())) p.errors.push(m.text()); });
+  pages.push(p);
+  return p;
+}
+const shot = async (p, n) => { if (shots) await p.screenshot({ path: path.join(shots, n + ".png") }); };
+const nickPage = await open(nick), erikPage = await open(erik);
+const URL0 = "http://localhost:8080/ahsvault/#/skills";
+
+await step("the rubric scores its own examples as labelled", async () => {
+  await nickPage.goto(URL0);
+  await nickPage.waitForSelector(".sk-table");
+  const r = await nickPage.evaluate(() => Rubric.EXAMPLES.map((k) => [k.name, Rubric.scoreKit(k).verdict, Math.round(Rubric.scoreKit(k).power)]));
+  assert.equal(r[0][2], 100, "the yardstick is Power 100");
+  assert.deepEqual(r.map((x) => x[1]), ["in band", "under", "in band", "over"]);
+});
+
+await step("Skills nav is on; the library lists every attribute with a price", async () => {
+  assert.equal(await nickPage.getAttribute('#nav a[data-nav="skills"]', "class"), "on");
+  const n = await nickPage.evaluate(() => Rubric.ATTRIBUTES.length);
+  const rows = await nickPage.$$eval(".sk-table tbody tr:not(.sk-cat)", (t) => t.length);
+  assert.equal(rows, n);
+  assert.match(await nickPage.textContent(".sk-table"), /100% ATK damage\s*100/);
+  await shot(nickPage, "sk-01-library");
+});
+
+await step("the pricer prices a 3-target stun with a 60% chance", async () => {
+  await nickPage.click('a[href="#/skills/pricer"]');
+  await nickPage.waitForSelector("#pa");
+  await nickPage.selectOption("#pa", "stun");
+  await nickPage.selectOption("#pt", "front-enemies");
+  await nickPage.fill("#ph", "60"); await nickPage.press("#ph", "Tab");
+  // 100 × (1 + 0.5 × 2) × 0.6 × 0.85 = 102
+  await until(async () => /^102\b/.test((await nickPage.textContent(".sk-big .num")).trim()));
+  await shot(nickPage, "sk-02-pricer");
+});
+
+await step("targets & timing and example pages render", async () => {
+  await nickPage.click('a[href="#/skills/timing"]');
+  await nickPage.waitForSelector(".sk-stars");
+  assert.equal(await nickPage.$$eval(".sk-star", (s) => s.length), 5);
+  await shot(nickPage, "sk-03-timing");
+  await nickPage.click('a[href="#/skills/examples"]');
+  await nickPage.waitForSelector(".sk-kit");
+  assert.equal(await nickPage.$$eval(".sk-kit", (s) => s.length), 4);
+  assert.match(await nickPage.textContent(".sk-kit:last-child"), /too strong/);
+  await shot(nickPage, "sk-04-examples");
+});
+
+await step("Erik proposes an attribute; it lands on the Attributes tab and in the log", async () => {
+  await erikPage.goto(URL0 + "/proposals");
+  await erikPage.waitForSelector("#pf");
+  await erikPage.fill("#pfn", "Mark for death");
+  await erikPage.selectOption("#pfc", "debuff");
+  await erikPage.fill("#pfd", "Marked enemies take 20% more damage from every source for 2 turns.");
+  await erikPage.fill("#pfe", "Skill 3: 180% ATK, then mark the target");
+  await erikPage.click("#pf button[type=submit]");
+  await erikPage.waitForSelector("#attr-a0001");
+  const rows = google.tab("Attributes");
+  assert.deepEqual(rows[0].slice(0, 4), ["ID", "Name", "Category", "Description"]);
+  assert.equal(rows[1][0], "a0001"); assert.equal(rows[1][1], "Mark for death"); assert.equal(rows[1][2], "debuff"); assert.equal(rows[1][5], ERIK);
+  const log = google.tab("Log").at(-1);
+  assert.equal(log[3], "Skills"); assert.match(log[6], /Proposed the attribute "Mark for death" \(a0001\)/); assert.equal(log[7], "#/skills/attr/a0001");
+  assert.match(await erikPage.textContent("#attr-a0001"), /Waiting for a weight/);
+  await shot(erikPage, "sk-05-proposed");
+});
+
+await step("the API refuses a proposal with no description or a bad category", async () => {
+  assert.equal((await N("POST", "/api/attributes", { name: "x", category: "debuff", description: "" })).status, 400);
+  assert.equal((await N("POST", "/api/attributes", { name: "x", category: "nope", description: "y" })).status, 400);
+});
+
+await step("Nick follows the sitelog link, edits it, then Erik withdraws a second one", async () => {
+  await nickPage.goto("http://localhost:8080/ahsvault/#/log");
+  await nickPage.waitForSelector(".lg-area.a-skills");
+  await nickPage.click('.lg-sum a[href="#/skills/attr/a0001"]');
+  await nickPage.waitForSelector("#attr-a0001.focus");
+  await nickPage.click('[data-edit="a0001"]');
+  assert.equal(await nickPage.inputValue("#pfn"), "Mark for death");
+  await nickPage.fill("#pfd", "Marked enemies take 15% more damage from every source for 2 turns.");
+  await nickPage.click("#pf button[type=submit]");
+  await until(() => google.tab("Attributes")[1][3].startsWith("Marked enemies take 15%"));
+  assert.equal(google.tab("Attributes")[1][7], NICK);
+  await E("POST", "/api/attributes", { name: "Echo", category: "other", description: "Repeats the last skill at half power." });
+  await erikPage.goto(URL0 + "/proposals"); await erikPage.reload();
+  await erikPage.waitForSelector('[data-withdraw="a0002"]');
+  await erikPage.click('[data-withdraw="a0002"]');
+  await erikPage.click("#confirm button[value=ok]");
+  await erikPage.waitForSelector(".sk-gone");
+  assert.ok(google.tab("Attributes")[2][9], "withdrawn time is set");
+  assert.equal((await E("PUT", "/api/attributes/a0002", { name: "again" })).status, 409);
+});
+
+await step("a priced attribute shows as in the library", async () => {
+  await nickPage.evaluate(() => {
+    const a = { id: "markForDeath", source: "custom", proposal: "a0001", cat: "debuff", label: "Debuff: marked", rationale: "Priced like −DEF for all damage sources.",
+      params: [{ k: "amt", label: "% more damage", def: 15, min: 5, max: 50 }, { k: "turns", label: "turns", def: 2, min: 1, max: 4 }],
+      chance: true, value: (p) => p.amt / 100 * 100 * p.turns * 0.8, text: (p) => `+${p.amt}% damage taken for ${p.turns} turns` };
+    Rubric.ATTRIBUTES.push(a); Rubric.ATTR[a.id] = a;
+  });
+  await nickPage.goto(URL0 + "/library"); await nickPage.goto(URL0 + "/proposals");
+  await nickPage.waitForSelector("#attr-a0001 .sk-price");
+  assert.match(await nickPage.textContent("#attr-a0001"), /Priced · in the library/);
+  assert.match(await nickPage.textContent("#attr-a0001 .sk-price"), /24 PP/);
+  await shot(nickPage, "sk-06-priced");
+});
+
+await step("phone layout", async () => {
+  await nickPage.setViewportSize({ width: 390, height: 844 });
+  await nickPage.goto(URL0 + "/examples");
+  await nickPage.waitForSelector(".sk-kit");
+  const over = await nickPage.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  assert.ok(over <= 0, "no sideways scroll, got " + over);
+  await shot(nickPage, "sk-07-phone");
+});
+
+await step("no page errors", async () => { for (const p of pages) assert.deepEqual(p.errors, [], p.errors.join("\n")); });
+
+await browser.close();
+workerServer.close(); pageServer.close();
+console.log(failures ? `\n${failures} failed` : "\nall passed");
+process.exit(failures ? 1 : 0);

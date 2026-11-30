@@ -75,7 +75,7 @@ Sheet's **Tasks** tab:
   latest 300 messages; the whole history stays on the tab.
 - **Log:** one row per change made through the site:
   `At · By · Name · Area · Action · Target · Summary · Link · Drive`.
-  - Area is Characters, Art, Narration, Storymap or Tasks.
+  - Area is Characters, Art, Narration, Storymap, Tasks or Skills.
   - Link is the vault page that was changed (for example `#/c/c001` or
     `#/tasks/card/t0003`).
   - Drive is the uploaded file, for art.
@@ -85,6 +85,43 @@ Sheet's **Tasks** tab:
   session. Anyone signed in before this was added should sign out and back in
   once to show their name instead of their email.
 - Both tabs are added to the Sheet automatically on first use.
+
+## Skills rubric (`ahsvault/rubric.js`, the Sheet's Attributes tab)
+
+The Skills tab scores hero kits so every hero lands near a target set by its
+star level, while any single skill can still be unusual.
+
+- **Where the weights come from:** the web game's archetype balance sheet
+  (`ahsummoners/docs/balance-sheet.html`), and nothing else. Its rules:
+  - Everything is counted in one currency.
+  - Heals are priced per output type.
+  - Buffs get assist credit.
+  - Action-bar pushes are capped at 60% of a turn.
+  - Poison is damage.
+  - Boards are full 7 v 7.
+- **The unit:** 1 PP (power point) is 1% ATK of damage on one enemy, so an
+  ordinary hit is 100 PP.
+- **Scoring a kit:**
+  1. Each effect is priced as attribute value × targeting weight × how often
+     its condition is on × chance to land.
+  2. Cooldowns become each skill's share of turns. Every turn the hero uses
+     its best ready skill.
+  3. Passives are priced per turn, and positionals at 90%.
+  4. Power is the kit's value per turn against the yardstick 3★ kit, which is
+     Power 100.
+- **Star targets:** 1★ 70, 2★ 85, 3★ 100, 4★ 115, 5★ 130, each ±6%.
+  - 1★ heroes field skill 1 only, 2★ skills 1–2, and 3★ and up all three.
+  - Skill 2 has a 2–4 turn cooldown and skill 3 a 4–7 turn cooldown.
+- **Tuning:** every tunable (the `K` table, `SHELF`, targeting, conditions,
+  triggers) sits at the top of `rubric.js`. Bump `VERSION` when weights change.
+- **New attributes:**
+  - Anyone can propose one on Skills › Proposals. It lands on the Attributes
+    tab: `ID · Name · Category · Description · Example · Proposed By ·
+    Proposed · Updated By · Updated · Withdrawn`.
+  - It can't be used in a kit until it has been priced and added to
+    `ATTRIBUTES` in `rubric.js`, with `source: "custom"`,
+    `proposal: "<id>"` and a `rationale`.
+  - The page then shows the proposal as "in the library" with its price.
 
 ## Storymap (`storymap.json`)
 
@@ -220,7 +257,7 @@ click **Deploy**. Two things avoid stale copies:
 
 ## Testing locally
 
-`test/e2e.mjs` (plus `storymap-e2e.mjs`, `tasks-e2e.mjs` and `chat-log-e2e.mjs`) runs the Worker and the page against a fake Google
+`test/e2e.mjs` (plus `storymap-e2e.mjs`, `tasks-e2e.mjs`, `chat-log-e2e.mjs` and `skills-e2e.mjs`) runs the Worker and the page against a fake Google
 (`test/mock-google.mjs`) in headless Chromium. It covers setup, sign-in
 refusals, characters, spritesheet upload, renames and narration:
 
