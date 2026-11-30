@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-11-30.3";
+  const VERSION = "2026-11-30.4";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -70,6 +70,7 @@
     critMult: 0.5,       // a crit adds +50% damage
     statusPressure: 30,  // PP of buffs/debuffs thrown at one hero per turn (what accuracy and resistance move)
     horizon: 6,          // own turns left in a fight, on average (for permanent effects)
+    maxGoal: 2,          // a fully levelled kit's target is this × its level-1 target (5★: 130 → 260)
   };
 
   // Star shelf: a kit's target relative to an ordinary 3★ (the game's shelf curve).
@@ -466,8 +467,9 @@
   //   - A chance opens at 50% and reaches 100% at max.
   //   - The game grows damage a flat 10 points a rung on ATK/DEF and 5 on a
   //     health pool. That doubles a 20% heal by max level while a 100% hit
-  //     grows ×1.5, so the standard ladder here grows every number by 10% of
-  //     its level-1 value a rung instead (the same +10 on a 100% hit).
+  //     grows ×1.5, so the standard ladder here grows every number by the same
+  //     share of its level-1 value a rung. That share is solved per star level
+  //     so the yardstick kit reaches exactly K.maxGoal × its level-1 Power.
   // A skill's `levels` is its list of rungs; each rung is a list of changes:
   //   { e: <effect index>, k: <param>, add: <n> }   grow a number
   //   { e: <effect index>, chance: <n> }           raise the chance to land
@@ -487,7 +489,7 @@
   // Which numbers grow: an attribute's `ladder` keys, else its first parameter.
   const ladderOf = (a) => a.ladder || (stdStep(a) ? [a.params[0].k] : []);
   const roundStep = (x) => (Math.abs(x) >= 10 ? Math.round(x) : Math.round(x * 2) / 2) || (x > 0 ? 0.5 : 0);
-  function autoLadder(skill, slot) {
+  function autoLadder(skill, slot, f = 0.1) {
     const n = RUNGS[slot] || 0, cd = slot === "s1" ? 0 : 2, grow = n - cd;
     const effs = (skill && skill.effects) || [];
     const rungs = [];
@@ -499,7 +501,7 @@
         for (const k of ladderOf(a)) {
           const d = a.params.find((x) => x.k === k);
           const base = e.params && e.params[k] !== undefined && e.params[k] !== "" ? Number(e.params[k]) : d ? d.def : 0;
-          if (base > 0) ch.push({ e: j, k, add: roundStep(base * 0.1) });
+          if (base > 0) ch.push({ e: j, k, add: roundStep(base * f) });
         }
         if (a.chance && chanceOf(e) < 100) ch.push({ e: j, chance: (100 - chanceOf(e)) / grow });
       });
@@ -508,9 +510,9 @@
     for (let i = 0; i < cd; i++) rungs.push([{ cooldown: -1 }]);
     return rungs;
   }
-  function skillAt(skill, slot, level) {
+  function skillAt(skill, slot, level, f) {
     if (!skill) return { skill, rungs: [], applied: 0 };
-    const rungs = Array.isArray(skill.levels) ? skill.levels : autoLadder(skill, slot);
+    const rungs = Array.isArray(skill.levels) ? skill.levels : autoLadder(skill, slot, f);
     const n = level === "max" ? rungs.length : Math.max(0, Math.min(rungs.length, Number(level) - 1));
     const out = { ...skill, cooldown: Number(skill.cooldown) || 0, effects: (skill.effects || []).map((e) => ({ ...e, params: { ...(e.params || {}) } })) };
     for (const r of rungs.slice(0, n)) for (const c of r) {
@@ -527,9 +529,10 @@
     }
     return { skill: out, rungs, applied: n };
   }
-  function kitAt(kit, level) {
+  function kitAt(kit, level, f) {
+    const step = f === undefined ? rungShare(kit.stars) : f;
     const skills = {};
-    for (const [s, sk] of Object.entries(kit.skills || {})) skills[s] = skillAt(sk, s, level).skill;
+    for (const [s, sk] of Object.entries(kit.skills || {})) skills[s] = skillAt(sk, s, level, step).skill;
     return { ...kit, skills };
   }
 
@@ -568,15 +571,24 @@
     positional: { name: "Hold the line", effects: [{ attr: "statDef", params: { amt: 10 }, target: "self" }] },
   };
   const yardstickPT = () => rawKit(YARDSTICK).perTurn;
-  // How much the yardstick grows from level 1 to max: every kit's max-level target.
-  // Counted over the skills a star level fields, since a 1★ (skill 1 only) has
-  // no cooldowns to shorten.
-  const gainCache = {};
-  function levelGain(stars = 3) {
+  // The standard rung, as a share of each number's level-1 value, that makes
+  // the yardstick (fielding the skills this star level gets) reach exactly
+  // K.maxGoal × its level-1 Power. Found by bisection; cached per star level.
+  const shareCache = {};
+  function rungShare(stars = 3) {
     const st = Number(stars) || 3;
-    if (!gainCache[st]) { const y = { ...YARDSTICK, stars: st }; gainCache[st] = rawKit(kitAt(y, "max")).perTurn / rawKit(y).perTurn; }
-    return gainCache[st];
+    if (shareCache[st] === undefined) {
+      const y = { ...YARDSTICK, stars: st }, base = rawKit(y).perTurn;
+      let lo = 0, hi = 2;
+      for (let i = 0; i < 40; i++) {
+        const mid = (lo + hi) / 2;
+        if (rawKit(kitAt(y, "max", mid)).perTurn / base < K.maxGoal) lo = mid; else hi = mid;
+      }
+      shareCache[st] = (lo + hi) / 2;
+    }
+    return shareCache[st];
   }
+  const levelGain = () => K.maxGoal;
 
   function scoreAt(kit, level) {
     const lk = kitAt(kit, level);
@@ -608,7 +620,7 @@
       const S = s.toUpperCase();
       if (!sk || !(sk.effects || []).length) { warnings.push(`${S} has no effects yet`); continue; }
       if (s !== "s1" && (cd < rule.min || cd > rule.max)) warnings.push(`${S} cooldown ${cd} at level 1 is outside the ${rule.label} range`);
-      const lad = skillAt(sk, s, "max");
+      const lad = skillAt(sk, s, "max", rungShare(min.stars));
       if (Array.isArray(sk.levels)) {
         if (lad.rungs.length !== RUNGS[s]) warnings.push(`${S} has ${lad.rungs.length} rungs; the standard is ${RUNGS[s]}`);
         if (s !== "s1") {
@@ -648,9 +660,9 @@
       skills: {
         s1: { name: "Mend", cooldown: 0, effects: [{ attr: "heal", params: { pct: 18 }, target: "lowest-ally" }, { attr: "damage", params: { mult: 30 }, target: "enemy" }] },
         s2: { name: "Wellspring", cooldown: 4, effects: [{ attr: "hot", params: { pct: 6, turns: 2 }, target: "all-allies" }] },
-        s3: { name: "Absolution", cooldown: 6, effects: [{ attr: "heal", params: { pct: 15 }, target: "all-allies" }, { attr: "cleanse", params: { count: 1 }, target: "all-allies" }] },
+        s3: { name: "Absolution", cooldown: 6, effects: [{ attr: "heal", params: { pct: 20 }, target: "all-allies" }, { attr: "cleanse", params: { count: 1 }, target: "all-allies" }] },
       },
-      passive: { name: "Devotion", trigger: "turn-start", effects: [{ attr: "shield", params: { pct: 5 }, target: "lowest-ally" }] },
+      passive: { name: "Devotion", trigger: "turn-start", effects: [{ attr: "shield", params: { pct: 3 }, target: "lowest-ally" }] },
       positional: { name: "Sanctuary", effects: [{ attr: "statDef", params: { amt: 10 }, target: "self" }] } },
     { name: "5★ glass cannon (too strong)", stars: 5,
       skills: {
@@ -683,5 +695,5 @@
   ];
 
   window.Rubric = { VERSION, K, SHELF, SLOTS_BY_STARS, COOLDOWN, TARGETS, CONDITIONS, TRIGGERS, ATTRIBUTES: Object.values(ATTR), ATTR, CATEGORIES,
-    scoreEffect, scoreSkill, usageShares, scoreKit, scoreAt, rawKit, kitAt, skillAt, autoLadder, RUNGS, levelGain, YARDSTICK, EXAMPLES, yardstickPT };
+    scoreEffect, scoreSkill, usageShares, scoreKit, scoreAt, rawKit, kitAt, skillAt, autoLadder, RUNGS, levelGain, rungShare, YARDSTICK, EXAMPLES, yardstickPT };
 })();

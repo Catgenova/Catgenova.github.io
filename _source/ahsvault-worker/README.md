@@ -111,14 +111,24 @@ star level, while any single skill can still be unusual.
      Power 100.
 - **Star targets:** 1★ 70, 2★ 85, 3★ 100, 4★ 115, 5★ 130, each ±6%.
 - **Skill levels:** every kit is scored at level 1 and at max level, and each
-  end has its own target. The max-level target is the level-1 target × how
-  much the yardstick grows over the skills that star level fields.
+  end has its own target. The max-level target is double the level-1 target
+  (`K.maxGoal`), so a 5★ aims for 130 and 260. The standard rung size is
+  solved per star level so the yardstick kit lands on exactly double.
   - Skill 1 has 5 rungs, skill 2 has 6 and skill 3 has 7. Passives and
     positionals don't level.
   - Skills 2 and 3 end with two −1 cooldown rungs.
   - A chance to land opens at 50% and reaches 100% at max.
-  - The standard ladder grows each number 10% of its level-1 value a rung.
-    A skill can carry its own `levels`, which are checked against these rules.
+  - The standard ladder grows each number by the same share of its level-1
+    value a rung (about 19% for 3★ and up, 22.5% for 1–2★). A skill can
+    carry its own `levels`, which are checked against these rules.
+- **Kit builder** (Skills › Kit builder, `#/skills/builder/<charId>`):
+  - Edit skills 1–3, the passive and the positional: effects from the
+    library, numbers, targets, conditions, chances, cooldowns and triggers.
+  - Two number lines show Power at level 1 and at max level against that
+    star level's goals, coloured by part.
+  - Saving writes one row per hero to the Sheet's Kits tab:
+    `Character ID · Character · Stars · Kit (JSON) · Power L1 · Power Max ·
+    Rubric · Updated By · Updated`.
 - **Hero-specific mechanics:** most break into library pieces (a trigger, a
   condition and generic effects). Only what's left over gets its own weight:
   propose it on the Skills page, naming the hero, and it's priced like any

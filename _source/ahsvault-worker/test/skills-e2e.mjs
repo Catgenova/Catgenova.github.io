@@ -89,17 +89,17 @@ const nickPage = await open(nick), erikPage = await open(erik);
 const URL0 = "http://localhost:8080/ahsvault/#/skills";
 
 await step("the rubric scores its own examples as labelled", async () => {
-  await nickPage.goto(URL0);
+  await nickPage.goto(URL0 + "/library");
   await nickPage.waitForSelector(".sk-table");
   const r = await nickPage.evaluate(() => Rubric.EXAMPLES.map((k) => [k.name, Rubric.scoreKit(k).verdict, Math.round(Rubric.scoreKit(k).power)]));
   assert.equal(r[0][2], 100, "the yardstick is Power 100");
   assert.deepEqual(r.map((x) => x[1]), ["in band", "in band", "in band", "over", "over", "under"]);
   const mx = await nickPage.evaluate(() => Rubric.EXAMPLES.slice(0, 3).map((k) => Rubric.scoreKit(k).max.verdict));
   assert.deepEqual(mx, ["in band", "in band", "in band"], "balanced at max level too");
-  // The standard ladder: S1 100% → 150% at level 6; S3's chance 50% → 100%, cooldown 6 → 4.
-  const y = await nickPage.evaluate(() => [Rubric.skillAt(Rubric.YARDSTICK.skills.s1, "s1", "max").skill.effects[0].params.mult,
-    Rubric.skillAt(Rubric.YARDSTICK.skills.s3, "s3", "max").skill.effects[1].chance, Rubric.skillAt(Rubric.YARDSTICK.skills.s3, "s3", "max").skill.cooldown]);
-  assert.deepEqual(y, [150, 100, 4]);
+  // Max-level goal is exactly double; S3's chance 50% → 100%, cooldown 6 → 4.
+  const y = await nickPage.evaluate(() => { const k = Rubric.kitAt(Rubric.YARDSTICK, "max"); const s = Rubric.scoreKit(Rubric.YARDSTICK);
+    return [Math.round(s.max.target), Math.round(s.max.power), k.skills.s3.effects[1].chance, k.skills.s3.cooldown, Math.round(Rubric.scoreAt({ ...Rubric.YARDSTICK, stars: 5 }, "max").target)]; });
+  assert.deepEqual(y, [200, 199, 100, 4, 260]);
 });
 
 await step("Skills nav is on; the library lists every attribute with a price", async () => {
@@ -219,6 +219,71 @@ await step("phone layout", async () => {
   const wide = await nickPage.evaluate(() => [...document.querySelectorAll(".sk-main *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest(".scroll")).slice(0, 5).map((e) => e.className || e.tagName));
   assert.ok(over <= 0, "no sideways scroll, got " + over + " " + wide.join(","));
   await shot(nickPage, "sk-07-phone");
+});
+
+await step("builder: a 5★ hero shows goals of 130 and 260, and scores live", async () => {
+  await nickPage.setViewportSize({ width: 1280, height: 860 });
+  await nickPage.goto(URL0 + "/builder/c001");
+  await nickPage.waitForSelector(".bl-line");
+  const goals = await nickPage.$$eval(".bl-goal i", (g) => g.map((x) => x.textContent));
+  assert.deepEqual(goals, ["130", "260"]);
+  assert.equal(await nickPage.$$eval(".bl-part.off", (x) => x.length), 0);
+  const before = await nickPage.textContent(".bl-line .bl-big b");
+  await nickPage.fill('.bl-part[data-part="s1"] [data-p="mult"]', "180");
+  await until(async () => (await nickPage.textContent(".bl-line .bl-big b")) !== before);
+  // Build skill 3: a big hit plus a 50% stun; a passive; a positional.
+  await nickPage.fill('.bl-part[data-part="s3"] .bl-name', "Shatter");
+  await nickPage.click('.bl-part[data-part="s3"] [data-add]');
+  await nickPage.fill('.bl-part[data-part="s3"] [data-p="mult"]', "300");
+  await nickPage.click('.bl-part[data-part="s3"] [data-add]');
+  await nickPage.selectOption('.bl-part[data-part="s3"] .bl-eff[data-i="1"] [data-e="attr"]', "stun");
+  assert.equal(await nickPage.inputValue('.bl-part[data-part="s3"] .bl-eff[data-i="1"] [data-e="chance"]'), "50");
+  assert.match(await nickPage.textContent('.bl-part[data-part="s3"] [data-out="s3:1"]'), /stun for 1 turn/);
+  await nickPage.click('.bl-part[data-part="passive"] [data-add]');
+  await nickPage.selectOption('.bl-part[data-part="passive"] [data-f="trigger"]', "when-hit");
+  assert.match(await nickPage.textContent('[data-cdmax="s3"]'), /→ 4 at level 8/);
+  await shot(nickPage, "sk-08-builder");
+  const shown = await nickPage.textContent(".bl-line .bl-big b");
+  assert.ok(Number(shown.replace(/,/g, "")) > 100, "a 180% skill 1 kit scores > 100, got " + shown);
+  await nickPage.evaluate(() => scrollTo(0, 0));
+  await shot(nickPage, "sk-08b-builder-top");
+});
+
+await step("builder: saving puts the kit on the Kits tab and in the log; reopening loads it", async () => {
+  await nickPage.click("#blsave");
+  await until(() => google.tab("Kits") && google.tab("Kits")[1]);
+  const row = google.tab("Kits")[1];
+  assert.equal(row[0], "c001"); assert.equal(row[1], "Aniani"); assert.equal(row[2], 5);
+  const kit = JSON.parse(row[3]);
+  assert.equal(kit.skills.s3.name, "Shatter"); assert.equal(kit.skills.s3.effects[1].attr, "stun"); assert.equal(kit.passive.trigger, "when-hit");
+  assert.ok(row[4] > 0 && row[5] > row[4]);
+  const log = google.tab("Log").at(-1);
+  assert.match(log[6], /Built Aniani's kit \(Power [\d.]+ at level 1, [\d.]+ at max\)/); assert.equal(log[7], "#/skills/builder/c001");
+  await until(async () => (await nickPage.textContent("#blsave")) === "Saved");
+  await erikPage.goto(URL0 + "/builder/c001");
+  await erikPage.waitForSelector(".bl-line");
+  assert.equal(await erikPage.inputValue('.bl-part[data-part="s3"] .bl-name'), "Shatter");
+  assert.match(await erikPage.textContent("#blstate"), /Saved by owner/);
+});
+
+await step("builder: a 1★ hero fields skill 1 only, with goals of 70 and 140", async () => {
+  await N("POST", "/api/characters", { name: "Pip", element: "wind", stars: 1, sect: "" });
+  await nickPage.goto(URL0 + "/builder"); await nickPage.reload();
+  await nickPage.waitForSelector("#blh");
+  const id = await nickPage.evaluate(() => [...document.querySelectorAll("#blh option")].find((o) => o.textContent.startsWith("Pip")).value);
+  await nickPage.selectOption("#blh", id);
+  await nickPage.waitForSelector('.bl-part[data-part="s2"].off');
+  assert.deepEqual(await nickPage.$$eval(".bl-goal i", (g) => g.map((x) => x.textContent)), ["70", "140"]);
+  assert.equal(await nickPage.$$eval(".bl-part.off", (x) => x.length), 2);
+});
+
+await step("builder on a phone", async () => {
+  await nickPage.setViewportSize({ width: 390, height: 844 });
+  await nickPage.goto(URL0 + "/builder/c001");
+  await nickPage.waitForSelector(".bl-line");
+  const over = await nickPage.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  assert.ok(over <= 0, "no sideways scroll, got " + over);
+  await shot(nickPage, "sk-09-builder-phone");
 });
 
 await step("no page errors", async () => { for (const p of pages) assert.deepEqual(p.errors, [], p.errors.join("\n")); });

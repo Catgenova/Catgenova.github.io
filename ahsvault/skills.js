@@ -4,7 +4,7 @@
 (function () {
   "use strict";
   let V, R, root = null, props = [], loaded = false, editing = null;
-  const SECTIONS = [["library", "Library"], ["pricer", "Price an effect"], ["timing", "Targets & timing"], ["levels", "Skill levels"], ["examples", "Example kits"], ["proposals", "Proposals"]];
+  const SECTIONS = [["builder", "Kit builder"], ["library", "Library"], ["pricer", "Price an effect"], ["timing", "Targets & timing"], ["levels", "Skill levels"], ["examples", "Example kits"], ["proposals", "Proposals"]];
   const CAT_NEW = ["damage", "heal", "buff", "debuff", "control", "tempo", "stat", "other"];
   const pricer = { attr: "damage", params: {}, target: "enemy", condition: "always", chance: 100 };
 
@@ -19,11 +19,11 @@
     V = window.Vault; R = window.Rubric;
     root = el;
     document.body.classList.add("wide");
-    const sec = SECTIONS.some(([k]) => k === opts.section) ? opts.section : opts.attr ? "proposals" : "library";
-    draw(sec, opts.attr);
+    const sec = SECTIONS.some(([k]) => k === opts.section) ? opts.section : opts.attr ? "proposals" : "builder";
+    draw(sec, opts.attr, opts.hero);
     if (sec === "proposals") loadProps(opts.attr);
   }
-  function unmount() { root = null; }
+  function unmount() { root = null; if (window.Builder) Builder.unmount(); }
 
   async function loadProps(focus) {
     try { props = (await V.api("/api/attributes")).attributes; loaded = true; }
@@ -32,10 +32,11 @@
   }
 
   let cur = "library";
-  function draw(sec, focus) {
+  function draw(sec, focus, hero) {
     if (!root) return;
     cur = sec;
-    const body = { library, pricer: pricerView, timing, levels, examples, proposals }[sec](focus);
+    if (window.Builder) Builder.unmount();
+    const body = sec === "builder" ? `<div id="blroot"></div>` : { library, pricer: pricerView, timing, levels, examples, proposals }[sec](focus);
     root.innerHTML = `<div class="sk">
       <div class="ab-bar">
         <span class="crumbs"><h1>Skills</h1><span class="sep">/</span><b>Scoring rubric</b></span>
@@ -52,6 +53,7 @@
         <div class="sk-main">${body}</div>
       </div>
     </div>`;
+    if (sec === "builder") Builder.mount(root.querySelector("#blroot"), { hero });
     wire(sec, focus);
   }
 
@@ -233,8 +235,8 @@
         <dt>Levels</dt><dd>Skill 1 has ${R.RUNGS.s1} rungs (levels 1–${R.RUNGS.s1 + 1}), skill 2 has ${R.RUNGS.s2} (1–${R.RUNGS.s2 + 1}), skill 3 has ${R.RUNGS.s3} (1–${R.RUNGS.s3 + 1}). Passives and positionals don't level.</dd>
         <dt>Cooldowns</dt><dd>Skills 2 and 3 open one turn slower than they'll end. Their last two rungs are −1 cooldown each.</dd>
         <dt>Chances</dt><dd>A chance to land opens at 50% and reaches 100% at max.</dd>
-        <dt>Growth</dt><dd>The standard ladder grows each number by 10% of its level-1 value a rung (+10 on a 100% hit). The web game used flat steps (+10 on any ATK number, +5 on any heal), which doubles a 20% heal while a 100% hit grows ×1.5.</dd>
-        <dt>Targets at max</dt><dd>Level-1 target × how much the yardstick grows over the same skills: ×${n1(R.levelGain(1))} for 1★ (skill 1 only), ×${n1(R.levelGain(2))} for 2★, ×${n1(R.levelGain(3))} for 3★ and up.</dd>
+        <dt>Growth</dt><dd>The standard ladder grows each number by the same share of its level-1 value a rung: ${Math.round(R.rungShare(3) * 1000) / 10}% for 3★ and up, ${Math.round(R.rungShare(1) * 1000) / 10}% for 1★ and 2★. That share is what makes the yardstick land on exactly double at max. The web game used flat steps (+10 on any ATK number, +5 on any heal), which doubles a 20% heal while a 100% hit grows ×1.5.</dd>
+        <dt>Targets at max</dt><dd>Double the level-1 target: a 5★ aims for ${Math.round(130)} at level 1 and ${Math.round(130 * R.K.maxGoal)} at max.</dd>
         <dt>Custom ladders</dt><dd>A skill can set its own rungs (any number may grow, a new effect can unlock at a level). It is checked against the rules above, and the kit still has to land in both bands.</dd>
       </dl>
       <h3>The yardstick, level by level</h3>

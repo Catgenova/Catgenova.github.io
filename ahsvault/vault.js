@@ -214,7 +214,7 @@
       if (page === "tasks") return Tasks.mount(app, a === "new" ? { newFor: b || "" } : a === "card" ? { open: b } : {});
       if (page === "chat") return Chat.mount(app);
       if (page === "log") return Sitelog.mount(app);
-      if (page === "skills") return Skills.mount(app, a === "attr" ? { attr: b } : { section: a });
+      if (page === "skills") return Skills.mount(app, a === "attr" ? { attr: b } : { section: a, hero: a === "builder" ? b : "" });
       location.hash = "#/";
     } catch (e) {
       if (!session) return;

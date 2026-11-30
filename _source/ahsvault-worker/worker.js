@@ -24,6 +24,8 @@
 //   GET  /api/attributes            proposed skill attributes (the Sheet's Attributes tab)
 //   POST /api/attributes            { name, category, hero?, description, example } -> new proposal
 //   PUT  /api/attributes/<id>       { name?, category?, hero?, description?, example?, withdrawn? }
+//   GET  /api/kits                  every saved skill kit (the Sheet's Kits tab)
+//   PUT  /api/kits/<charId>         { kit, power, powerMax, rubric } -> save that hero's kit
 //   GET  /api/storymap              the Storymap board (storymap.json in Drive)
 //   POST /api/storymap              { items: [...], comments: [...] } merged item by item
 //
@@ -41,7 +43,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-11-30 skill-attributes-hero";
+const BUILD = "2026-11-30 kit-builder";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -176,6 +178,8 @@ async function route(request, env, url) {
   if (parts[0] === "attributes" && parts.length === 1 && method === "GET") return json(await listAttributes(g));
   if (parts[0] === "attributes" && parts.length === 1 && method === "POST") return json(await proposeAttribute(g, await request.json(), user), 201);
   if (parts[0] === "attributes" && parts.length === 2 && method === "PUT") return json(await updateAttribute(g, parts[1], await request.json(), user));
+  if (parts[0] === "kits" && parts.length === 1 && method === "GET") return json(await listKits(g));
+  if (parts[0] === "kits" && parts.length === 2 && method === "PUT") return json(await saveKit(g, parts[1], await request.json(), user));
   if (parts[0] === "storymap" && parts.length === 1 && method === "GET") return json(await getStorymap(g));
   if (parts[0] === "storymap" && parts.length === 1 && method === "POST") {
     return json(await saveStorymap(g, await request.json(), user));
@@ -1126,6 +1130,48 @@ async function updateAttribute(g, id, body, user) {
     summary: `${body.withdrawn ? "Withdrew" : "Edited"} the attribute proposal "${a.name}" (${a.id})`, link: `#/skills/attr/${a.id}` });
   const { row, ...out } = a;
   return { attribute: out };
+}
+
+// ------------------------------------------------------------------ kits
+//
+// One row per hero: the kit as JSON (skills 1–3, passive, positional, in
+// ahsvault/rubric.js's format) plus its scores when it was saved, so the
+// Sheet (and the Unity side) can read both without running the rubric.
+
+export const KIT_COLS = ["Character ID", "Character", "Stars", "Kit", "Power L1", "Power Max", "Rubric", "Updated By", "Updated"];
+const KIT_MAX = 45000; // a Sheets cell holds 50,000 characters
+
+async function readKits(g) {
+  await ensureTab(g, "Kits", KIT_COLS);
+  const [rows] = await g.sheetsGet(["Kits!A2:I"]);
+  return rows.map((r, i) => ({
+    char: String(cell(r[0])), name: String(cell(r[1])), stars: Number(r[2]) || 0, kit: String(cell(r[3])),
+    power: Number(r[4]) || 0, powerMax: Number(r[5]) || 0, rubric: String(cell(r[6])), updatedBy: String(cell(r[7])), updated: String(cell(r[8])), row: i + 2,
+  })).filter((k) => k.char);
+}
+
+async function listKits(g) {
+  const kits = await readKits(g);
+  return { kits: kits.map(({ row, kit, ...k }) => { let parsed = null; try { parsed = JSON.parse(kit); } catch { /* left null */ } return { ...k, kit: parsed }; }) };
+}
+
+async function saveKit(g, charId, body, user) {
+  body = body || {};
+  const [{ characters }, kits] = await Promise.all([readAll(g), readKits(g)]);
+  const c = characters.find((o) => o.id === charId);
+  if (!c) throw new HttpError(404, "no character " + charId);
+  const kit = body.kit;
+  if (!kit || typeof kit !== "object" || typeof kit.skills !== "object") throw new HttpError(400, "send the kit as { skills, passive, positional }");
+  const text = JSON.stringify(kit);
+  if (text.length > KIT_MAX) throw new HttpError(413, "that kit is too big to save");
+  const round = (x) => (Number.isFinite(Number(x)) ? Math.round(Number(x) * 10) / 10 : "");
+  const row = [c.id, c.name, Number(kit.stars) || Number(c.stars) || "", text, round(body.power), round(body.powerMax), String(body.rubric || "").slice(0, 40), user, now()];
+  const had = kits.find((k) => k.char === c.id);
+  if (had) await g.sheetsUpdate([{ range: `Kits!A${had.row}:I${had.row}`, values: [row] }]);
+  else await g.sheetsAppend("Kits!A:I", [row]);
+  await logChange(g, { area: "Skills", action: had ? "edited kit" : "built kit", target: c.id,
+    summary: `${had ? "Edited" : "Built"} ${c.name}'s kit (Power ${row[4]} at level 1, ${row[5]} at max)`, link: `#/skills/builder/${c.id}` });
+  return { kit: { char: c.id, name: c.name, stars: row[2], kit, power: row[4], powerMax: row[5], rubric: row[6], updatedBy: user, updated: row[8] } };
 }
 
 // ------------------------------------------------------------------ storymap
