@@ -20,7 +20,7 @@ pere.games/ahsvault  ──(Google sign-in, approved emails only)──▶  Work
 AH Summoners/
   AH Summoners Data               Google Sheet, tabs:
                                     Characters  ID · Name · Element · Class · Stars · Sect · Skill 1-3 ·
-                                                Positional Passive · Hero Passive · Created By · Updated
+                                                Positional Passive · Hero Passive · Created By · Updated · Lore (up to 10,000 characters)
                                     Scenes      Stage · Phase (pre/post) · L1 L2 L3 R1 R2 R3 · Comments · Submitted By · Updated
                                     Lines       Stage · Phase · # · Speaker · Text
   Characters/

@@ -54,9 +54,10 @@ export const PHASES = ["pre", "post"];
 // Sheet columns. The app writes these headers when it creates the Sheet and
 // reads columns by position, so add new columns only at the end.
 export const CHAR_COLS = ["ID", "Name", "Element", "Class", "Stars", "Sect", "Skill 1", "Skill 2", "Skill 3",
-  "Positional Passive", "Hero Passive", "Created By", "Updated"];
+  "Positional Passive", "Hero Passive", "Created By", "Updated", "Lore"];
 const CHAR_KEYS = ["id", "name", "element", "class", "stars", "sect", "skill1", "skill2", "skill3",
-  "positionalPassive", "heroPassive", "createdBy", "updated"];
+  "positionalPassive", "heroPassive", "createdBy", "updated", "lore"];
+export const LORE_MAX = 10000;
 export const SCENE_COLS = ["Stage", "Phase", ...SCENE_SLOTS, "Comments", "Submitted By", "Updated"];
 export const LINE_COLS = ["Stage", "Phase", "#", "Speaker", "Text"];
 const MAX_LINES = 60;
@@ -534,6 +535,11 @@ function cleanCharacter(input, existing = {}) {
   for (const k of ["name", "sect", "skill1", "skill2", "skill3", "positionalPassive", "heroPassive"]) {
     if (input[k] !== undefined) c[k] = str(input[k], k === "name" ? 60 : 2000);
   }
+  if (input.lore !== undefined) {
+    const lore = String(input.lore === null ? "" : input.lore).replace(/\s+$/, "");
+    if (lore.length > LORE_MAX) throw new HttpError(400, `Lore is limited to ${LORE_MAX.toLocaleString("en-US")} characters (this is ${lore.length.toLocaleString("en-US")})`);
+    c.lore = lore;
+  }
   if (input.element !== undefined) {
     const e = str(input.element).toLowerCase();
     if (e && !ELEMENTS.includes(e)) throw new HttpError(400, "element must be one of " + ELEMENTS.join(", "));
@@ -555,7 +561,7 @@ function cleanCharacter(input, existing = {}) {
 
 async function readAll(g) {
   await g.setup();
-  const [chars, scenes, lines] = await g.sheetsGet(["Characters!A2:M", "Scenes!A2:K", "Lines!A2:E"]);
+  const [chars, scenes, lines] = await g.sheetsGet(["Characters!A2:N", "Scenes!A2:K", "Lines!A2:E"]);
   return {
     characters: chars.filter((r) => r[0]).map(rowToChar),
     scenes: scenes.filter((r) => r[0]).map((r) => ({
@@ -604,7 +610,7 @@ async function createCharacter(g, input, user) {
   if (characters.some((o) => o.name.toLowerCase() === c.name.toLowerCase())) throw new HttpError(409, `There is already a character named ${c.name}`);
   c.updated = now();
   const folder = await g.createFolder(fileBase(c), g.cfg.charsId, { ahsvault: "charfolder", char: c.id });
-  await g.sheetsAppend("Characters!A:M", [charToRow(c)]);
+  await g.sheetsAppend("Characters!A:N", [charToRow(c)]);
   const bits = [c.element, c.stars ? c.stars + "★" : "", c.sect].filter(Boolean).join(", ");
   await logChange(g, { area: "Characters", action: "created", target: c.id, summary: `Created ${c.name}${bits ? ` (${bits})` : ""}`, link: `#/c/${c.id}` });
   return { character: c, folderId: folder.id };
@@ -623,7 +629,9 @@ async function updateCharacter(g, id, input) {
   const c = cleanCharacter(input, old);
   if (data.characters.some((o) => o.id !== id && o.name.toLowerCase() === c.name.toLowerCase())) throw new HttpError(409, `There is already a character named ${c.name}`);
   c.updated = now();
-  const writes = [{ range: `Characters!A${idx + 2}:M${idx + 2}`, values: [charToRow(c)] }];
+  const writes = [{ range: `Characters!A${idx + 2}:N${idx + 2}`, values: [charToRow(c)] }];
+  // Sheets made before Lore existed get its header the first time it's written.
+  if (input.lore !== undefined) writes.push({ range: "Characters!N1", values: [["Lore"]] });
 
   if (c.name !== old.name) {
     // Keep file names and the narration in step with the new name.
@@ -643,7 +651,7 @@ async function updateCharacter(g, id, input) {
   }
   await g.sheetsUpdate(writes);
   const FIELD = { element: "element", class: "class", stars: "stars", sect: "sect", skill1: "skill 1", skill2: "skill 2", skill3: "skill 3",
-    positionalPassive: "positional passive", heroPassive: "hero passive" };
+    positionalPassive: "positional passive", heroPassive: "hero passive", lore: "lore" };
   const changed = Object.keys(FIELD).filter((k) => String(cell(old[k])) !== String(cell(c[k]))).map((k) => FIELD[k]);
   if (c.name !== old.name || changed.length) {
     const head = c.name !== old.name ? `Renamed ${old.name} → ${c.name}` : `Edited ${c.name}`;

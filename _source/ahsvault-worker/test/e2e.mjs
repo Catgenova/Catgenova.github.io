@@ -186,6 +186,43 @@ await step("create a character", async () => {
   await shot("03-character-empty");
 });
 
+await step("lore: counter, save to the Sheet, 10,000 limit, kept across a details save, leave prompt", async () => {
+  await page.waitForSelector("#lore");
+  assert.equal(await page.textContent("#lorecount"), "0 / 10,000");
+  assert.equal(await page.isDisabled("#loresave"), true);
+  await page.fill("#lore", "Born in the ember wastes.\nSworn to the Ember Fist.");
+  await page.waitForSelector("#lorestate:has-text('Unsaved changes')");
+  await page.click("#loresave");
+  await page.waitForSelector("#lorestate:has-text('Saved')");
+  const rows = google.tab("Characters");
+  assert.equal(rows[0][13], "Lore");
+  assert.equal(rows[1][13], "Born in the ember wastes.\nSworn to the Ember Fist.");
+  // the box stops at 10,000; the Worker refuses more
+  await page.fill("#lore", "x".repeat(10050));
+  assert.equal((await page.inputValue("#lore")).length, 10000);
+  assert.ok(await page.locator("#lorecount.full").count());
+  const s = await (await fetch(W + "/api/session", { method: "POST", body: JSON.stringify({ credential: google.idToken({ email: FRIEND }) }) })).json();
+  const big = await fetch(W + "/api/characters/c001", { method: "PUT", headers: { Authorization: "Bearer " + s.token, "Content-Type": "application/json" }, body: JSON.stringify({ lore: "y".repeat(10001) }) });
+  assert.equal(big.status, 400);
+  // unsaved lore survives saving the details form
+  await page.fill("#lore", "Draft lore, not saved yet.");
+  await page.click("#cform button:has-text('Save')");
+  await page.waitForSelector(".toast:has-text('Saved')");
+  await page.waitForTimeout(300);
+  assert.equal(await page.inputValue("#lore"), "Draft lore, not saved yet.");
+  assert.equal(await page.textContent("#lorestate"), "Unsaved changes");
+  // leaving asks; staying keeps the text
+  await page.click("nav >> text=Narration");
+  await page.waitForSelector("#confirm[open] >> text=Leave without saving the lore?");
+  await page.click("#confirm .cf-cancel");
+  await page.waitForTimeout(300);
+  assert.match(page.url(), /#\/c\/c001$/);
+  assert.equal(await page.inputValue("#lore"), "Draft lore, not saved yet.");
+  await page.click("#loresave");
+  await page.waitForSelector("#lorestate:has-text('Saved')");
+  assert.equal(google.tab("Characters")[1][13], "Draft lore, not saved yet.");
+});
+
 await step("duplicate name refused", async () => {
   const s = await (await fetch(W + "/api/session", { method: "POST", body: JSON.stringify({ credential: google.idToken({ email: OWNER }) }) })).json();
   const r = await fetch(W + "/api/characters", { method: "POST", headers: { Authorization: "Bearer " + s.token, "Content-Type": "application/json" }, body: JSON.stringify({ name: "tiger king" }) });

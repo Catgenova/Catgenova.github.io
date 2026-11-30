@@ -13,6 +13,10 @@
   const PHASE_LABEL = { pre: "Pre-battle", post: "Post-battle" };
   const BLANK_LINES = 15;
   const SESSION_KEY = "ahsvault.session";
+  const LORE_MAX = 10000;
+  // Set by the character page while it shows lore: true when it holds unsaved edits.
+  let loreGuard = null, lastHash = location.hash, skipRoute = false;
+  window.addEventListener("beforeunload", (e) => { if (loreGuard && loreGuard()) { e.preventDefault(); e.returnValue = ""; } });
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -171,6 +175,14 @@
   window.addEventListener("hashchange", route);
 
   async function route() {
+    if (skipRoute) { skipRoute = false; return; }
+    // Leaving a character page with unsaved lore asks first; staying keeps the text.
+    if (loreGuard && loreGuard() && location.hash !== lastHash) {
+      const leave = await confirmBox({ title: "Leave without saving the lore?", body: "Your changes to this character's lore haven't been saved.", ok: "Leave" });
+      if (!leave) { skipRoute = true; location.hash = lastHash; return; }
+    }
+    loreGuard = null;
+    lastHash = location.hash;
     if (dlg.open) dlg.close();
     const cf = document.getElementById("confirm"); if (cf && cf.open) cf.close("");
     if (window.Storymap) Storymap.unmount();
@@ -454,6 +466,8 @@
     const { have, of } = completeness(id);
     const here = location.hash;
     const again = () => { if (stillOn(here)) characterView(id); };
+    const oldLore = $("#lore");
+    const carryLore = oldLore && oldLore.dataset.char === id && oldLore.value.replace(/\s+$/, "") !== (oldLore.dataset.saved || "") ? oldLore.value : null;
     const order = lastOrder.length ? lastOrder : state.characters.map((x) => x.id);
     const at = order.indexOf(id);
     const nav = { prev: at > 0 ? order[at - 1] : "", next: at >= 0 && at < order.length - 1 ? order[at + 1] : "" };
@@ -485,8 +499,49 @@
             <input type="file" id="portraitfile" accept="image/png,image/jpeg,image/webp" hidden>
           </div>
           ${ANIMS.map((s) => animSlotHTML(s, a[s], c.element)).join("")}</div>
+          <form class="panel lore" id="loreform">
+            <div class="row"><h2 style="margin:0">Lore</h2><span class="spacer"></span>
+              <span class="muted small" id="lorestate"></span><span class="mono small lore-n" id="lorecount"></span>
+              <button class="primary" id="loresave" disabled>Save lore</button></div>
+            <label for="lore" class="sr">Lore notes for ${esc(c.name)}</label>
+            <textarea id="lore" data-char="${esc(c.id)}" maxlength="${LORE_MAX}" rows="14" placeholder="Backstory, personality, voice, relationships, secrets…">${esc(c.lore || "")}</textarea>
+          </form>
         </div>
       </div>`;
+
+    // Lore: its own Save, a live counter, and a guard against leaving unsaved.
+    const loreBox = $("#lore"), loreSave = $("#loresave"), loreState = $("#lorestate");
+    let loreSaved = c.lore || "";
+    loreBox.dataset.saved = loreSaved;
+    if (carryLore !== null) loreBox.value = carryLore;
+    const loreDirty = () => loreBox.isConnected && loreBox.value.replace(/\s+$/, "") !== loreSaved;
+    loreGuard = loreDirty;
+    const loreCount = () => {
+      const n = loreBox.value.length;
+      const el = $("#lorecount");
+      el.textContent = `${n.toLocaleString()} / ${LORE_MAX.toLocaleString()}`;
+      el.classList.toggle("near", n >= LORE_MAX * 0.9 && n < LORE_MAX);
+      el.classList.toggle("full", n >= LORE_MAX);
+      loreSave.disabled = !loreDirty();
+      loreState.textContent = loreDirty() ? "Unsaved changes" : "";
+    };
+    loreCount();
+    loreBox.addEventListener("input", loreCount);
+    $("#loreform").onsubmit = async (e) => {
+      e.preventDefault();
+      if (!loreDirty()) return;
+      loreSave.disabled = true; loreState.innerHTML = `<span class="spinner"></span> Saving`;
+      try {
+        const res = await api("/api/characters/" + id, { method: "PUT", json: { lore: loreBox.value } });
+        loreSaved = res.character.lore || "";
+        loreBox.dataset.saved = loreSaved;
+        const sc = state.characters.find((x) => x.id === id); if (sc) sc.lore = loreSaved;
+        loreCount();
+        loreState.textContent = "Saved";
+        toast("Lore saved");
+      } catch (err) { toast(err.message, true); loreCount(); }
+    };
+    loreBox.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); $("#loreform").requestSubmit(); } });
 
     $("#cform").onsubmit = async (e) => {
       e.preventDefault();

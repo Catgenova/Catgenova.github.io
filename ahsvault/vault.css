@@ -369,3 +369,11 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
   .lg-area { display: none; }
   .lg-sum { grid-column: 1 / -1; }
 }
+
+/* lore */
+.lore { margin-top: 16px; }
+.lore textarea { margin-top: 10px; min-height: 260px; font-size: 14px; line-height: 1.55; resize: vertical; }
+.lore-n { color: var(--dim); }
+.lore-n.near { color: var(--warn); }
+.lore-n.full { color: var(--danger); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
