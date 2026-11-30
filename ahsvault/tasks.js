@@ -5,9 +5,9 @@
   "use strict";
 
   const COLS = [["request", "Request"], ["process", "In process"], ["review", "In review"], ["done", "Completed"]];
-  const SLOTS = ["idle", "idle1", "idle2", "skill1", "skill2", "skill3", "death", "portrait_idle", "portrait_laugh", "portrait_react", "portrait_mad"];
+  const SLOTS = ["idle", "idle1", "idle2", "skill1", "skill2", "skill3", "death", "portrait_idle", "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
   const LABEL = { idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death",
-    portrait_idle: "Portrait idle", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad",
+    portrait_idle: "Portrait idle", portrait_talk: "Portrait talk", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad",
     portrait: "Portrait (old)" };
   const ELEMENTS = ["fire", "wind", "water", "dark", "light"];
 

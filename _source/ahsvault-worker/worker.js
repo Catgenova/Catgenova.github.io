@@ -48,7 +48,7 @@ export const CLASSES = ["frontline support", "frontline attack", "frontline tank
   "backline support", "backline attack"];
 export const ANIMATIONS = ["idle", "idle1", "idle2", "skill1", "skill2", "skill3", "death"];
 // Dialogue portraits: busts, spritesheets like the animations.
-export const PORTRAITS = ["portrait_idle", "portrait_laugh", "portrait_react", "portrait_mad"];
+export const PORTRAITS = ["portrait_idle", "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
 // "portrait" is the old single-image portrait: still listed, removable and
 // accepted on old task rows, no longer offered for new uploads by the site.
 export const SLOTS = [...ANIMATIONS, ...PORTRAITS, "portrait"];
@@ -750,7 +750,7 @@ async function uploadAsset(g, id, slot, form, user) {
 }
 
 const SLOT_LABEL = { portrait: "the old portrait", idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death",
-  portrait_idle: "Portrait idle", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad" };
+  portrait_idle: "Portrait idle", portrait_talk: "Portrait talk", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad" };
 const artName = (form, id) => String(form.get("name") || id).slice(0, 60);
 const driveLink = (f) => (f && f.id ? `https://drive.google.com/file/d/${f.id}/view` : "");
 

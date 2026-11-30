@@ -29,7 +29,8 @@ AH Summoners/
       c001_tigris_idle.json       frame size, columns, rows, frame count, fps, loop (for Unity)
       … idle1, idle2, skill1, skill2, skill3, death           battle animations
       c001_tigris_portrait_idle.png (+ .json)                 dialogue portraits: bust
-      … portrait_laugh, portrait_react, portrait_mad          spritesheets, same format
+      … portrait_talk, portrait_laugh, portrait_react,        spritesheets, same format
+        portrait_mad
       previews/c001_tigris_idle.webp   looping preview the site shows
 ```
 

@@ -8,11 +8,11 @@
   const ELEMENTS = ["fire", "wind", "water", "dark", "light"];
   const CLASSES = ["frontline support", "frontline attack", "frontline tank", "center support", "center attack", "backline support", "backline attack"];
   const ANIMS = ["idle", "idle1", "idle2", "skill1", "skill2", "skill3", "death"];
-  const PORTRAITS = ["portrait_idle", "portrait_laugh", "portrait_react", "portrait_mad"];
+  const PORTRAITS = ["portrait_idle", "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
   const SHEET_SLOTS = [...ANIMS, ...PORTRAITS];
   const ANIM_LABEL = { idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death",
-    portrait_idle: "Portrait idle", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad", portrait: "Old portrait" };
-  const BUST_LABEL = { portrait_idle: "Idle", portrait_laugh: "Laugh", portrait_react: "React", portrait_mad: "Mad" };
+    portrait_idle: "Portrait idle", portrait_talk: "Portrait talk", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad", portrait: "Old portrait" };
+  const BUST_LABEL = { portrait_idle: "Idle", portrait_talk: "Talk", portrait_laugh: "Laugh", portrait_react: "React", portrait_mad: "Mad" };
   const SCENE_SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
   const PHASE_LABEL = { pre: "Pre-battle", post: "Post-battle" };
   const BLANK_LINES = 15;
@@ -262,7 +262,7 @@
 
   const SLOT_ORDER = SHEET_SLOTS;
   const SLOT_SHORT = { idle: "idle", idle1: "idle1", idle2: "idle2", skill1: "skill1", skill2: "skill2", skill3: "skill3", death: "death",
-    portrait_idle: "portrait idle", portrait_laugh: "portrait laugh", portrait_react: "portrait react", portrait_mad: "portrait mad" };
+    portrait_idle: "portrait idle", portrait_talk: "portrait talk", portrait_laugh: "portrait laugh", portrait_react: "portrait react", portrait_mad: "portrait mad" };
   const STATUS = [
     ["any", "Any", () => true],
     ["full", "All animations", (i) => i.anims === ANIMS.length],
@@ -592,7 +592,7 @@
 
   function uploadDialog(c, slot) {
     const here = location.hash;
-    const defaultLoop = slot.startsWith("idle") || slot === "portrait_idle";
+    const defaultLoop = slot.startsWith("idle") || slot === "portrait_idle" || slot === "portrait_talk";
     dlg.innerHTML = `<div class="dlg-body">
       <div class="row"><h2 style="margin:0">${esc(c.name)} · ${ANIM_LABEL[slot]}</h2><span class="spacer"></span><button class="link" data-close>✕</button></div>
       <p class="muted small" style="margin:.2rem 0 .8rem">Saved to Drive as <code>${esc(c.id)}_…_${slot}.png</code> with a <code>.json</code> for Unity and a WebP preview.</p>

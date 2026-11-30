@@ -182,7 +182,7 @@ await step("create a character", async () => {
   assert.deepEqual(row.slice(0, 7), ["c001", "Tiger King", "fire", "frontline attack", 5, "Ember Fist", "Cannon Roar: deals 200% ATK to one enemy."]);
   assert.equal(row[11], FRIEND);
   assert.ok([...google.files.values()].some((f) => f.name === "c001_tigerking" && f.mimeType.endsWith("folder")));
-  assert.equal(await page.locator(".empty").count(), 11); // 7 animations + 4 dialogue portraits
+  assert.equal(await page.locator(".empty").count(), 12); // 7 animations + 5 dialogue portraits
   await shot("03-character-empty");
 });
 
@@ -240,8 +240,12 @@ if (sheetPath) {
     await page.waitForFunction(() => !document.querySelector("#dlg").open, null, { timeout: 60000 });
     const names = [...google.files.values()].filter((f) => !f.trashed).map((f) => f.name);
     for (const n of ["c001_tigerking_portrait_idle.png", "c001_tigerking_portrait_idle.json", "c001_tigerking_portrait_idle.webp"]) assert.ok(names.includes(n), n);
-    assert.equal(await page.locator(".empty").count(), 10);
+    assert.equal(await page.locator(".empty").count(), 11);
     assert.ok(await page.locator(".slots .floor.bust").count() >= 1);
+    await page.click("[data-upload='portrait_talk']");
+    await page.waitForSelector("dialog[open] >> text=Portrait talk");
+    assert.equal(await page.isChecked("#loop"), true); // talk loops by default
+    await page.click("#dlg [data-close]");
   });
 
   await step("upload idle spritesheet: frames found, repacked, PNG + JSON + WebP saved", async () => {
