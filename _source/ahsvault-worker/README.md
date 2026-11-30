@@ -191,6 +191,19 @@ googleClientId: "<the Client ID>",
 
 Push. Then open `https://pere.games/ahsvault/` and sign in.
 
+## Updating the Worker
+
+Paste the new `worker.js` over the old one in the Cloudflare editor and
+click **Deploy**. Two things avoid stale copies:
+
+- **Copy from a commit-pinned link,** not the `main` one. GitHub caches
+  `main` raw files for up to 5 minutes, so you can paste an old version
+  without noticing:
+  `https://raw.githubusercontent.com/Catgenova/Catgenova.github.io/<commit>/_source/ahsvault-worker/worker.js`
+- **Check the build afterwards.** Open the Worker's address: its front page
+  shows `build …` and the art slots it accepts. `BUILD` at the top of
+  `worker.js` changes with every Worker update.
+
 ## Day to day
 
 - **Adding or removing a person:** edit `ALLOWED_EMAILS`. Removing someone
