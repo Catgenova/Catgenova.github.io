@@ -434,6 +434,7 @@
     if (attr.multiOverheal && tgt.n > 1) w *= K.overheal;
     const cond = (CONDITIONS[e.condition] || CONDITIONS.always).up;
     const chance = attr.chance ? (e.chance === undefined || e.chance === "" ? 100 : Number(e.chance)) / 100 * K.accuracy : 1;
+    if (e.locked) return { pp: 0, base, w, cond, chance, text: `${attr.text(p)} (unlocks at level ${e.locked})`, cat: attr.cat, locked: e.locked };
     const pp = base * w * cond * chance;
     return { pp, base, w, cond, chance, text: attr.text(p), cat: attr.cat };
   }
@@ -475,6 +476,8 @@
   //   { e: <effect index>, chance: <n> }           raise the chance to land
   //   { cooldown: -1 }                             shorten the cooldown
   //   { addEffect: { attr, params, target, ... } } a new effect from that level on
+  // An effect can also carry `from: <level>`: it is part of the skill but
+  // does nothing until that level (the simplest way to unlock something).
   // A skill without `levels` gets the standard ladder (autoLadder).
   const RUNGS = { s1: 5, s2: 6, s3: 7 };
   const chanceOf = (e) => (e.chance === undefined || e.chance === "" ? 100 : Number(e.chance));
@@ -527,6 +530,8 @@
         e.params[c.k] = Math.round((cur + Number(c.add)) * 100) / 100;
       }
     }
+    const lv = n + 1;
+    for (const e of out.effects) { const f = Number(e.from) || 1; if (f > lv) e.locked = f; else delete e.locked; }
     return { skill: out, rungs, applied: n };
   }
   function kitAt(kit, level, f) {
@@ -627,10 +632,11 @@
           const tail = lad.rungs.slice(-2);
           if (tail.length < 2 || tail.some((r) => !(r.length === 1 && Number(r[0].cooldown) === -1))) warnings.push(`${S}'s last two rungs should each be −1 cooldown`);
         }
-        lad.rungs.forEach((r, i) => { if (!r.length) warnings.push(`${S} rung ${i + 1} changes nothing`); });
+        lad.rungs.forEach((r, i) => { if (!r.length && !(sk.effects || []).some((e) => Number(e.from) === i + 2)) warnings.push(`${S} level ${i + 2} changes nothing`); });
       }
       (sk.effects || []).forEach((e, j) => {
         const a = ATTR[e.attr];
+        if (Number(e.from) > lad.rungs.length + 1) warnings.push(`${S} effect ${j + 1} unlocks at level ${e.from}, past its last level (${lad.rungs.length + 1})`);
         if (!a || !a.chance) return;
         const open = chanceOf(e), end = chanceOf(lad.skill.effects[j]);
         const name = a.label.replace(/^\w+: /, "");

@@ -514,3 +514,29 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .bl-now { top: auto; bottom: -13px; border-top-color: transparent !important; border-bottom-color: #5fc395; }
 .bl-now.over { border-bottom-color: #f08a68; } .bl-now.under { border-bottom-color: #e2c46a; }
 .bl-ticks { margin-top: 10px; }
+.bl-iconwrap { position: relative; flex: none; }
+.bl-icon { width: 44px; height: 44px; min-height: 0; padding: 0; flex: none; display: grid; place-items: center; overflow: hidden;
+  border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--well); font-size: 10px; color: var(--dim); }
+.bl-icon.none { border-style: dashed; }
+.bl-icon img { width: 100%; height: 100%; object-fit: contain; image-rendering: auto; }
+.bl-icon.busy { opacity: .5; }
+.bl-icondel { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; min-height: 0; padding: 0; justify-content: center;
+  border-radius: 50%; font-size: 10px; line-height: 1; display: none; background: var(--panel-2); color: var(--danger); }
+.bl-iconwrap:hover .bl-icondel, .bl-icondel:focus-visible { display: inline-flex; }
+@media (hover: none) { .bl-icondel { display: inline-flex; } }
+.bl-cficon { max-width: 160px; max-height: 160px; display: block; margin: 0 auto; }
+.bl-up { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.bl-up summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+.bl-up summary b { color: var(--ink); font-weight: 600; }
+.bl-upbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0; }
+.bl-lvs { list-style: none; margin: 0; padding: 0; }
+.bl-lv { display: grid; grid-template-columns: 42px 72px 1fr; gap: 8px; align-items: start; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.bl-lv > b { padding-top: 2px; }
+.bl-lvpp { color: var(--muted); padding-top: 2px; text-align: right; }
+.bl-chgs { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.bl-chg { padding: 1px 6px; border: 1px solid var(--line-2); border-radius: 2px; color: var(--muted); }
+.bl-chg.unlock { color: #9cc3ff; border-color: #2e4a7d; }
+.bl-chg.edit { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 3px; background: var(--bg); }
+.bl-chg.edit select, .bl-chg.edit input { width: auto; padding: 2px 4px; font-size: 12px; }
+.bl-chg.edit input { width: 64px; }
+@media (max-width: 760px) { .bl-lv { grid-template-columns: 36px 60px minmax(0, 1fr); } }

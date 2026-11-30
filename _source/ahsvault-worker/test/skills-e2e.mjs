@@ -266,6 +266,84 @@ await step("builder: saving puts the kit on the Kits tab and in the log; reopeni
   assert.match(await erikPage.textContent("#blstate"), /Saved by owner/);
 });
 
+const iconFile = { name: "icon.png", mimeType: "image/png", buffer: tinyPNG() };
+const iconAssets = async (slot) => (await N("GET", "/api/state")).body.assets.filter((a) => a.char === "c001" && a.slot === slot);
+
+await step("builder: upload, replace and remove a skill icon", async () => {
+  await nickPage.goto(URL0 + "/builder/c001");
+  await nickPage.waitForSelector('[data-icon="s1"]');
+  let chooser = nickPage.waitForEvent("filechooser");
+  await nickPage.click('[data-icon="s1"]');
+  await (await chooser).setFiles(iconFile);
+  await nickPage.waitForSelector('.bl-part[data-part="s1"] [data-iconimg]');
+  await until(async () => (await nickPage.getAttribute('.bl-part[data-part="s1"] [data-iconimg]', "src") || "").startsWith("blob:"));
+  let files = await iconAssets("icon_s1");
+  assert.equal(files.length, 1); assert.equal(files[0].kind, "icon"); assert.match(files[0].name, /_icon_s1\.png$/);
+  let log = google.tab("Log").at(-1);
+  assert.equal(log[3], "Skills"); assert.match(log[6], /Uploaded the Skill 1 icon for Aniani/); assert.equal(log[7], "#/skills/builder/c001");
+  // Replacing asks first, and keeps one file.
+  chooser = nickPage.waitForEvent("filechooser");
+  await nickPage.click('[data-icon="s1"]');
+  await (await chooser).setFiles(iconFile);
+  await nickPage.waitForSelector("#confirm[open] .bl-cficon");
+  await nickPage.click("#confirm button[value=ok]");
+  await until(() => /Replaced the Skill 1 icon/.test(google.tab("Log").at(-1)[6]));
+  assert.equal((await iconAssets("icon_s1")).length, 1);
+  await shot(nickPage, "sk-10-icon");
+  // Removing asks first.
+  await nickPage.hover('.bl-part[data-part="s1"] .bl-iconwrap');
+  await nickPage.click('[data-icondel="s1"]');
+  await nickPage.click("#confirm button[value=ok]");
+  await nickPage.waitForSelector('.bl-part[data-part="s1"] .bl-icon.none');
+  assert.equal((await iconAssets("icon_s1")).length, 0);
+  // Icons can be requested on the Tasks board.
+  assert.equal((await N("POST", "/api/tasks", { char: "c001", slots: ["icon_s2", "icon_passive"] })).status, 201);
+});
+
+await step("builder: custom upgrades and an effect that unlocks at a level", async () => {
+  const pow = async (n) => Number((await nickPage.$$eval(".bl-line .bl-big b", (b) => b.map((x) => x.textContent)))[n].replace(/,/g, ""));
+  const [l1, mx] = [await pow(0), await pow(1)];
+  // Skill 3's stun only from level 5: level 1 drops, max doesn't.
+  await nickPage.selectOption('.bl-part[data-part="s3"] .bl-eff[data-i="1"] [data-e="from"]', "5");
+  await until(async () => /unlocks at level 5/.test(await nickPage.textContent('[data-out="s3:1"]')));
+  assert.ok(await pow(0) < l1, "level 1 goes down"); assert.equal(await pow(1), mx);
+  // Standard ladder shown read-only, then customized.
+  await nickPage.click('.bl-up[data-up="s3"] summary');
+  assert.equal(await nickPage.$$eval('.bl-up[data-up="s3"] .bl-lv', (x) => x.length), 8);
+  assert.match(await nickPage.textContent('.bl-up[data-up="s3"] .bl-lv[data-rung="6"]'), /cooldown −1/);
+  assert.match(await nickPage.textContent('.bl-up[data-up="s3"] .bl-lv[data-rung="3"]'), /unlocks #2 Stun/);
+  await nickPage.click('[data-upcustom="s3"]');
+  await nickPage.waitForSelector('.bl-up[data-up="s3"][open] [data-addchg="0"]');
+  assert.match(await nickPage.textContent('.bl-up[data-up="s3"] summary'), /custom/);
+  const before = await pow(1);
+  await nickPage.click('.bl-up[data-up="s3"] [data-addchg="0"]');
+  const last = '.bl-up[data-up="s3"] .bl-lv[data-rung="0"] .bl-chg.edit:last-of-type';
+  await nickPage.fill(`${last} [data-cf="add"]`, "200");
+  await until(async () => (await pow(1)) > before);
+  assert.match(await nickPage.textContent('[data-lvpp="s3:8"]'), /PP/);
+  // A cooldown rung, and a level removed (the rubric then flags the ladder).
+  await nickPage.click('.bl-up[data-up="s3"] [data-uplv="del"]');
+  await nickPage.waitForSelector('.bl-up[data-up="s3"] .bl-lv[data-rung="5"]');
+  assert.equal(await nickPage.$$eval('.bl-up[data-up="s3"] .bl-lv', (x) => x.length), 7);
+  await until(async () => /S3 has 6 rungs; the standard is 7/.test(await nickPage.textContent("#blscore")));
+  await nickPage.click('.bl-up[data-up="s3"] [data-uplv="add"]');
+  await nickPage.waitForSelector('.bl-up[data-up="s3"] .bl-lv[data-rung="6"]');
+  await nickPage.click('.bl-up[data-up="s3"] [data-addchg="6"]');
+  await nickPage.selectOption('.bl-up[data-up="s3"] .bl-lv[data-rung="6"] [data-cf="type"]', "cooldown");
+  await until(async () => !/S3 has 6 rungs/.test(await nickPage.textContent("#blscore")));
+  await shot(nickPage, "sk-11-upgrades");
+  await nickPage.click("#blsave");
+  await until(() => { try { return JSON.parse(google.tab("Kits")[1][3]).skills.s3.levels.length === 7; } catch { return false; } });
+  const kit = JSON.parse(google.tab("Kits")[1][3]);
+  assert.equal(kit.skills.s3.effects[1].from, 5);
+  assert.deepEqual(kit.skills.s3.levels[0].at(-1), { e: 0, k: "mult", add: 200 });
+  assert.deepEqual(kit.skills.s3.levels[6], [{ cooldown: -1 }]);
+  // Back to standard asks first.
+  await nickPage.click('[data-upstd="s3"]');
+  await nickPage.click("#confirm button[value=ok]");
+  await until(async () => /standard/.test(await nickPage.textContent('.bl-up[data-up="s3"] summary')));
+});
+
 await step("builder: a 1★ hero fields skill 1 only, with goals of 70 and 140", async () => {
   await N("POST", "/api/characters", { name: "Pip", element: "wind", stars: 1, sect: "" });
   await nickPage.goto(URL0 + "/builder"); await nickPage.reload();

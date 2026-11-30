@@ -5,10 +5,12 @@
   "use strict";
 
   const COLS = [["request", "Request"], ["process", "In process"], ["review", "In review"], ["done", "Completed"]];
-  const SLOTS = ["idle", "idle1", "idle2", "skill1", "skill2", "skill3", "death", "portrait_idle", "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
+  const SLOTS = ["idle", "idle1", "idle2", "skill1", "skill2", "skill3", "death", "portrait_idle", "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad",
+    "icon_s1", "icon_s2", "icon_s3", "icon_passive", "icon_positional"];
   const LABEL = { idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death",
     portrait_idle: "Portrait idle", portrait_talk: "Portrait talk", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad",
-    portrait: "Portrait (old)" };
+    portrait: "Portrait (old)",
+    icon_s1: "Icon: Skill 1", icon_s2: "Icon: Skill 2", icon_s3: "Icon: Skill 3", icon_passive: "Icon: Passive", icon_positional: "Icon: Positional" };
   const ELEMENTS = ["fire", "wind", "water", "dark", "light"];
 
   let V, root = null, tasks = [], archivedCount = 0, q = "", pollTimer = 0, drag = null, cleanups = [];
@@ -29,7 +31,7 @@
   function on(t, ev, fn, opts) { t.addEventListener(ev, fn, opts); cleanups.push(() => t.removeEventListener(ev, fn, opts)); }
   function hasArt(charId) {
     const a = V.assetsOf(charId);
-    return Object.fromEntries(Object.keys(LABEL).map((s) => [s, s === "portrait" ? !!a.portrait : !!(a[s] && a[s].sheet)]));
+    return Object.fromEntries(Object.keys(LABEL).map((s) => [s, s === "portrait" ? !!a.portrait : s.startsWith("icon_") ? !!(a[s] && a[s].icon) : !!(a[s] && a[s].sheet)]));
   }
   function thumb(charId) {
     const a = V.assetsOf(charId);

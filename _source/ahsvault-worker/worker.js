@@ -43,7 +43,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-11-30 kit-builder";
+const BUILD = "2026-11-30 skill-icons";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -58,7 +58,9 @@ export const ANIMATIONS = ["idle", "idle1", "idle2", "skill1", "skill2", "skill3
 export const PORTRAITS = ["portrait_idle", "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
 // "portrait" is the old single-image portrait: still listed, removable and
 // accepted on old task rows, no longer offered for new uploads by the site.
-export const SLOTS = [...ANIMATIONS, ...PORTRAITS, "portrait"];
+// One still image per kit part, uploaded from the kit builder.
+export const ICONS = ["icon_s1", "icon_s2", "icon_s3", "icon_passive", "icon_positional"];
+export const SLOTS = [...ANIMATIONS, ...PORTRAITS, "portrait", ...ICONS];
 export const SCENE_SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
 export const PHASES = ["pre", "post"];
 
@@ -700,20 +702,24 @@ async function uploadAsset(g, id, slot, form, user) {
   };
   const out = [];
 
-  if (slot === "portrait") {
+  // Single still images: the old portrait, and skill icons.
+  if (slot === "portrait" || ICONS.includes(slot)) {
+    const kind = slot === "portrait" ? "portrait" : "icon";
     const img = form.get("image");
     if (!img || typeof img === "string") throw new HttpError(400, "image missing");
     const ext = PORTRAIT_TYPES[img.type];
-    if (!ext) throw new HttpError(400, "portrait must be PNG, JPEG or WebP");
-    const prev = existing.find((f) => f.kind === "portrait");
+    if (!ext) throw new HttpError(400, `${kind} must be PNG, JPEG or WebP`);
+    if (img.size > 5 * 1024 * 1024) throw new HttpError(413, `${kind} must be under 5 MB`);
+    const prev = existing.find((f) => f.kind === kind);
     if (prev && !prev.name.endsWith("." + ext)) { // a different format: start a new file
       await g.patchFile(prev.id, { trashed: true });
       existing.splice(existing.indexOf(prev), 1);
     }
-    const had = existing.some((f) => f.kind === "portrait");
-    out.push(await put("portrait", { name: `${base}.${ext}`, mimeType: img.type, data: img }));
-    await logChange(g, { area: "Art", action: had ? "replaced" : "uploaded", target: id,
-      summary: `${had ? "Replaced" : "Uploaded"} the portrait for ${artName(form, id)}`, link: `#/c/${id}`, drive: driveLink(out[0]) });
+    const had = existing.some((f) => f.kind === kind);
+    out.push(await put(kind, { name: `${base}.${ext}`, mimeType: img.type, data: img }));
+    await logChange(g, { area: kind === "icon" ? "Skills" : "Art", action: had ? "replaced" : "uploaded", target: id,
+      summary: `${had ? "Replaced" : "Uploaded"} ${kind === "icon" ? SLOT_LABEL[slot] : "the portrait"} for ${artName(form, id)}`,
+      link: kind === "icon" ? `#/skills/builder/${id}` : `#/c/${id}`, drive: driveLink(out[0]) });
     return { files: out };
   }
 
@@ -763,7 +769,8 @@ async function uploadAsset(g, id, slot, form, user) {
 }
 
 const SLOT_LABEL = { portrait: "the old portrait", idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death",
-  portrait_idle: "Portrait idle", portrait_talk: "Portrait talk", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad" };
+  portrait_idle: "Portrait idle", portrait_talk: "Portrait talk", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad",
+  icon_s1: "the Skill 1 icon", icon_s2: "the Skill 2 icon", icon_s3: "the Skill 3 icon", icon_passive: "the Passive icon", icon_positional: "the Positional icon" };
 const artName = (form, id) => String(form.get("name") || id).slice(0, 60);
 const driveLink = (f) => (f && f.id ? `https://drive.google.com/file/d/${f.id}/view` : "");
 
@@ -773,8 +780,9 @@ async function deleteAsset(g, id, slot, name) {
   const files = await listAssets(g, id, slot);
   for (const f of files) await g.patchFile(f.id, { trashed: true });
   if (files.length) {
-    await logChange(g, { area: "Art", action: "removed", target: id,
-      summary: `Removed ${SLOT_LABEL[slot]} from ${String(name || id).slice(0, 60)} (to the Drive trash)`, link: `#/c/${id}` });
+    const icon = ICONS.includes(slot);
+    await logChange(g, { area: icon ? "Skills" : "Art", action: "removed", target: id,
+      summary: `Removed ${SLOT_LABEL[slot]} from ${String(name || id).slice(0, 60)} (to the Drive trash)`, link: icon ? `#/skills/builder/${id}` : `#/c/${id}` });
   }
   return { trashed: files.length };
 }

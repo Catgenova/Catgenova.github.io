@@ -4,6 +4,7 @@
 (function () {
   "use strict";
   let V, R, root = null, kits = null, hero = "", kit = null, saved = "", busy = false;
+  const openUp = new Set(); // upgrade panels left open across redraws
   const PARTS = [["s1", "Skill 1"], ["s2", "Skill 2"], ["s3", "Skill 3"], ["passive", "Passive"], ["positional", "Positional"]];
   const COLORS = { s1: "c1", s2: "c2", s3: "c3", passive: "c4", positional: "c5" };
 
@@ -83,6 +84,7 @@
     const isSkill = k.startsWith("s");
     return `<article class="bl-part ${COLORS[k]}${on ? "" : " off"}" data-part="${k}">
       <header>
+        ${iconTile(k, label)}
         <span class="bl-dot" aria-hidden="true"></span><b>${label}</b>
         <input class="bl-name" data-f="name" placeholder="Name" maxlength="60" value="${esc(p.name)}" aria-label="${label} name">
         <span class="bl-pp" data-pp="${k}"></span>
@@ -97,7 +99,175 @@
       </div>
       <ol class="bl-effs">${(p.effects || []).map((e, i) => effRow(k, e, i)).join("")}</ol>
       <button type="button" class="tiny" data-add="${k}">+ Add effect</button>
+      ${isSkill ? upgrades(k) : ""}
     </article>`;
+  }
+
+  // ------------------------------------------------------------ icons
+  const iconAsset = (k) => { const a = hero ? V.assetsOf(hero)[`icon_${k}`] : null; return a && a.icon; };
+  function iconTile(k, label) {
+    const a = iconAsset(k);
+    if (!hero) return `<span class="bl-icon none" title="Pick a hero to upload icons">Icon</span>`;
+    return `<span class="bl-iconwrap"><button type="button" class="bl-icon${a ? "" : " none"}" data-icon="${k}" title="${a ? "Replace" : "Upload"} the ${label} icon" aria-label="${a ? "Replace" : "Upload"} the ${label} icon">
+        ${a ? `<img alt="" data-iconimg="${esc(a.id)}">` : "+ Icon"}</button>
+      ${a ? `<button type="button" class="bl-icondel" data-icondel="${k}" title="Remove the ${label} icon" aria-label="Remove the ${label} icon">✕</button>` : ""}</span>`;
+  }
+  function hydrateIcons(el) {
+    for (const img of el.querySelectorAll("[data-iconimg]")) {
+      const a = V.state().assets.find((x) => x.id === img.dataset.iconimg);
+      if (a) V.fileURL(a).then((u) => { img.src = u; }).catch(() => {});
+    }
+  }
+  async function uploadIcon(k) {
+    const label = PARTS.find((x) => x[0] === k)[1];
+    const input = document.createElement("input");
+    input.type = "file"; input.accept = "image/png,image/jpeg,image/webp";
+    input.onchange = async () => {
+      const f = input.files[0];
+      if (!f) return;
+      if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return V.toast("Icons must be PNG, JPEG or WebP", true);
+      if (f.size > 5 * 1024 * 1024) return V.toast("Icons must be under 5 MB", true);
+      const old = iconAsset(k);
+      if (old) {
+        const url = await V.fileURL(old).catch(() => "");
+        const ok = await V.confirmBox({ title: `Replace the ${label} icon?`, body: "The new image takes its place in Drive.",
+          media: url ? `<img class="bl-cficon" alt="" src="${esc(url)}">` : "", ok: "Replace", danger: false });
+        if (!ok) return;
+      }
+      const fd = new FormData();
+      fd.append("image", f, f.name); fd.append("name", charOf(hero).name);
+      const tile = root && root.querySelector(`[data-icon="${k}"]`);
+      if (tile) tile.classList.add("busy");
+      try {
+        await V.api(`/api/assets/${encodeURIComponent(hero)}/icon_${k}`, { method: "POST", body: fd });
+        await V.load(true);
+        V.toast(`${label} icon saved`);
+      } catch (e) { V.toast(e.message, true); }
+      redrawIcon(k);
+    };
+    input.click();
+  }
+  async function removeIcon(k) {
+    const label = PARTS.find((x) => x[0] === k)[1];
+    const a = iconAsset(k);
+    const url = a ? await V.fileURL(a).catch(() => "") : "";
+    const ok = await V.confirmBox({ title: `Remove the ${label} icon?`, body: "The image goes to the Drive trash. You can restore it from there for 30 days.",
+      media: url ? `<img class="bl-cficon" alt="" src="${esc(url)}">` : "", ok: "Remove" });
+    if (!ok) return;
+    try {
+      await V.api(`/api/assets/${encodeURIComponent(hero)}/icon_${k}?name=${encodeURIComponent(charOf(hero).name)}`, { method: "DELETE" });
+      await V.load(true);
+      V.toast("Removed");
+    } catch (e) { V.toast(e.message, true); }
+    redrawIcon(k);
+  }
+  function redrawIcon(k) {
+    if (!root) return;
+    const head = root.querySelector(`.bl-part[data-part="${k}"] header`);
+    const old = head && (head.querySelector(".bl-iconwrap") || head.querySelector(".bl-icon"));
+    if (!old) return;
+    const tmp = document.createElement("div");
+    tmp.innerHTML = iconTile(k, PARTS.find((x) => x[0] === k)[1]);
+    const fresh = tmp.firstElementChild;
+    old.replaceWith(fresh);
+    wireIcon(fresh);
+    hydrateIcons(fresh);
+  }
+  function wireIcon(el) {
+    for (const b of el.querySelectorAll ? [el, ...el.querySelectorAll("*")] : []) {
+      if (b.dataset && b.dataset.icon) b.onclick = () => uploadIcon(b.dataset.icon);
+      if (b.dataset && b.dataset.icondel) b.onclick = () => removeIcon(b.dataset.icondel);
+    }
+  }
+
+  // ------------------------------------------------------------ upgrades
+  // Standard: the rubric's ladder, shown read-only. Custom: the skill carries
+  // its own `levels` (one list of changes per level), edited here.
+  const share = () => R.rungShare(kit.stars);
+  const effName = (skill, j) => { const e = skill.effects[j]; const a = e && R.ATTR[e.attr]; return a ? `#${j + 1} ${a.label.replace(/ \(.*\)$/, "")}` : `#${j + 1}`; };
+  function changeText(c, skill) {
+    if (c.cooldown) return `cooldown ${c.cooldown > 0 ? "+" : "−"}${Math.abs(c.cooldown)}`;
+    if (c.chance) return `+${n0(c.chance)}% chance · ${effName(skill, c.e)}`;
+    if (c.k) {
+      const e = skill.effects[c.e], a = e && R.ATTR[e.attr], d = a && a.params.find((x) => x.k === c.k);
+      return `${c.add >= 0 ? "+" : ""}${n0(c.add)} ${d ? d.label : c.k} · ${effName(skill, c.e)}`;
+    }
+    return "?";
+  }
+  function upgrades(k) {
+    const sk = kit.skills[k];
+    const custom = Array.isArray(sk.levels);
+    const rungs = custom ? sk.levels : R.autoLadder(sk, k, share());
+    const rows = rungs.map((r, i) => {
+      const lv = i + 2;
+      const unlock = (sk.effects || []).map((e, j) => (Number(e.from) === lv ? `<span class="bl-chg unlock">unlocks ${esc(effName(sk, j))}</span>` : "")).join("");
+      const changes = custom
+        ? r.map((c, ci) => changeEditor(k, sk, i, ci, c)).join("")
+        : r.map((c) => `<span class="bl-chg">${esc(changeText(c, sk))}</span>`).join("");
+      return `<li class="bl-lv" data-rung="${i}"><b>Lv ${lv}</b><span class="num bl-lvpp" data-lvpp="${k}:${lv}"></span>
+        <div class="bl-chgs">${changes}${unlock}${!r.length && !unlock ? `<span class="muted small">no change</span>` : ""}
+          ${custom ? `<button type="button" class="link" data-addchg="${i}">+ change</button>` : ""}</div></li>`;
+    }).join("");
+    return `<details class="bl-up" data-up="${k}"${openUp.has(k) ? " open" : ""}>
+      <summary>Upgrades · <b>${custom ? "custom" : "standard"}</b> · levels 1–${rungs.length + 1} <span class="muted" data-upsum="${k}"></span></summary>
+      <div class="bl-upbar">
+        ${custom ? `<button type="button" class="tiny" data-upstd="${k}">Back to standard</button>
+          <button type="button" class="tiny" data-uplv="add">+ Level</button><button type="button" class="tiny" data-uplv="del"${rungs.length ? "" : " disabled"}>− Last level</button>`
+        : `<button type="button" class="tiny" data-upcustom="${k}">Customize</button>
+          <span class="muted small">Each level grows every number by ${n0(share() * 100)}% of its level-1 value${k === "s1" ? "" : "; the last two take a turn off the cooldown"}. Chances climb to 100%.</span>`}
+      </div>
+      <ol class="bl-lvs"><li class="bl-lv"><b>Lv 1</b><span class="num bl-lvpp" data-lvpp="${k}:1"></span><div class="bl-chgs"><span class="muted small">as built above</span></div></li>${rows}</ol>
+    </details>`;
+  }
+  function changeEditor(k, sk, i, ci, c) {
+    const type = c.cooldown ? "cooldown" : c.chance !== undefined ? "chance" : "grow";
+    const effSel = `<select data-cf="e" aria-label="Effect">${(sk.effects || []).map((e, j) => `<option value="${j}"${j === c.e ? " selected" : ""}>${esc(effName(sk, j))}</option>`).join("")}</select>`;
+    const e = sk.effects[c.e], a = e && R.ATTR[e.attr];
+    const paramSel = a ? `<select data-cf="k" aria-label="Number">${a.params.map((d) => `<option value="${d.k}"${d.k === c.k ? " selected" : ""}>${esc(d.label)}</option>`).join("")}</select>` : "";
+    return `<span class="bl-chg edit" data-chg="${i}:${ci}">
+      <select data-cf="type" aria-label="Change">${[["grow", "Grow a number"], ["chance", "Raise the chance"], ["cooldown", "Cooldown −1"]].map(([v, l]) => `<option value="${v}"${v === type ? " selected" : ""}>${l}</option>`).join("")}</select>
+      ${type === "grow" ? `${effSel}${paramSel}<input type="number" data-cf="add" step="any" value="${esc(c.add)}" aria-label="Amount">` : ""}
+      ${type === "chance" ? `${effSel}<input type="number" data-cf="chance" step="any" value="${esc(c.chance)}" aria-label="Chance points">` : ""}
+      <button type="button" class="link danger" data-delchg title="Remove this change" aria-label="Remove this change">✕</button></span>`;
+  }
+  function wireUpgrades(card, k) {
+    const sk = kit.skills[k];
+    const det = card.querySelector(".bl-up");
+    if (!det) return;
+    det.addEventListener("toggle", () => { if (det.open) openUp.add(k); else openUp.delete(k); });
+    const $ = (s) => card.querySelector(s);
+    if ($(`[data-upcustom]`)) $(`[data-upcustom]`).onclick = () => { sk.levels = R.autoLadder(sk, k, share()); openUp.add(k); rerender(k); };
+    if ($(`[data-upstd]`)) $(`[data-upstd]`).onclick = async () => {
+      if (!(await V.confirmBox({ title: "Go back to the standard upgrades?", body: "Your custom levels for this skill are dropped. Nothing is saved until you press Save.", ok: "Use standard", danger: true }))) return;
+      delete sk.levels; rerender(k);
+    };
+    for (const b of card.querySelectorAll("[data-uplv]")) b.onclick = () => {
+      if (b.dataset.uplv === "add") sk.levels.push([]); else sk.levels.pop();
+      rerender(k);
+    };
+    for (const b of card.querySelectorAll("[data-addchg]")) b.onclick = () => {
+      const has = (sk.effects || []).length;
+      sk.levels[Number(b.dataset.addchg)].push(has ? { e: 0, k: R.ATTR[sk.effects[0].attr].params[0] ? R.ATTR[sk.effects[0].attr].params[0].k : "mult", add: 0 } : { cooldown: -1 });
+      rerender(k);
+    };
+    for (const el of card.querySelectorAll("[data-chg]")) {
+      const [i, ci] = el.dataset.chg.split(":").map(Number);
+      const c = sk.levels[i][ci];
+      el.querySelector("[data-delchg]").onclick = () => { sk.levels[i].splice(ci, 1); rerender(k); };
+      el.querySelector('[data-cf="type"]').onchange = (ev) => {
+        const t = ev.target.value, e0 = sk.effects[c.e || 0], a0 = e0 && R.ATTR[e0.attr];
+        sk.levels[i][ci] = t === "cooldown" ? { cooldown: -1 } : t === "chance" ? { e: c.e || 0, chance: 10 } : { e: c.e || 0, k: a0 && a0.params[0] ? a0.params[0].k : "mult", add: 0 };
+        rerender(k);
+      };
+      const eSel = el.querySelector('[data-cf="e"]');
+      if (eSel) eSel.onchange = () => { c.e = Number(eSel.value); if (c.k !== undefined) { const a = R.ATTR[sk.effects[c.e].attr]; c.k = a.params[0] ? a.params[0].k : c.k; } rerender(k); };
+      const kSel = el.querySelector('[data-cf="k"]');
+      if (kSel) kSel.onchange = () => { c.k = kSel.value; score(); };
+      for (const f of ["add", "chance"]) {
+        const inp = el.querySelector(`[data-cf="${f}"]`);
+        if (inp) inp.addEventListener("input", () => { if (inp.value !== "" && Number.isFinite(Number(inp.value))) { c[f] = Number(inp.value); score(); } });
+      }
+    }
   }
 
   function attrOptions(sel) {
@@ -119,6 +289,7 @@
         <label>Affects<select data-e="target">${Object.entries(R.TARGETS).map(([t, d]) => `<option value="${t}"${t === e.target ? " selected" : ""}>${esc(d.label)}</option>`).join("")}</select></label>
         <label>When<select data-e="condition">${Object.entries(R.CONDITIONS).map(([t, d]) => `<option value="${t}"${t === (e.condition || "always") ? " selected" : ""}>${esc(d.label)}</option>`).join("")}</select></label>
         ${a.chance ? `<label>Chance %<input type="number" data-e="chance" min="1" max="100" value="${esc(e.chance === undefined ? 50 : e.chance)}"></label>` : ""}
+        ${k.startsWith("s") ? `<label>Unlocks at<select data-e="from">${Array.from({ length: R.RUNGS[k] + 1 }, (_, n) => n + 1).map((n) => `<option value="${n}"${n === (Number(e.from) || 1) ? " selected" : ""}>${n === 1 ? "level 1 (start)" : "level " + n}</option>`).join("")}</select></label>` : ""}
       </div>
       <div class="bl-out" data-out="${k}:${i}"></div>
     </li>`;
@@ -176,6 +347,15 @@
         out.innerHTML = `<span class="num">${n0(e1.pp)} PP</span>${k.startsWith("s") ? `<span class="muted"> → </span><span class="num">${n0(e2.pp)}</span>` : ""} <span class="muted">· ${esc(e1.text)}${k.startsWith("s") && e2.text !== e1.text ? ` <span class="sk-up">→ ${esc(e2.text)}</span>` : ""}</span>`;
       });
     }
+    for (const k of ["s1", "s2", "s3"]) {
+      const sk = kit.skills[k];
+      for (const el of root.querySelectorAll(`[data-lvpp^="${k}:"]`)) {
+        const lv = Number(el.dataset.lvpp.split(":")[1]);
+        el.textContent = `${n0(R.scoreSkill(R.skillAt(sk, k, lv, share()).skill).pp)} PP`;
+      }
+      const sum = root.querySelector(`[data-upsum="${k}"]`);
+      if (sum) sum.textContent = `· ${n0(R.scoreSkill(R.skillAt(sk, k, 1, share()).skill).pp)} → ${n0(R.scoreSkill(R.skillAt(sk, k, "max", share()).skill).pp)} PP per use`;
+    }
     const st = root.querySelector("#blsave");
     if (st) st.textContent = dirty() ? "Save kit" : "Saved";
     if (st) st.disabled = !hero || !dirty() || busy;
@@ -199,6 +379,9 @@
     for (const card of root.querySelectorAll(".bl-part")) wireCard(card);
   }
   function wireCard(card) {
+    wireIcon(card);
+    hydrateIcons(card);
+    if (card.dataset.part.startsWith("s")) wireUpgrades(card, card.dataset.part);
     {
       const k = card.dataset.part, p = partOf(k);
       for (const el of card.querySelectorAll("[data-f]")) {
@@ -216,13 +399,27 @@
       };
       for (const li of card.querySelectorAll(".bl-eff")) {
         const e = p.effects[Number(li.dataset.i)];
-        li.querySelector("[data-del]").onclick = () => { p.effects.splice(Number(li.dataset.i), 1); rerender(k); };
+        li.querySelector("[data-del]").onclick = () => {
+          const j = Number(li.dataset.i);
+          p.effects.splice(j, 1);
+          if (Array.isArray(p.levels)) p.levels = p.levels.map((r) => r.filter((c) => c.e === undefined || c.e !== j).map((c) => (c.e > j ? { ...c, e: c.e - 1 } : c)));
+          rerender(k);
+        };
+        const fromSel = li.querySelector('[data-e="from"]');
+        if (fromSel) fromSel.onchange = () => { const v = Number(fromSel.value); if (v > 1) e.from = v; else delete e.from; rerender(k); };
         li.querySelector('[data-e="attr"]').onchange = (ev) => {
           const a = R.ATTR[ev.target.value];
           e.attr = a.id; e.params = Object.fromEntries(a.params.map((d) => [d.k, d.def]));
           e.target = ["damage", "rider", "debuff", "control"].includes(a.cat) || ["oilslicked", "mark", "reposition"].includes(a.id) ? "enemy" : a.cat === "stat" ? "self" : "ally";
           if (a.chance) e.chance = 50; else delete e.chance;
-          rerender(k, Number(li.dataset.i));
+          // Custom levels that grew a number this attribute doesn't have now grow its first one.
+          const j = Number(li.dataset.i);
+          if (Array.isArray(p.levels)) for (const r of p.levels) for (const c of r) {
+            if (c.e !== j) continue;
+            if (c.k !== undefined && !a.params.some((d) => d.k === c.k)) c.k = a.params[0] ? a.params[0].k : c.k;
+            if (c.chance !== undefined && !a.chance) { delete c.chance; c.k = a.params[0] ? a.params[0].k : "mult"; c.add = 0; }
+          }
+          rerender(k, j);
         };
         for (const sel of li.querySelectorAll('select[data-e="target"], select[data-e="condition"]')) sel.onchange = () => { e[sel.dataset.e] = sel.value; score(); };
         const ch = li.querySelector('[data-e="chance"]');

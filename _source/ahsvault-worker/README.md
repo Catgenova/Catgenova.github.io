@@ -126,6 +126,15 @@ star level, while any single skill can still be unusual.
     library, numbers, targets, conditions, chances, cooldowns and triggers.
   - Two number lines show Power at level 1 and at max level against that
     star level's goals, coloured by part.
+  - Each part has an icon tile: click to upload a PNG, JPEG or WebP (under
+    5 MB). Icons are art slots `icon_s1`, `icon_s2`, `icon_s3`,
+    `icon_passive` and `icon_positional` in the hero's Drive folder
+    (`c###_slug_icon_s1.png`), and can be requested on the Tasks board.
+  - Each skill has an Upgrades panel. Standard shows the rubric's ladder
+    level by level. Customize copies it into the skill's own `levels`, where
+    every level is a list of changes: grow a number, raise a chance, or
+    −1 cooldown. Levels can be added or removed, and an effect can be set to
+    unlock at a level (`from`). The PP of the skill at every level is shown.
   - Saving writes one row per hero to the Sheet's Kits tab:
     `Character ID · Character · Stars · Kit (JSON) · Power L1 · Power Max ·
     Rubric · Updated By · Updated`.
