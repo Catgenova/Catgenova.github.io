@@ -54,6 +54,25 @@
     setTimeout(() => t.remove(), err ? 6000 : 3000);
   }
 
+  // A styled yes/no box for anything that deletes or replaces. Resolves true
+  // only on the confirm button; Escape, Cancel and closing all mean no.
+  // `body` and `media` are HTML: pass only escaped text and our own markup.
+  function confirmBox({ title, body = "", media = "", ok = "Delete", danger = true }) {
+    return new Promise((resolve) => {
+      let d = document.getElementById("confirm");
+      if (!d) { d = document.createElement("dialog"); d.id = "confirm"; d.className = "confirm"; document.body.append(d); }
+      if (d.open) d.close("");
+      d.innerHTML = `<form method="dialog" class="cf">
+        <h2>${esc(title)}</h2>${body ? `<p>${body}</p>` : ""}${media ? `<div class="cf-media">${media}</div>` : ""}
+        <div class="row end"><button value="" class="cf-cancel">Cancel</button><button value="ok" class="${danger ? "danger-fill" : "primary"}">${esc(ok)}</button></div></form>`;
+      d.returnValue = "";
+      d.addEventListener("close", () => resolve(d.returnValue === "ok"), { once: true });
+      d.showModal();
+      d.querySelector(".cf-cancel").focus();
+      hydrate(d);
+    });
+  }
+
   async function api(path, opts = {}) {
     const headers = new Headers(opts.headers || {});
     if (session) headers.set("Authorization", "Bearer " + session.token);
@@ -153,6 +172,7 @@
 
   async function route() {
     if (dlg.open) dlg.close();
+    const cf = document.getElementById("confirm"); if (cf && cf.open) cf.close("");
     if (window.Storymap) Storymap.unmount();
     document.body.classList.remove("wide");
     if (!API || !CFG.googleClientId) return notConfigured();
@@ -475,6 +495,18 @@
     $("[data-portrait]").onclick = () => pf.click();
     pf.onchange = async () => {
       const f = pf.files[0]; if (!f) return;
+      if (a.portrait) {
+        const url = URL.createObjectURL(f);
+        const yes = await confirmBox({
+          title: `Replace ${c.name}'s portrait?`,
+          body: `The current portrait is swapped for <b>${esc(f.name)}</b>. Drive keeps the old one in the file's version history.`,
+          media: `<figure>${artBox({ portrait: a.portrait.portrait }, "", c.element)}<figcaption>Current</figcaption></figure>
+            <figure><div class="art ${floorCls(c.element)}"><img alt="" src="${url}"></div><figcaption>New</figcaption></figure>`,
+          ok: "Replace", danger: false,
+        });
+        URL.revokeObjectURL(url);
+        if (!yes) { pf.value = ""; return; }
+      }
       const fd = new FormData(); fd.append("image", f, f.name);
       const btn = $("[data-portrait]"); btn.disabled = true; btn.innerHTML = `<span class="spinner"></span> Uploading`;
       try { await api(`/api/assets/${id}/portrait`, { method: "POST", body: fd }); await load(true); toast("Portrait saved"); }
@@ -484,7 +516,14 @@
     for (const b of $$("[data-upload]")) b.onclick = () => uploadDialog(c, b.dataset.upload);
     for (const b of $$("[data-remove]")) b.onclick = async () => {
       const slot = b.dataset.remove;
-      if (!confirm(`Remove ${c.name}'s ${slot === "portrait" ? "portrait" : ANIM_LABEL[slot]}? The files go to the Drive trash.`)) return;
+      const what = slot === "portrait" ? "portrait" : ANIM_LABEL[slot];
+      const cur = slot === "portrait" ? a.portrait && { portrait: a.portrait.portrait } : a[slot] && { preview: a[slot].preview, sheet: a[slot].sheet };
+      if (!(await confirmBox({
+        title: `Remove ${c.name}'s ${what}?`,
+        body: slot === "portrait" ? "The image goes to the Drive trash. You can restore it from there for 30 days."
+          : "The spritesheet, its Unity JSON and its preview go to the Drive trash. You can restore them from there for 30 days.",
+        media: artBox(cur, "", c.element), ok: "Remove",
+      }))) return;
       b.disabled = true;
       try { await api(`/api/assets/${id}/${slot}`, { method: "DELETE" }); await load(true); toast("Removed"); }
       catch (err) { toast(err.message, true); }
@@ -596,6 +635,17 @@
 
     $("#save").onclick = async () => {
       if (!sheet) return;
+      const had = assetsOf(c.id)[slot];
+      if (had && had.sheet) {
+        const m = had.sheet.meta;
+        const yes = await confirmBox({
+          title: `Replace ${c.name}'s ${ANIM_LABEL[slot]}?`,
+          body: `The current sheet (${m.frames} frames, ${m.fps} fps) is swapped for <b>${esc(img.name)}</b> (${sheet.frameCount} frames, ${sheet.fps} fps). Drive keeps the old one in the file's version history.`,
+          media: `<figure>${artBox({ preview: had.preview, sheet: had.sheet }, "", c.element)}<figcaption>Current</figcaption></figure>`,
+          ok: "Replace", danger: false,
+        });
+        if (!yes) return;
+      }
       const btn = $("#save"); btn.disabled = true;
       const say = (t) => { btn.innerHTML = `<span class="spinner"></span> ${t}`; };
       try {
@@ -743,7 +793,11 @@
       } catch (err) { toast(err.message, true); btn.disabled = false; }
     };
     if (existing) $("#del").onclick = async () => {
-      if (!confirm(`Delete stage ${existing.stage} ${PHASE_LABEL[existing.phase].toLowerCase()} and its lines from the Sheet?`)) return;
+      const n = state.lines.filter((l) => l.stage === existing.stage && l.phase === existing.phase).length;
+      if (!(await confirmBox({
+        title: `Delete stage ${existing.stage} ${PHASE_LABEL[existing.phase].toLowerCase()}?`,
+        body: `Its slots, ${n} line${n === 1 ? "" : "s"} and comments are removed from the Sheet. This can't be undone from the vault.`,
+      }))) return;
       try {
         await api(`/api/scenes/${encodeURIComponent(existing.stage)}/${existing.phase}`, { method: "DELETE" });
         await load(true); toast("Deleted"); if (stillOn(here)) location.hash = "#/scenes";
@@ -753,7 +807,7 @@
 
   // What the Storymap (storymap.js) uses from here.
   window.Vault = {
-    api, load, fileURL, assetsOf, toast,
+    api, load, fileURL, assetsOf, toast, confirmBox,
     state: () => state,
     session: () => session,
     newScene: (stage, phase) => { pendingStage = stage; location.hash = `#/scene/new/${phase === "post" ? "post" : "pre"}`; },

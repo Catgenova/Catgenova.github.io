@@ -247,3 +247,15 @@ td .btn, td button { font-size: 12px; padding: 3px 8px; min-height: 26px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .bar { height: 4px; border-radius: 2px; background: #43464d; overflow: hidden; margin-top: .25rem; }
 .bar i { display: block; height: 100%; background: var(--ok); }
+
+/* confirmation box */
+dialog.confirm { width: min(440px, calc(100vw - 24px)); }
+.cf { padding: 16px; }
+.cf h2 { font-size: 15px; margin: 0 0 8px; }
+.cf p { margin: 0 0 12px; color: var(--muted); }
+.cf p b { color: var(--ink); font-weight: 500; }
+.cf-media { display: flex; gap: 10px; margin: 0 0 14px; }
+.cf-media > .art, .cf-media figure { width: 120px; margin: 0; }
+.cf-media figcaption { font-size: 11px; color: var(--dim); margin-top: 4px; text-transform: uppercase; letter-spacing: .06em; }
+button.danger-fill { background: #c2413b; border-color: #c2413b; color: #fff; }
+button.danger-fill:hover { background: #d4514a; }

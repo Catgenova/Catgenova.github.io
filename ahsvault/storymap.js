@@ -1236,10 +1236,16 @@
       if (gone.has(e.id)) continue;
       if ((e.it.from.node && gone.has(e.it.from.node)) || (e.it.to.node && gone.has(e.it.to.node))) { out.push({ ...e.it, del: true }); gone.add(e.id); }
     }
-    for (const c of allComments()) if (gone.has(c.target) && c.by === V.session().email) localComments.set(c.id, { ...c, del: true });
+    const dropComments = allComments().filter((c) => gone.has(c.target) && c.by === V.session().email);
     if (!out.length) { if (sel.size) V.toast("Stages and cast come from Narration: change them there."); return; }
-    sel = new Set();
-    commit(out);
+    const items = out.filter((x) => x.type !== "edge").length, arrows = out.length - items;
+    const what = [items ? `${items} item${items === 1 ? "" : "s"}` : "", arrows ? `${arrows} arrow${arrows === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+    V.confirmBox({ title: `Delete ${what} from the Storymap?`, body: "Arrows attached to deleted items go with them. Ctrl+Z brings them back." }).then((yes) => {
+      if (!yes) return;
+      for (const c of dropComments) localComments.set(c.id, { ...c, del: true });
+      sel = new Set();
+      commit(out);
+    });
   }
 
   function toggleHelp() {
@@ -1417,7 +1423,9 @@
     }
     if (t.matches("[data-cm-del]")) {
       const c = allComments().find((x) => x.id === t.dataset.cmDel);
-      if (c && confirm("Delete this comment?")) { localComments.set(c.id, { ...c, del: true }); scheduleSave(); panelDirty = true; render(); }
+      if (c) V.confirmBox({ title: "Delete this comment?", body: `“${esc(c.text.slice(0, 160))}${c.text.length > 160 ? "…" : ""}”` }).then((yes) => {
+        if (yes) { localComments.set(c.id, { ...c, del: true }); scheduleSave(); panelDirty = true; render(); }
+      });
       return;
     }
     const act = t.dataset.act;

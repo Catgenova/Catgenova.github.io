@@ -238,6 +238,8 @@ if (sheetPath) {
     await page.fill("#fps", "10");
     await page.waitForTimeout(300);
     await page.click("#save");
+    await page.waitForSelector("#confirm[open] >> text=Replace Tiger King's Idle?");
+    await page.click("#confirm button[value=ok]");
     await page.waitForSelector(".slot:has-text('10 fps')");
     const after = [...google.files.values()].filter((f) => f.name === "c001_tigerking_idle.png");
     assert.equal(after.length, 1); assert.equal(after[0].id, before.id); assert.equal(after[0].versions, 1);
@@ -249,7 +251,36 @@ if (sheetPath) {
     await page.waitForSelector(".slot:has-text('Death') >> text=once");
   });
 
-  await step("character page shows animated previews", async () => {
+  await step("removing a sheet asks first; Cancel keeps it", async () => {
+    const live = () => [...google.files.values()].filter((f) => !f.trashed && f.appProperties.slot === "death").length;
+    assert.equal(live(), 3);
+    await page.click("[data-remove='death']");
+    await page.waitForSelector("#confirm[open] >> text=Remove Tiger King's Death?");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    assert.equal(live(), 3);
+    await page.click("[data-remove='death']");
+    await page.click("#confirm button[value=ok]");
+    await page.waitForSelector(".slot:has-text('Death') >> text=Missing");
+    assert.equal(live(), 0);
+    // put it back for the steps after
+    await page.click("[data-upload='death']");
+    await page.setInputFiles("#sfile", sheetPath);
+    await page.click("#save");
+    await page.waitForSelector(".slot:has-text('Death') >> text=once");
+  });
+
+  await step("replacing the portrait asks first", async () => {
+    const png = await page.evaluate(() => { const c = document.createElement("canvas"); c.width = c.height = 32; c.getContext("2d").fillRect(0, 0, 32, 32); return c.toDataURL("image/png").split(",")[1]; });
+    await page.setInputFiles("#portraitfile", { name: "new-face.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+    await page.waitForSelector("#confirm[open] >> text=new-face.png");
+    await page.click("#confirm .cf-cancel");
+    await page.waitForTimeout(300);
+    const p = [...google.files.values()].find((f) => f.appProperties.slot === "portrait" && !f.trashed);
+    assert.ok(!p.versions, "portrait changed after Cancel");
+  });
+
+await step("character page shows animated previews", async () => {
     await page.waitForFunction(() => [...document.querySelectorAll(".slot img")].filter((i) => i.complete && i.naturalWidth > 0).length >= 3);
     await shot("05-character-filled");
   });
@@ -337,9 +368,14 @@ await step("editing a scene: fewer lines clears the leftovers; renaming a charac
 });
 
 await step("delete a scene", async () => {
-  page.once("dialog", (d) => d.accept());
   await page.goto("http://localhost:8080/ahsvault/#/scene/2-1/post");
   await page.click("#del");
+  await page.click("#confirm .cf-cancel"); // cancel keeps it
+  await page.waitForTimeout(300);
+  assert.ok(google.tab("Scenes").some((r) => r[0] === "2-1"));
+  await page.click("#del");
+  await page.waitForSelector("#confirm[open] >> text=Delete stage 2-1 post-battle?");
+  await page.click("#confirm button[value=ok]");
   await page.waitForSelector("h1:has-text('Battle narration')");
   assert.deepEqual(google.tab("Scenes").slice(1).filter((r) => r[0]).map((r) => r[0] + r[1]), ["1-1pre", "1-1post", "10-1pre"]);
 });

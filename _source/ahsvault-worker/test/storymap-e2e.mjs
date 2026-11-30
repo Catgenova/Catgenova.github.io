@@ -284,7 +284,13 @@ await step("deleting a note removes its arrows; stages can't be deleted", async 
   await until(() => Object.values(story().items).some((i) => i.type === "edge" && !i.del && i.to.node === "stage:2-1" && String(i.from.node).startsWith("note:")));
   await page.mouse.click(n.x, n.y);
   await page.keyboard.press("Delete");
-  await saved();
+  await page.waitForSelector("#confirm[open] >> text=Delete 1 item and 1 arrow from the Storymap?");
+  await page.click("#confirm .cf-cancel");
+  await page.waitForTimeout(300);
+  assert.ok(await page.isVisible('.sm-note:has-text("Mira should")'));
+  await page.keyboard.press("Delete");
+  await page.click("#confirm button[value=ok]");
+  await until(() => !Object.values(story().items).some((i) => !i.del && i.type === "note" && String(i.text).startsWith("Mira")));
   const live = Object.values(story().items).filter((i) => !i.del);
   assert.ok(!live.some((i) => i.type === "note" && i.text.startsWith("Mira")));
   assert.ok(!live.some((i) => i.type === "edge" && String(i.from.node).startsWith("note:")));
