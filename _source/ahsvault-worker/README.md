@@ -67,6 +67,23 @@ Sheet's **Tasks** tab:
   Archived: the card leaves the board, and the row stays as the log.
 - **Renames carry over.** Renaming a character also renames it on this tab.
 
+## Chat and Sitelog (the Sheet's Chat and Log tabs)
+
+- **Chat:** one row per message: `At · By · Name · Text`. The site shows the
+  latest 300 messages; the whole history stays on the tab.
+- **Log:** one row per change made through the site:
+  `At · By · Name · Area · Action · Target · Summary · Link · Drive`.
+  - Area is Characters, Art, Narration, Storymap or Tasks.
+  - Link is the vault page that was changed (for example `#/c/c001` or
+    `#/tasks/card/t0003`).
+  - Drive is the uploaded file, for art.
+  - Storymap edits are logged at most once every 5 minutes per person.
+  - Edits made directly in the Sheet aren't logged.
+- **Names** come from each person's Google first name, carried in their
+  session. Anyone signed in before this was added should sign out and back in
+  once to show their name instead of their email.
+- Both tabs are added to the Sheet automatically on first use.
+
 ## Storymap (`storymap.json`)
 
 The Storymap tab is a whiteboard for the narrative. Stage cards and character
@@ -188,7 +205,7 @@ Push. Then open `https://pere.games/ahsvault/` and sign in.
 
 ## Testing locally
 
-`test/e2e.mjs` (plus `test/storymap-e2e.mjs` and `test/tasks-e2e.mjs`) runs the Worker and the page against a fake Google
+`test/e2e.mjs` (plus `storymap-e2e.mjs`, `tasks-e2e.mjs` and `chat-log-e2e.mjs`) runs the Worker and the page against a fake Google
 (`test/mock-google.mjs`) in headless Chromium. It covers setup, sign-in
 refusals, characters, spritesheet upload, renames and narration:
 

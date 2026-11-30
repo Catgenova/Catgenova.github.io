@@ -175,12 +175,14 @@
     const cf = document.getElementById("confirm"); if (cf && cf.open) cf.close("");
     if (window.Storymap) Storymap.unmount();
     if (window.Tasks) Tasks.unmount();
+    if (window.Chat) Chat.unmount();
+    if (window.Sitelog) Sitelog.unmount();
     document.body.classList.remove("wide");
     if (!API || !CFG.googleClientId) return notConfigured();
     if (!session) return signIn();
     const hash = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
     const [page, a, b] = hash.split("/");
-    const navKey = page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : "characters";
+    const navKey = page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : page === "chat" ? "chat" : page === "log" ? "log" : "characters";
     setNav(navKey);
     try {
       if (!state) app.innerHTML = `<p class="muted center pad"><span class="spinner"></span> Loading the vault…</p>`;
@@ -192,7 +194,9 @@
       if (page === "scenes") return scenesView();
       if (page === "scene") return sceneEditor(a === "new" ? null : a, b);
       if (page === "map") return Storymap.mount(app, { stage: a === "stage" ? b : "" });
-      if (page === "tasks") return Tasks.mount(app, a === "new" ? { newFor: b || "" } : {});
+      if (page === "tasks") return Tasks.mount(app, a === "new" ? { newFor: b || "" } : a === "card" ? { open: b } : {});
+      if (page === "chat") return Chat.mount(app);
+      if (page === "log") return Sitelog.mount(app);
       location.hash = "#/";
     } catch (e) {
       if (!session) return;
@@ -510,7 +514,7 @@
         URL.revokeObjectURL(url);
         if (!yes) { pf.value = ""; return; }
       }
-      const fd = new FormData(); fd.append("image", f, f.name);
+      const fd = new FormData(); fd.append("image", f, f.name); fd.append("name", c.name);
       const btn = $("[data-portrait]"); btn.disabled = true; btn.innerHTML = `<span class="spinner"></span> Uploading`;
       try { await api(`/api/assets/${id}/portrait`, { method: "POST", body: fd }); await load(true); toast("Portrait saved"); }
       catch (err) { toast(err.message, true); }
@@ -528,7 +532,7 @@
         media: artBox(cur, "", c.element), ok: "Remove",
       }))) return;
       b.disabled = true;
-      try { await api(`/api/assets/${id}/${slot}`, { method: "DELETE" }); await load(true); toast("Removed"); }
+      try { await api(`/api/assets/${id}/${slot}?name=${encodeURIComponent(c.name)}`, { method: "DELETE" }); await load(true); toast("Removed"); }
       catch (err) { toast(err.message, true); }
       again();
     };
@@ -665,6 +669,7 @@
         const fd = new FormData();
         fd.append("sheet", png, slot + ".png");
         fd.append("meta", JSON.stringify(meta));
+        fd.append("name", c.name);
         if (preview) fd.append("preview", preview, slot + ".webp");
         say("Saving to Drive");
         await api(`/api/assets/${c.id}/${slot}`, { method: "POST", body: fd });
@@ -808,9 +813,39 @@
     };
   }
 
+  // ------------------------------------------------------------ unread chat
+  // The nav's Chat tab shows how many messages the other person sent since you
+  // last had the chat open. "Seen" is kept per browser and per account.
+  const seenKey = () => "ahsvault.chatSeen." + (session ? session.email : "");
+  const readSeen = () => { try { const v = localStorage.getItem(seenKey()); return v === null ? null : Number(v); } catch { return null; } };
+  function chatSeen(total) {
+    try { localStorage.setItem(seenKey(), String(total)); } catch { /* private mode */ }
+    chatBadge(0);
+  }
+  function chatBadge(n) {
+    const a = $('#nav a[data-nav="chat"]');
+    if (!a) return;
+    let b = a.querySelector(".nav-badge");
+    if (!n) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement("span"); b.className = "nav-badge"; a.append(b); }
+    b.textContent = n > 99 ? "99+" : String(n);
+    b.setAttribute("aria-label", `${n} unread`);
+  }
+  async function checkChat() {
+    if (!session || !API || document.visibilityState !== "visible" || location.hash.startsWith("#/chat")) return;
+    try {
+      const seen = readSeen() || 0; // never opened here: everything from the other person is unread
+      const r = await api(`/api/chat?after=${seen}`);
+      chatBadge(r.messages.filter((m) => m.by !== session.email).length);
+    } catch { /* quiet */ }
+  }
+  setInterval(checkChat, 45000);
+  window.addEventListener("hashchange", () => setTimeout(checkChat, 1500));
+  setTimeout(checkChat, 2500);
+
   // What the Storymap (storymap.js) uses from here.
   window.Vault = {
-    api, load, fileURL, assetsOf, toast, confirmBox,
+    api, load, fileURL, assetsOf, toast, confirmBox, chatSeen,
     state: () => state,
     session: () => session,
     newScene: (stage, phase) => { pendingStage = stage; location.hash = `#/scene/new/${phase === "post" ? "post" : "pre"}`; },

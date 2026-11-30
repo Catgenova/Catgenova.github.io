@@ -18,6 +18,9 @@
 //   GET  /api/tasks[?archived=1]    art task cards (the Sheet's Tasks tab)
 //   POST /api/tasks                 { char, slots: [...], note } -> new card in Request
 //   PUT  /api/tasks/<id>            { status?, rank?, slots?, note?, archived? }
+//   GET  /api/chat[?after=n]        chat messages (the Sheet's Chat tab)
+//   POST /api/chat                  { text }
+//   GET  /api/log[?limit=n]         newest changes first (the Sheet's Log tab)
 //   GET  /api/storymap              the Storymap board (storymap.json in Drive)
 //   POST /api/storymap              { items: [...], comments: [...] } merged item by item
 //
@@ -127,8 +130,10 @@ async function route(request, env, url) {
   if (path === "/api/session" && method === "POST") return createSession(request, env);
 
   if (!path.startsWith("/api/")) throw new HttpError(404, "not found");
-  const user = await requireSession(request, env);
+  const who = await requireSession(request, env);
+  const user = who.email;
   const g = new Google(env);
+  g.who = who;
   const parts = path.split("/").slice(2).map(decodeURIComponent); // after /api/
 
   if (parts[0] === "state" && method === "GET") return json(await getState(g));
@@ -142,7 +147,7 @@ async function route(request, env, url) {
     return json(await uploadAsset(g, parts[1], parts[2], await request.formData(), user), 201);
   }
   if (parts[0] === "assets" && parts.length === 3 && method === "DELETE") {
-    return json(await deleteAsset(g, parts[1], parts[2]));
+    return json(await deleteAsset(g, parts[1], parts[2], url.searchParams.get("name")));
   }
   if (parts[0] === "files" && parts.length === 2 && method === "GET") return getFile(g, parts[1]);
   if (parts[0] === "scenes" && parts.length === 1 && method === "PUT") {
@@ -151,6 +156,9 @@ async function route(request, env, url) {
   if (parts[0] === "scenes" && parts.length === 3 && method === "DELETE") {
     return json(await deleteScene(g, parts[1], parts[2]));
   }
+  if (parts[0] === "chat" && parts.length === 1 && method === "GET") return json(await listChat(g, url.searchParams.get("after")));
+  if (parts[0] === "chat" && parts.length === 1 && method === "POST") return json(await postChat(g, await request.json()), 201);
+  if (parts[0] === "log" && parts.length === 1 && method === "GET") return json(await listLog(g, Number(url.searchParams.get("limit")) || 300));
   if (parts[0] === "tasks" && parts.length === 1 && method === "GET") return json(await listTasks(g, url.searchParams.get("archived") === "1"));
   if (parts[0] === "tasks" && parts.length === 1 && method === "POST") return json(await createTask(g, await request.json(), user), 201);
   if (parts[0] === "tasks" && parts.length === 2 && method === "PUT") return json(await updateTask(g, parts[1], await request.json(), user));
@@ -236,7 +244,8 @@ async function createSession(request, env) {
   const allowed = env.ALLOWED_EMAILS.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
   const email = String(claims.email || "").toLowerCase();
   if (!claims.email_verified || !allowed.includes(email)) throw new HttpError(403, `${email || "That account"} is not on the vault's list`);
-  const token = await signToken({ p: "session", e: email, x: Date.now() + SESSION_DAYS * 86400 * 1000 }, env.SESSION_SECRET);
+  const n = String(claims.given_name || claims.name || email.split("@")[0]).slice(0, 40);
+  const token = await signToken({ p: "session", e: email, n, x: Date.now() + SESSION_DAYS * 86400 * 1000 }, env.SESSION_SECRET);
   return json({ token, email, name: claims.given_name || claims.name || email.split("@")[0] });
 }
 
@@ -248,7 +257,7 @@ async function requireSession(request, env) {
   // Taking someone off ALLOWED_EMAILS locks them out straight away.
   const allowed = env.ALLOWED_EMAILS.split(",").map((s) => s.trim().toLowerCase());
   if (!allowed.includes(data.e)) throw new HttpError(401, "sign in again");
-  return data.e;
+  return { email: data.e, name: data.n || data.e.split("@")[0] };
 }
 
 let jwksCache = null; // { keys, at }
@@ -596,6 +605,8 @@ async function createCharacter(g, input, user) {
   c.updated = now();
   const folder = await g.createFolder(fileBase(c), g.cfg.charsId, { ahsvault: "charfolder", char: c.id });
   await g.sheetsAppend("Characters!A:M", [charToRow(c)]);
+  const bits = [c.element, c.stars ? c.stars + "★" : "", c.sect].filter(Boolean).join(", ");
+  await logChange(g, { area: "Characters", action: "created", target: c.id, summary: `Created ${c.name}${bits ? ` (${bits})` : ""}`, link: `#/c/${c.id}` });
   return { character: c, folderId: folder.id };
 }
 
@@ -631,6 +642,14 @@ async function updateCharacter(g, id, input) {
     await renameInTasks(g, id, c.name);
   }
   await g.sheetsUpdate(writes);
+  const FIELD = { element: "element", class: "class", stars: "stars", sect: "sect", skill1: "skill 1", skill2: "skill 2", skill3: "skill 3",
+    positionalPassive: "positional passive", heroPassive: "hero passive" };
+  const changed = Object.keys(FIELD).filter((k) => String(cell(old[k])) !== String(cell(c[k]))).map((k) => FIELD[k]);
+  if (c.name !== old.name || changed.length) {
+    const head = c.name !== old.name ? `Renamed ${old.name} → ${c.name}` : `Edited ${c.name}`;
+    await logChange(g, { area: "Characters", action: c.name !== old.name ? "renamed" : "edited", target: id,
+      summary: head + (changed.length ? (c.name !== old.name ? "; also " : ": ") + changed.join(", ") : ""), link: `#/c/${id}` });
+  }
   return { character: c };
 }
 
@@ -666,7 +685,10 @@ async function uploadAsset(g, id, slot, form, user) {
       await g.patchFile(prev.id, { trashed: true });
       existing.splice(existing.indexOf(prev), 1);
     }
+    const had = existing.some((f) => f.kind === "portrait");
     out.push(await put("portrait", { name: `${base}.${ext}`, mimeType: img.type, data: img }));
+    await logChange(g, { area: "Art", action: had ? "replaced" : "uploaded", target: id,
+      summary: `${had ? "Replaced" : "Uploaded"} the portrait for ${artName(form, id)}`, link: `#/c/${id}`, drive: driveLink(out[0]) });
     return { files: out };
   }
 
@@ -708,14 +730,26 @@ async function uploadAsset(g, id, slot, form, user) {
     const old = existing.find((f) => f.kind === "preview"); // stale now
     if (old) await g.patchFile(old.id, { trashed: true });
   }
+  const had = existing.some((f) => f.kind === "sheet");
+  await logChange(g, { area: "Art", action: had ? "replaced" : "uploaded", target: id,
+    summary: `${had ? "Replaced" : "Uploaded"} ${SLOT_LABEL[slot]} for ${artName(form, id)} (${m.frameCount} frames, ${m.fps} fps)`,
+    link: `#/c/${id}`, drive: driveLink(out[0]) });
   return { files: out };
 }
 
-async function deleteAsset(g, id, slot) {
+const SLOT_LABEL = { portrait: "the portrait", idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death" };
+const artName = (form, id) => String(form.get("name") || id).slice(0, 60);
+const driveLink = (f) => (f && f.id ? `https://drive.google.com/file/d/${f.id}/view` : "");
+
+async function deleteAsset(g, id, slot, name) {
   if (!SLOTS.includes(slot)) throw new HttpError(400, "unknown slot " + slot);
   await g.setup();
   const files = await listAssets(g, id, slot);
   for (const f of files) await g.patchFile(f.id, { trashed: true });
+  if (files.length) {
+    await logChange(g, { area: "Art", action: "removed", target: id,
+      summary: `Removed ${SLOT_LABEL[slot]} from ${String(name || id).slice(0, 60)} (to the Drive trash)`, link: `#/c/${id}` });
+  }
   return { trashed: files.length };
 }
 
@@ -789,6 +823,12 @@ async function saveScene(g, input, user) {
   const scenes = data.scenes.filter((s) => !drop(s)).concat([scene]);
   const lines = data.lines.filter((l) => !drop(l)).concat(newLines);
   await writeNarration(g, scenes, lines, data);
+  const label = (s) => `stage ${s.stage} ${s.phase === "pre" ? "pre-battle" : "post-battle"}`;
+  const isNew = !data.scenes.some((s) => same(s, was || scene));
+  const moved = was && !same(was, scene);
+  await logChange(g, { area: "Narration", action: isNew ? "wrote" : "edited", target: `${stage} ${phase}`,
+    summary: `${isNew ? "Wrote" : moved ? `Moved ${label(was)} to` : "Edited"} ${label(scene)} (${newLines.length} line${newLines.length === 1 ? "" : "s"})`,
+    link: `#/scene/${encodeURIComponent(stage)}/${phase}` });
   return { scene, lines: newLines };
 }
 
@@ -796,6 +836,11 @@ async function deleteScene(g, stage, phase) {
   const data = await readAll(g);
   const keep = (o) => !(o.stage === stage && o.phase === phase);
   await writeNarration(g, data.scenes.filter(keep), data.lines.filter(keep), data);
+  const n = data.lines.filter((l) => !keep(l)).length;
+  if (data.scenes.some((s) => !keep(s))) {
+    await logChange(g, { area: "Narration", action: "deleted", target: `${stage} ${phase}`,
+      summary: `Deleted stage ${stage} ${phase === "pre" ? "pre-battle" : "post-battle"} (${n} line${n === 1 ? "" : "s"})`, link: "#/scenes" });
+  }
   return { ok: true };
 }
 
@@ -810,34 +855,41 @@ export const TASK_COLS = ["ID", "Character ID", "Character", "Slots", "Status", 
 export const TASK_STATUS = { request: "Request", process: "In process", review: "In review", done: "Completed" };
 const STATUS_KEY = Object.fromEntries(Object.entries(TASK_STATUS).map(([k, v]) => [v.toLowerCase(), k]));
 
-// Sheets made before the task board have no Tasks tab: add it once.
-async function ensureTasks(g) {
+// Tabs added after the Sheet was first made (Tasks, Chat, Log) are created on
+// first use, with a bold header row. `extra(sheetId)` adds tab-specific rules.
+async function ensureTab(g, title, cols, extra) {
   await g.setup();
-  if (g.cfg.tasks) return;
+  const tabs = { ...(g.cfg.tabs || {}), ...(g.cfg.tasks ? { Tasks: true } : {}) };
+  if (tabs[title]) return;
   const info = await g.call(`${SHEETS}/${g.cfg.sheetId}?fields=sheets.properties`);
-  if (!info.sheets.some((s) => s.properties.title === "Tasks")) {
+  if (!info.sheets.some((s) => s.properties.title === title)) {
     const res = await g.call(`${SHEETS}/${g.cfg.sheetId}:batchUpdate`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ requests: [{ addSheet: { properties: { title: "Tasks", gridProperties: { frozenRowCount: 1 } } } }] }),
+      body: JSON.stringify({ requests: [{ addSheet: { properties: { title, gridProperties: { frozenRowCount: 1 } } } }] }),
     });
     const sheetId = res.replies && res.replies[0] && res.replies[0].addSheet ? res.replies[0].addSheet.properties.sheetId : null;
     if (sheetId !== null) {
       await g.call(`${SHEETS}/${g.cfg.sheetId}:batchUpdate`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ requests: [
-          { repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: TASK_COLS.length },
+          { repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: cols.length },
             cell: { userEnteredFormat: { textFormat: { bold: true }, backgroundColor: { red: 0.93, green: 0.91, blue: 0.97 } } },
             fields: "userEnteredFormat(textFormat,backgroundColor)" } },
-          { setDataValidation: { range: { sheetId, startRowIndex: 1, startColumnIndex: 4, endColumnIndex: 5 },
-            rule: { condition: { type: "ONE_OF_LIST", values: Object.values(TASK_STATUS).map((v) => ({ userEnteredValue: v })) }, strict: true, showCustomUi: true } } },
+          ...(extra ? extra(sheetId) : []),
         ] }),
       });
     }
-    await g.sheetsUpdate([{ range: "Tasks!A1", values: [TASK_COLS] }]);
+    await g.sheetsUpdate([{ range: `${title}!A1`, values: [cols] }]);
   }
-  g.cfg = { ...g.cfg, tasks: true };
+  tabs[title] = true;
+  g.cfg = { ...g.cfg, tabs };
   await g.kv.put("cfg", JSON.stringify(g.cfg));
 }
+
+const ensureTasks = (g) => ensureTab(g, "Tasks", TASK_COLS, (sheetId) => [
+  { setDataValidation: { range: { sheetId, startRowIndex: 1, startColumnIndex: 4, endColumnIndex: 5 },
+    rule: { condition: { type: "ONE_OF_LIST", values: Object.values(TASK_STATUS).map((v) => ({ userEnteredValue: v })) }, strict: true, showCustomUi: true } } },
+]);
 
 function rowToTask(r, i) {
   const status = STATUS_KEY[String(cell(r[4])).trim().toLowerCase()] || "request";
@@ -881,6 +933,8 @@ async function createTask(g, body, user) {
     note: String(body.note || "").trim().slice(0, 2000), createdBy: user, created: now(), updatedBy: user, updated: now(), archived: "",
   };
   await g.sheetsAppend("Tasks!A:L", [taskToRow(t)]);
+  await logChange(g, { area: "Tasks", action: "requested", target: t.id,
+    summary: `Requested ${t.slots.map((s) => (s === "portrait" ? "Portrait" : SLOT_LABEL[s])).join(", ")} for ${c.name}`, link: `#/tasks/card/${t.id}` });
   return { task: t };
 }
 
@@ -889,6 +943,7 @@ async function updateTask(g, id, body, user) {
   const t = tasks.find((x) => x.id === id);
   if (!t) throw new HttpError(404, "no task " + id);
   if (t.archived) throw new HttpError(409, "that card is archived");
+  const before = { status: t.status, slots: t.slots.join(), note: t.note };
   if (body.status !== undefined) {
     if (!TASK_STATUS[body.status]) throw new HttpError(400, "status is one of " + Object.keys(TASK_STATUS).join(", "));
     t.status = body.status;
@@ -906,15 +961,76 @@ async function updateTask(g, id, body, user) {
   }
   t.updatedBy = user; t.updated = now();
   await g.sheetsUpdate([{ range: `Tasks!A${t.row}:L${t.row}`, values: [taskToRow(t)] }]);
+  const edits = [t.slots.join() !== before.slots ? "slots" : "", t.note !== before.note ? "note" : ""].filter(Boolean);
+  const link = `#/tasks/card/${t.id}`;
+  if (body.archived) await logChange(g, { area: "Tasks", action: "archived", target: t.id, summary: `Archived ${t.name}'s request (${t.id})`, link });
+  else if (t.status !== before.status) {
+    await logChange(g, { area: "Tasks", action: "moved", target: t.id,
+      summary: `Moved ${t.name}'s request (${t.id}) to ${TASK_STATUS[t.status]}${edits.length ? "; also edited " + edits.join(", ") : ""}`, link });
+  } else if (edits.length) await logChange(g, { area: "Tasks", action: "edited", target: t.id, summary: `Edited ${t.name}'s request (${t.id}): ${edits.join(", ")}`, link });
   const { row, ...out } = t;
   return { task: out };
 }
 
 async function renameInTasks(g, charId, name) {
-  if (!g.cfg || !g.cfg.tasks) return; // no board yet, nothing to rename
+  if (!g.cfg || !(g.cfg.tasks || (g.cfg.tabs && g.cfg.tabs.Tasks))) return; // no board yet, nothing to rename
   const tasks = await readTasks(g);
   const hits = tasks.filter((t) => t.char === charId && t.name !== name);
   if (hits.length) await g.sheetsUpdate(hits.map((t) => ({ range: `Tasks!C${t.row}`, values: [[name]] })));
+}
+
+// --------------------------------------------------------------- chat + log
+//
+// Both are plain Sheet tabs, so the conversation and the change history are
+// readable (and kept) in Drive. Chat rows are numbered by position: message n
+// is row n + 2.
+
+export const CHAT_COLS = ["At", "By", "Name", "Text"];
+export const LOG_COLS = ["At", "By", "Name", "Area", "Action", "Target", "Summary", "Link", "Drive"];
+
+const rowToMsg = (r, n) => ({ n, at: String(cell(r[0])), by: String(cell(r[1])), name: String(cell(r[2])), text: String(cell(r[3])) });
+
+async function listChat(g, after) {
+  await ensureTab(g, "Chat", CHAT_COLS);
+  const from = Number(after);
+  if (Number.isInteger(from) && from >= 0) { // just what's new since message `after`
+    const [rows] = await g.sheetsGet([`Chat!A${from + 2}:D`]);
+    const messages = rows.map((r, i) => rowToMsg(r, from + i)).filter((m) => m.at);
+    return { messages, total: from + rows.length };
+  }
+  const [rows] = await g.sheetsGet(["Chat!A2:D"]);
+  const all = rows.map(rowToMsg).filter((m) => m.at);
+  return { messages: all.slice(-300), total: rows.length };
+}
+
+async function postChat(g, body) {
+  const text = String((body && body.text) || "").trim().slice(0, 4000);
+  if (!text) throw new HttpError(400, "empty message");
+  await ensureTab(g, "Chat", CHAT_COLS);
+  const at = now();
+  const res = await g.sheetsAppend("Chat!A:D", [[at, g.who.email, g.who.name, text]]);
+  const m = String((res && res.updates && res.updates.updatedRange) || "").match(/!A(\d+)/);
+  return { message: { n: m ? Number(m[1]) - 2 : -1, at, by: g.who.email, name: g.who.name, text } };
+}
+
+// Never let a failed log line undo or fail the change itself.
+async function logChange(g, e) {
+  try {
+    await ensureTab(g, "Log", LOG_COLS);
+    await g.sheetsAppend("Log!A:I", [[now(), g.who.email, g.who.name, e.area, e.action, e.target || "", String(e.summary).slice(0, 500), e.link || "", e.drive || ""]]);
+  } catch (err) {
+    console.error("log failed", err && err.message);
+  }
+}
+
+async function listLog(g, limit) {
+  await ensureTab(g, "Log", LOG_COLS);
+  const [rows] = await g.sheetsGet(["Log!A2:I"]);
+  const all = rows.filter((r) => r[0]).map((r) => ({
+    at: String(r[0]), by: String(cell(r[1])), name: String(cell(r[2])), area: String(cell(r[3])), action: String(cell(r[4])),
+    target: String(cell(r[5])), summary: String(cell(r[6])), link: String(cell(r[7])), drive: String(cell(r[8])),
+  }));
+  return { entries: all.slice(-Math.min(Math.max(limit, 1), 2000)).reverse(), total: all.length };
 }
 
 // ------------------------------------------------------------------ storymap
@@ -1010,6 +1126,13 @@ async function saveStorymap(g, body, user) {
   if (data.length > 8 * 1024 * 1024) throw new HttpError(413, "the storymap is too big");
   const id = await storymapId(g, true);
   await g.upload({ id, name: "storymap.json", mimeType: "application/json", appProperties: { ahsvault: "storymap" }, data });
+  const quiet = "log:storymap:" + user;
+  if (!(await g.kv.get(quiet))) {
+    await g.kv.put(quiet, "1", { expirationTtl: 300 });
+    const n = items.length + comments.length;
+    await logChange(g, { area: "Storymap", action: "edited", target: "storymap",
+      summary: `Edited the Storymap (${n} change${n === 1 ? "" : "s"}${comments.length ? `, ${comments.length} comment${comments.length === 1 ? "" : "s"}` : ""})`, link: "#/map" });
+  }
   return { doc };
 }
 

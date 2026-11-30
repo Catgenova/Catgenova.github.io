@@ -204,8 +204,9 @@ export function createMockGoogle({ clientId }) {
         const { tab } = parseRange(m[1]);
         const rows = tabOf(sid, tab);
         let last = rows.length; while (last > 0 && !(rows[last - 1] || []).some((v) => v !== "" && v !== undefined)) last--;
-        write(sid, `${tab}!A${last + 1}`, (await req.json()).values);
-        return json({});
+        const values = (await req.json()).values;
+        write(sid, `${tab}!A${last + 1}`, values);
+        return json({ updates: { updatedRange: `${tab}!A${last + 1}:Z${last + values.length}` } });
       }
     }
     return json({ error: { message: "mock: unhandled " + req.method + " " + req.url } }, 500);

@@ -60,6 +60,10 @@
     on(window, "keydown", (e) => { if (e.key === "Escape" && drag) cancelDrag(); });
     pollTimer = setInterval(() => { if (!drag && document.visibilityState === "visible" && !document.querySelector("dialog[open]")) load().then(draw).catch(() => {}); }, 15000);
     if (opts.newFor !== undefined) newCard(opts.newFor);
+    if (opts.open) {
+      if (tasks.some((t) => t.id === opts.open)) openCard(opts.open);
+      else V.toast(`${opts.open} is archived, so it's not on the board. It's still on the Sheet's Tasks tab.`);
+    }
   }
   function unmount() {
     if (!root) return;
