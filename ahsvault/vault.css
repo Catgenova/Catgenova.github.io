@@ -587,7 +587,13 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
   background: rgba(17, 18, 20, .8); color: var(--muted); text-align: center; line-height: 11px; }
 
 /* Mirror dialog: one checkbox per battle sheet */
-.mirror-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem 1rem; }
+.mirror-list { display: grid; gap: .5rem; }
+.mrow { display: flex; align-items: center; gap: .75rem; margin: 0; padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer;
+  font-size: 14px; color: var(--ink); font-weight: 400; letter-spacing: 0; text-transform: none; }
+.mrow input { flex: none; width: 22px; height: 22px; min-height: 0; margin: 0; }
+.mrow .mthumb { flex: none; width: 72px; height: 72px; display: grid; place-items: center; border-radius: 2px; overflow: hidden; }
+.mrow .mthumb .art { width: 72px; height: 72px; display: grid; place-items: center; }
+.mrow:has(input:checked) { border-color: var(--accent); }
 
 /* ---------------------------------------------------------------- phones
    One block for small screens and touch, so the desktop layout stays as it is. */

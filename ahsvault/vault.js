@@ -827,13 +827,15 @@
     const slots = ANIMS.filter((s) => a[s] && a[s].sheet);
     dlg.innerHTML = `<div class="dlg-body">
       <div class="row"><h2 style="margin:0">Mirror ${esc(c.name)}'s battle art</h2><span class="spacer"></span><button class="link" data-close>✕</button></div>
-      <p class="muted small" style="margin:.2rem 0 .8rem">For art drawn facing left. Each frame is flipped in place, so ${esc(c.name)} faces right like the rest of the roster.
-        Untick any sheet that already faces right. Drive keeps the current files in each file's version history.</p>
-      <div class="mirror-list">${slots.map((s) => `<label class="check"><input type="checkbox" value="${s}" checked> ${ANIM_LABEL[s]}
-        <span class="muted small">${a[s].sheet.meta.frames}f</span></label>`).join("")}</div>
+      <p class="muted small" style="margin:.2rem 0 .8rem">Tick the sheets where ${esc(c.name)} faces <b>left</b>. Each frame is flipped in place so they face right
+        like the rest of the roster. Mirroring a sheet twice turns it back, so leave the ones already facing right. Drive keeps the current files in each file's version history.</p>
+      <div class="mirror-list">${slots.map((s) => `<label class="mrow"><input type="checkbox" value="${s}">
+        <span class="mthumb checker">${artBox({ preview: a[s].preview, sheet: a[s].sheet }, "", c.element)}</span>
+        <span>${ANIM_LABEL[s]} <span class="muted small">${a[s].sheet.meta.frames}f</span></span></label>`).join("")}</div>
       <div class="row end" style="margin-top:1rem"><span class="muted small" id="mstate"></span><span class="spacer"></span>
         <button data-close type="button">Cancel</button><button class="primary" id="mgo">Mirror</button></div></div>`;
     dlg.showModal();
+    hydrate(dlg); // the previews, so you can see which way each sheet faces
     for (const b of $$("[data-close]", dlg)) b.onclick = () => dlg.close();
     const go = $("#mgo"), st = $("#mstate");
     const picked = () => $$(".mirror-list input", dlg).filter((i) => i.checked).map((i) => i.value);
