@@ -34,6 +34,10 @@
   const filter = { q: "", els: new Set(), stars: new Set(), status: "any", sect: "", sort: "id" };
   let selectedId = "", previewSlot = "", lastOrder = [];
   let kitLevel = "1"; // the character page's kit view: "1" or "max"
+  let facetsOpen = false; // the Characters filters, folded away on phones
+  // The phone account menu closes when you tap anywhere else.
+  document.addEventListener("click", (e) => { const m = document.querySelector(".who-menu"); if (m && m.open && !m.contains(e.target)) m.open = false; });
+  const phone = () => window.matchMedia("(max-width: 700px)").matches;
 
   // ------------------------------------------------------------ helpers
 
@@ -162,17 +166,29 @@
     els.forEach((el) => seeer.observe(el));
   }
 
+  // Full-height pages (chat, tasks, storymap) size themselves to what's left under the
+  // top bar, which is taller on phones (brand row + nav row).
+  function topHeight() { const t = $(".top"); if (t) document.documentElement.style.setProperty("--top-h", t.offsetHeight + "px"); }
+  window.addEventListener("resize", topHeight);
+
   function setNav(which) {
     $("#nav").hidden = !session;
     for (const a of $$("#nav a")) a.classList.toggle("on", a.dataset.nav === which);
     const who = $("#who");
     who.hidden = !session;
     if (session) {
-      who.innerHTML = (state ? `<a href="${esc(state.links.sheet)}" target="_blank" rel="noopener">Sheet</a>
-        <a href="${esc(state.links.folder)}" target="_blank" rel="noopener">Drive</a>` : "") +
-        `<span>${esc(session.email)}</span><button class="link" id="signout">Sign out</button>`;
-      $("#signout").onclick = () => { saveSession(null); state = null; blobs.clear(); try { google.accounts.id.disableAutoSelect(); } catch { /* not loaded */ } route(); };
+      const links = state ? `<a href="${esc(state.links.sheet)}" target="_blank" rel="noopener">Sheet</a>
+        <a href="${esc(state.links.folder)}" target="_blank" rel="noopener">Drive</a>` : "";
+      // Wide screens: everything in a row. Phones: one round button with the same inside.
+      who.innerHTML = `<span class="who-row">${links}<span>${esc(session.email)}</span><button class="link signout">Sign out</button></span>
+        <details class="who-menu"><summary aria-label="Account">${esc((session.name || session.email || "?").charAt(0).toUpperCase())}</summary>
+          <div class="who-pop"><span class="mono">${esc(session.email)}</span>${links}<button class="link signout">Sign out</button></div></details>`;
+      for (const b of $$(".signout", who)) b.onclick = () => { saveSession(null); state = null; blobs.clear(); try { google.accounts.id.disableAutoSelect(); } catch { /* not loaded */ } route(); };
     }
+    topHeight();
+    // On a phone the nav is one sideways-scrolling row: keep the current tab in view.
+    const on = $("#nav a.on");
+    if (on && on.scrollIntoView && $("#nav").scrollWidth > $("#nav").clientWidth) on.scrollIntoView({ block: "nearest", inline: "center" });
   }
 
   // ------------------------------------------------------------ routing
@@ -346,12 +362,16 @@
       filter.sect, q ? `“${filter.q.trim()}”` : "",
     ].filter(Boolean).join(" · ") || "All";
 
+    const active = filter.els.size + filter.stars.size + (filter.status !== "any") + !!filter.sect;
     app.innerHTML = `
       <div class="ab">
-        <aside class="ab-side" aria-label="Filters">
-          <label class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-            <input type="search" id="q" placeholder="Filter by name, sect, ID" aria-label="Filter characters" value="${esc(filter.q)}"></label>
-          <div class="facets">
+        <aside class="ab-side${facetsOpen ? " open" : ""}" aria-label="Filters">
+          <div class="ab-search">
+            <label class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              <input type="search" id="q" placeholder="Filter by name, sect, ID" aria-label="Filter characters" value="${esc(filter.q)}"></label>
+            <button type="button" class="ftoggle" id="ftoggle" aria-expanded="${facetsOpen}" aria-controls="facets">Filters${active ? ` <span class="n">${active}</span>` : ""}</button>
+          </div>
+          <div class="facets" id="facets">
             <div class="facet"><h3>Element</h3>
               ${ELEMENTS.map((e) => opt("el", e, filter.els.has(e), `<span class="sq el-${e}"></span>${cap(e)}`, count("el", (c) => c.element === e))).join("")}</div>
             <div class="facet"><h3>Rarity</h3>
@@ -386,6 +406,7 @@
       t = setTimeout(() => { filter.q = e.target.value; const pos = e.target.selectionStart; charactersView(); const qi = $("#q"); qi.focus(); qi.setSelectionRange(pos, pos); }, 160);
     };
     $("#sort").onchange = (e) => { filter.sort = e.target.value; charactersView(); };
+    $("#ftoggle").onclick = () => { facetsOpen = !facetsOpen; $(".ab-side").classList.toggle("open", facetsOpen); $("#ftoggle").setAttribute("aria-expanded", facetsOpen); };
     const clear = $("#clear");
     if (clear) clear.onclick = () => { Object.assign(filter, { q: "", status: "any", sect: "" }); filter.els.clear(); filter.stars.clear(); charactersView(); };
     for (const b of $$(".opt")) b.onclick = () => {
@@ -398,7 +419,8 @@
     };
     const tiles = $("#tiles");
     if (tiles) {
-      tiles.onclick = (e) => { const b = e.target.closest(".tile"); if (b) select(b.dataset.id); };
+      // Phones have no room for the side panel: a tap opens the character.
+      tiles.onclick = (e) => { const b = e.target.closest(".tile"); if (!b) return; if (phone()) location.hash = "#/c/" + b.dataset.id; else select(b.dataset.id); };
       tiles.ondblclick = (e) => { const b = e.target.closest(".tile"); if (b) location.hash = "#/c/" + b.dataset.id; };
     }
     inspector();

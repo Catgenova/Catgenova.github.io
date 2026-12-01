@@ -106,6 +106,8 @@
             <input type="search" id="tkq" placeholder="Filter cards" aria-label="Filter cards" value="${esc(q)}"></label>
           <button class="primary" id="tknew">New request</button>
         </div>
+        <div class="tk-tabs" role="tablist" aria-label="Columns">${COLS.map(([k, label]) =>
+          `<button type="button" role="tab" class="opt" data-tab="${k}"><span class="tk-dot st-${k}"></span>${label}<span class="n">${sorted(k).length}</span></button>`).join("")}</div>
         <div class="tk-board">
           ${COLS.map(([k, label]) => {
             const list = sorted(k);
@@ -119,6 +121,7 @@
         </div>
       </div>`;
     root.querySelector("#tknew").onclick = () => newCard();
+    tabs();
     let t = 0;
     root.querySelector("#tkq").oninput = (e) => { clearTimeout(t); t = setTimeout(() => { q = e.target.value; const pos = e.target.selectionStart; draw(); const i = root.querySelector("#tkq"); i.focus(); i.setSelectionRange(pos, pos); }, 150); };
     const all = root.querySelector("[data-archive-all]");
@@ -129,6 +132,27 @@
     }
     for (const b of root.querySelectorAll("[data-archive]")) b.onclick = (e) => { e.stopPropagation(); archive(b.dataset.archive); };
     fillImgs(root);
+  }
+
+  // Phones show one column at a time (the board snaps sideways); the tabs jump
+  // to a column and follow the swipe.
+  function tabs() {
+    const board = root.querySelector(".tk-board");
+    const btns = [...root.querySelectorAll("[data-tab]")];
+    const mark = () => {
+      const cols = [...board.querySelectorAll(".tk-col")];
+      const left = board.getBoundingClientRect().left;
+      let best = cols[0], d = Infinity;
+      for (const c of cols) { const x = Math.abs(c.getBoundingClientRect().left - left - 14); if (x < d) { d = x; best = c; } }
+      for (const b of btns) { const on = b.dataset.tab === best.dataset.status; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); }
+    };
+    for (const b of btns) b.onclick = () => {
+      const col = board.querySelector(`.tk-col[data-status="${b.dataset.tab}"]`);
+      board.scrollTo({ left: board.scrollLeft + col.getBoundingClientRect().left - board.getBoundingClientRect().left - 14, behavior: "smooth" });
+    };
+    let raf = 0;
+    board.addEventListener("scroll", () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(mark); }, { passive: true });
+    mark();
   }
 
   function cardHTML(t) {

@@ -55,7 +55,10 @@
     const ta = root.querySelector("#chtext");
     const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(160, ta.scrollHeight) + "px"; };
     ta.addEventListener("input", grow);
-    ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+    // Touch keyboards have no Shift+Enter: there Enter is a new line and the Send button sends.
+    const touch = window.matchMedia("(pointer: coarse)").matches;
+    if (touch || window.matchMedia("(max-width: 700px)").matches) ta.placeholder = "Message";
+    ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !touch) { e.preventDefault(); send(); } });
     root.querySelector("#chform").onsubmit = (e) => { e.preventDefault(); send(); };
     root.querySelector("#chnew").onclick = () => { scrollDown(); };
     root.querySelector("#chlog").addEventListener("scroll", () => { if (nearBottom()) root.querySelector("#chnew").hidden = true; });

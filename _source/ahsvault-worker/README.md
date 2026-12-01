@@ -338,7 +338,7 @@ click **Deploy**. Two things avoid stale copies:
 
 ## Testing locally
 
-`test/e2e.mjs` (plus `storymap-e2e.mjs`, `tasks-e2e.mjs`, `chat-log-e2e.mjs`, `skills-e2e.mjs`, and the browserless `columns-migration.mjs` and `export.mjs`) runs the Worker and the page against a fake Google
+`test/e2e.mjs` (plus `storymap-e2e.mjs`, `tasks-e2e.mjs`, `chat-log-e2e.mjs`, `skills-e2e.mjs`, `mobile-e2e.mjs` (every page at phone size: nothing may scroll sideways), and the browserless `columns-migration.mjs` and `export.mjs`) runs the Worker and the page against a fake Google
 (`test/mock-google.mjs`) in headless Chromium. It covers setup, sign-in
 refusals, characters, spritesheet upload, renames and narration:
 
