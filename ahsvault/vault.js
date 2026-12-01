@@ -560,7 +560,8 @@
             <div class="row end"><span class="muted small" id="saved"></span><button class="primary" type="submit">Save</button></div></form>
         </div>
         <div>
-          <h2>Battle animations</h2>
+          <div class="row"><h2 style="margin:0">Battle animations</h2><span class="spacer"></span>
+            ${ANIMS.some((s) => a[s] && a[s].sheet) ? `<button id="mirrorart" title="For art drawn facing left: flip every frame so the hero faces right">Mirror…</button>` : ""}</div>
           <div class="slots">${ANIMS.map((s) => animSlotHTML(s, a[s], c.element)).join("")}</div>
           <h2 class="section">Dialogue portraits</h2>
           <div class="slots">${PORTRAITS.map((s) => animSlotHTML(s, a[s], c.element)).join("")}
@@ -629,6 +630,7 @@
       } catch (err) { toast(err.message, true); btn.disabled = false; }
     };
     for (const b of $$("[data-upload]")) b.onclick = () => uploadDialog(c, b.dataset.upload);
+    if ($("#mirrorart")) $("#mirrorart").onclick = () => mirrorDialog(c);
     for (const b of $$("[data-remove]")) b.onclick = async () => {
       const slot = b.dataset.remove;
       const what = slot === "portrait" ? "old portrait" : ANIM_LABEL[slot];
@@ -788,6 +790,71 @@
         toast(e.message, true);
         btn.disabled = false; btn.textContent = "Save to Drive";
       }
+    };
+  }
+
+  // ------------------------------------------------------------ mirror (art drawn facing left)
+
+  // Every hero faces right in the battle sheets, so the game only has to flip
+  // the enemy side. Art drawn facing left is fixed here: each chosen sheet is
+  // flipped frame by frame (frames keep their order) and saved over itself,
+  // with a new preview. Drive keeps the old file in its version history.
+  function mirrorDialog(c) {
+    const here = location.hash;
+    const a = assetsOf(c.id);
+    const slots = ANIMS.filter((s) => a[s] && a[s].sheet);
+    dlg.innerHTML = `<div class="dlg-body">
+      <div class="row"><h2 style="margin:0">Mirror ${esc(c.name)}'s battle art</h2><span class="spacer"></span><button class="link" data-close>✕</button></div>
+      <p class="muted small" style="margin:.2rem 0 .8rem">For art drawn facing left. Each frame is flipped in place, so ${esc(c.name)} faces right like the rest of the roster.
+        Untick any sheet that already faces right. Drive keeps the current files in each file's version history.</p>
+      <div class="mirror-list">${slots.map((s) => `<label class="check"><input type="checkbox" value="${s}" checked> ${ANIM_LABEL[s]}
+        <span class="muted small">${a[s].sheet.meta.frames}f</span></label>`).join("")}</div>
+      <div class="row end" style="margin-top:1rem"><span class="muted small" id="mstate"></span><span class="spacer"></span>
+        <button data-close type="button">Cancel</button><button class="primary" id="mgo">Mirror</button></div></div>`;
+    dlg.showModal();
+    for (const b of $$("[data-close]", dlg)) b.onclick = () => dlg.close();
+    const go = $("#mgo"), st = $("#mstate");
+    const picked = () => $$(".mirror-list input", dlg).filter((i) => i.checked).map((i) => i.value);
+    const label = () => { const n = picked().length; go.textContent = n ? `Mirror ${n} sheet${n === 1 ? "" : "s"}` : "Mirror"; go.disabled = !n; };
+    for (const i of $$(".mirror-list input", dlg)) i.onchange = label;
+    label();
+
+    go.onclick = async () => {
+      const todo = picked();
+      if (!todo.length) return;
+      go.disabled = true;
+      for (const i of $$("input, button[data-close]", dlg)) i.disabled = true;
+      const done = [], failed = [];
+      for (const [n, slot] of todo.entries()) {
+        const sheet = a[slot].sheet, m = sheet.meta;
+        st.innerHTML = `<span class="spinner"></span> ${ANIM_LABEL[slot]} (${n + 1}/${todo.length})`;
+        try {
+          const res = await api(`/api/files/${sheet.id}?v=${encodeURIComponent(sheet.modifiedTime)}`, { raw: true });
+          const blob = await res.blob();
+          const img = await Sprite.decode(new File([blob], sheet.name, { type: "image/png" }));
+          const out = Sprite.mirror(img, m);
+          const png = Sprite.encodePNG(out);
+          const preview = await Sprite.animatedWebP(Sprite.frames(out).slice(0, m.frames), m.fps);
+          const meta = {
+            frameWidth: m.frameWidth, frameHeight: m.frameHeight, columns: m.columns, rows: m.rows,
+            frameCount: m.frames, fps: m.fps, loop: m.loop,
+            source: { file: `${sheet.name} (mirrored)`, width: img.width, height: img.height, repacked: false },
+          };
+          const fd = new FormData();
+          fd.append("sheet", png, slot + ".png");
+          fd.append("meta", JSON.stringify(meta));
+          fd.append("name", c.name);
+          if (preview) fd.append("preview", preview, slot + ".webp");
+          await api(`/api/assets/${c.id}/${slot}`, { method: "POST", body: fd });
+          done.push(ANIM_LABEL[slot]);
+        } catch (e) {
+          failed.push(`${ANIM_LABEL[slot]}: ${e.message}`);
+        }
+      }
+      await load(true);
+      if (failed.length) toast(`Mirrored ${done.length}; failed: ${failed.join("; ")}`, true);
+      else toast(`Mirrored ${done.length} sheet${done.length === 1 ? "" : "s"}`);
+      if (stillOn(here)) { dlg.close(); characterView(c.id); }
     };
   }
 

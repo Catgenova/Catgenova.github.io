@@ -100,6 +100,29 @@
     return { ...L, width: W, height: H, rgba: out };
   }
 
+  // Flip every frame left-to-right inside its own cell, for art drawn facing
+  // left. Frames stay in their cells and in order (mirroring the whole sheet
+  // would also play the animation backwards). The sheet must already be in
+  // equal cells, as every saved sheet is.
+  function mirror(img, meta) {
+    const fw = meta.frameWidth, fh = meta.frameHeight, columns = meta.columns, rows = meta.rows;
+    if (img.width !== fw * columns || img.height !== fh * rows) {
+      throw new Error(`the sheet is ${img.width}×${img.height}, not ${columns}×${rows} cells of ${fw}×${fh}`);
+    }
+    const W = img.width, src = img.rgba, out = new Uint8Array(src.length);
+    for (let y = 0; y < img.height; y++) {
+      const row = y * W * 4;
+      for (let c = 0; c < columns; c++) {
+        const x0 = c * fw;
+        for (let x = 0; x < fw; x++) {
+          const from = row + (x0 + x) * 4, to = row + (x0 + fw - 1 - x) * 4;
+          out[to] = src[from]; out[to + 1] = src[from + 1]; out[to + 2] = src[from + 2]; out[to + 3] = src[from + 3];
+        }
+      }
+    }
+    return { columns, rows, frameWidth: fw, frameHeight: fh, frameCount: meta.frames || columns * rows, repack: false, width: W, height: img.height, rgba: out };
+  }
+
   function encodePNG(sheet) {
     const ab = UPNG.encode([sheet.rgba.buffer.slice(sheet.rgba.byteOffset, sheet.rgba.byteOffset + sheet.rgba.byteLength)], sheet.width, sheet.height, 0);
     return new Blob([ab], { type: "image/png" });
@@ -201,5 +224,5 @@
     return () => { stopped = true; cancelAnimationFrame(raf); };
   }
 
-  window.Sprite = { decode, guessGrid, layout, normalise, encodePNG, frames, canEncodeWebP, animatedWebP, play };
+  window.Sprite = { decode, guessGrid, layout, normalise, mirror, encodePNG, frames, canEncodeWebP, animatedWebP, play };
 })();
