@@ -13,6 +13,9 @@
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const chars = () => ((V.state() && V.state().characters) || []).slice().sort((a, b) => a.name.localeCompare(b.name));
   const charOf = (id) => chars().find((c) => c.id === id);
+  // A save is identified by its time and who made it: times are whole seconds,
+  // so two people saving in the same second still count as different saves.
+  const stampOf = (rec) => (rec ? `${rec.updated}|${rec.updatedBy}` : "");
   const dirty = () => kit && JSON.stringify(kit) !== saved;
 
   function blank(stars) {
@@ -47,7 +50,7 @@
     const c = charOf(hero);
     const have = hero && kits.find((k) => k.char === hero && k.kit);
     const rec0 = hero && kits.find((k) => k.char === hero);
-    loadedAt = rec0 ? rec0.updated : "";
+    loadedAt = stampOf(rec0);
     kit = have ? clone(have.kit) : blank(c ? c.stars : 3);
     for (const k of ["s1", "s2", "s3"]) kit.skills[k] = kit.skills[k] || blank(kit.stars).skills[k];
     kit.passive = kit.passive || blank().passive;
@@ -624,9 +627,9 @@
     let latest = null;
     try { latest = ((await V.api("/api/kits")).kits || []).find((k) => k.char === hero); } catch { /* checked server-side anyway */ }
     const me = V.session().email;
-    if (latest && (latest.updatedBy !== me || latest.updated !== loadedAt)) {
+    if (latest && (latest.updatedBy !== me || stampOf(latest) !== loadedAt)) {
       const who = latest.updatedBy === me ? "you" : String(latest.updatedBy).split("@")[0];
-      const since = latest.updated !== loadedAt && loadedAt !== "";
+      const since = stampOf(latest) !== loadedAt && loadedAt !== "";
       const ok = await V.confirmBox({ title: `Replace the saved kit for ${charOf(hero).name}?`,
         body: `It was last saved by ${who}, ${new Date(latest.updated).toLocaleString()}${since ? ", after you opened it here" : ""}. Saving replaces it with this one.`,
         ok: "Replace", danger: true });
@@ -637,7 +640,7 @@
     try {
       const r = await V.api(`/api/kits/${encodeURIComponent(hero)}`, { method: "PUT", json: { kit, power: s.power, powerMax: s.max.power, rubric: R.VERSION } });
       kits = kits.filter((k) => k.char !== hero).concat([r.kit]);
-      loadedAt = r.kit.updated;
+      loadedAt = stampOf(r.kit);
       const st = V.state();
       if (st) st.kits = (st.kits || []).filter((k) => k.char !== hero).concat([r.kit]);
       saved = JSON.stringify(kit);
