@@ -188,6 +188,22 @@ star level, while any single skill can still be unusual.
     `proposal: "<id>"` and a `rationale`.
   - The page then shows the proposal as "in the library" with its price.
 
+## Unity export (`/export/*`)
+
+The Unity project's editor "Sync from Vault" reads everything through two
+read-only endpoints, with a key instead of a Google sign-in:
+
+- `GET /export/manifest`: characters, kits, scenes, lines and every vault
+  file (id, hero, slot, kind, name, modified time, spritesheet frame meta).
+- `GET /export/files/<fileId>`: one file's bytes.
+
+Both need the header `X-Export-Key`. They answer 404 until the Worker has a
+`UNITY_EXPORT_KEY` secret (any random string of 24+ characters; Workers >
+this worker > Settings > Variables and Secrets > Add, type Secret). The same
+key goes into the Unity sync window, which keeps it in the editor's local
+preferences, never in the repo. To cut Unity off, delete or change the
+secret.
+
 ## Storymap (`storymap.json`)
 
 The Storymap tab is a whiteboard for the narrative. Stage cards and character
@@ -322,7 +338,7 @@ click **Deploy**. Two things avoid stale copies:
 
 ## Testing locally
 
-`test/e2e.mjs` (plus `storymap-e2e.mjs`, `tasks-e2e.mjs`, `chat-log-e2e.mjs`, `skills-e2e.mjs` and the browserless `columns-migration.mjs`) runs the Worker and the page against a fake Google
+`test/e2e.mjs` (plus `storymap-e2e.mjs`, `tasks-e2e.mjs`, `chat-log-e2e.mjs`, `skills-e2e.mjs`, and the browserless `columns-migration.mjs` and `export.mjs`) runs the Worker and the page against a fake Google
 (`test/mock-google.mjs`) in headless Chromium. It covers setup, sign-in
 refusals, characters, spritesheet upload, renames and narration:
 

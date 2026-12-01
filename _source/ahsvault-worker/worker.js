@@ -25,6 +25,11 @@
 //   POST /api/attributes            { name, category, hero?, description, example } -> new proposal
 //   PUT  /api/attributes/<id>       { name?, category?, hero?, description?, example?, withdrawn? }
 //   GET  /api/kits                  every saved skill kit (the Sheet's Kits tab)
+//   GET  /export/manifest           read-only, for the Unity editor's sync: characters, kits,
+//                                   narration and every asset's id/slot/kind/meta in one go
+//   GET  /export/files/<fileId>     read-only: one vault file's bytes
+//        Both need the header X-Export-Key: <UNITY_EXPORT_KEY>, and are off (404) until
+//        that secret is set.
 //   PUT  /api/kits/<charId>         { kit, power, powerMax, rubric } -> save that hero's kit
 //   GET  /api/storymap              the Storymap board (storymap.json in Drive)
 //   POST /api/storymap              { items: [...], comments: [...] } merged item by item
@@ -37,13 +42,14 @@
 //   OWNER_EMAIL           the Google account whose Drive holds the vault
 //   ALLOWED_EMAILS        comma-separated emails that may use the vault
 //   ALLOWED_ORIGINS       (optional) comma-separated; default below
+//   UNITY_EXPORT_KEY      (optional) secret: turns on /export/* for the Unity editor sync
 //
 // Scope is drive.file: the Worker can only see files it created itself, which
 // is everything in the vault. Files added to the folder by hand in Drive are
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-11-30 no-skill-columns";
+const BUILD = "2026-12-01 unity-export";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -146,6 +152,7 @@ async function route(request, env, url) {
   if (path === "/oauth/callback" && method === "GET") return setupFinish(env, url);
   if (path === "/api/session" && method === "POST") return createSession(request, env);
 
+  if (path.startsWith("/export/") && method === "GET") return exportRoute(request, env, path);
   if (!path.startsWith("/api/")) throw new HttpError(404, "not found");
   const who = await requireSession(request, env);
   const user = who.email;
@@ -1170,6 +1177,43 @@ async function updateAttribute(g, id, body, user) {
     summary: `${body.withdrawn ? "Withdrew" : "Edited"} the attribute proposal "${a.name}" (${a.id})`, link: `#/skills/attr/${a.id}` });
   const { row, ...out } = a;
   return { attribute: out };
+}
+
+// ------------------------------------------------------------------ export (Unity)
+//
+// The Unity editor's "Sync from Vault" pulls everything with one read-only key
+// instead of a Google sign-in. Nothing here writes. Off until UNITY_EXPORT_KEY
+// is set (at least 24 characters).
+
+async function exportRoute(request, env, path) {
+  const want = String(env.UNITY_EXPORT_KEY || "");
+  if (want.length < 24) throw new HttpError(404, "not found");
+  const got = request.headers.get("X-Export-Key") || "";
+  // Compare as HMACs so the time taken says nothing about the key.
+  const k = await hmacKey(want);
+  const [a, b] = await Promise.all([crypto.subtle.sign("HMAC", k, new TextEncoder().encode(got)), crypto.subtle.sign("HMAC", k, new TextEncoder().encode(want))]);
+  const x = new Uint8Array(a), y = new Uint8Array(b);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  if (diff !== 0) throw new HttpError(401, "bad export key");
+  const g = new Google(env);
+  g.who = { email: "unity-export", name: "Unity" };
+  const parts = path.split("/").slice(2).map(decodeURIComponent); // after /export/
+  if (parts[0] === "manifest" && parts.length === 1) return json(await exportManifest(g));
+  if (parts[0] === "files" && parts.length === 2) return getFile(g, parts[1]);
+  throw new HttpError(404, "not found");
+}
+
+async function exportManifest(g) {
+  const [data, assets, kits] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits)]);
+  return {
+    format: "ahsvault-export", version: 1, build: BUILD, exportedAt: now(),
+    characters: data.characters, kits, scenes: data.scenes, lines: data.lines,
+    // Every vault file: spritesheet PNGs (kind "sheet", with frame meta), their
+    // Unity meta JSON ("meta"), WebP previews ("preview"), icons ("icon").
+    assets: assets.map((a) => ({ id: a.id, char: a.char, slot: a.slot, kind: a.kind, name: a.name, mimeType: a.mimeType,
+      modifiedTime: a.modifiedTime, size: a.size, ...(a.meta ? { meta: a.meta } : {}) })),
+  };
 }
 
 // ------------------------------------------------------------------ kits

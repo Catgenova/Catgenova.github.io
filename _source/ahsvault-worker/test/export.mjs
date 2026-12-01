@@ -1,0 +1,64 @@
+// The read-only Unity export: off without a key, refuses a wrong key, and with
+// the right one returns the manifest and file bytes. Fake Google; no browser.
+//   node _source/ahsvault-worker/test/export.mjs
+import assert from "node:assert/strict";
+import zlib from "node:zlib";
+import { createMockGoogle, memoryKV } from "./mock-google.mjs";
+
+const CLIENT_ID = "test-client.apps.googleusercontent.com";
+const OWNER = "owner@example.com";
+const KEY = "unity-export-key-0123456789abcdef";
+const google = createMockGoogle({ clientId: CLIENT_ID });
+google.installFetch();
+const { default: worker } = await import("../worker.js");
+const env = { VAULT: memoryKV(), GOOGLE_CLIENT_ID: CLIENT_ID, GOOGLE_CLIENT_SECRET: "shh", SESSION_SECRET: "test-session-secret-0123456789",
+  OWNER_EMAIL: OWNER, ALLOWED_EMAILS: OWNER, ALLOWED_ORIGINS: "http://localhost:8080" };
+const call = async (method, path, { body, token, headers = {}, raw } = {}) => {
+  const isForm = body instanceof FormData;
+  const r = await worker.fetch(new Request("http://w" + path, { method, redirect: "manual",
+    headers: { ...(isForm || body === undefined ? {} : { "Content-Type": "application/json" }), ...(token ? { Authorization: "Bearer " + token } : {}), ...headers },
+    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body) }), env);
+  return { status: r.status, headers: r.headers, body: raw ? Buffer.from(await r.arrayBuffer()) : await r.json().catch(() => null) };
+};
+function tinyPNG() {
+  const w = 4, h = 4, raw = Buffer.alloc((w * 4 + 1) * h, 0x7f);
+  for (let y = 0; y < h; y++) raw[y * (w * 4 + 1)] = 0;
+  const chunk = (type, data) => { const b = Buffer.alloc(8 + data.length + 4); b.writeUInt32BE(data.length, 0); b.write(type, 4); data.copy(b, 8); b.writeUInt32BE(zlib.crc32(Buffer.concat([Buffer.from(type), data])) >>> 0, 8 + data.length); return b; };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+const st = new URL((await call("GET", "/setup")).headers.get("Location")).searchParams.get("state");
+await call("GET", `/oauth/callback?code=${encodeURIComponent(OWNER)}&state=${encodeURIComponent(st)}`);
+const { token } = (await call("POST", "/api/session", { body: { credential: google.idToken({ email: OWNER, given_name: "Nick" }) } })).body;
+await call("POST", "/api/characters", { token, body: { name: "Aniani", element: "water", class: "frontline tank", stars: 5, sect: "Cryst" } });
+const png = tinyPNG();
+const fd = new FormData();
+fd.append("image", new Blob([png], { type: "image/png" }), "icon.png"); fd.append("name", "Aniani");
+assert.equal((await call("POST", "/api/assets/c001/icon_s1", { token, body: fd })).status, 201);
+const kit = { stars: 5, skills: { s1: { name: "Shard", cooldown: 0, effects: [{ attr: "damage", params: { mult: 100 }, target: "enemy" }] } },
+  passive: { effects: [] }, positional: { role: "front-tank", position: "front", name: "Front Row Tank", effects: [] } };
+assert.equal((await call("PUT", "/api/kits/c001", { token, body: { kit, power: 90, powerMax: 180, rubric: "test" } })).status, 200);
+
+// Off until the secret is set.
+assert.equal((await call("GET", "/export/manifest", { headers: { "X-Export-Key": KEY } })).status, 404);
+env.UNITY_EXPORT_KEY = KEY;
+assert.equal((await call("GET", "/export/manifest")).status, 401);
+assert.equal((await call("GET", "/export/manifest", { headers: { "X-Export-Key": KEY + "x" } })).status, 401);
+// A session token is not an export key, and the export can't write.
+assert.equal((await call("GET", "/export/manifest", { token })).status, 401);
+assert.equal((await call("PUT", "/export/manifest", { headers: { "X-Export-Key": KEY } })).status, 404);
+
+const m = await call("GET", "/export/manifest", { headers: { "X-Export-Key": KEY } });
+assert.equal(m.status, 200);
+assert.equal(m.body.format, "ahsvault-export"); assert.equal(m.body.version, 1);
+assert.deepEqual(m.body.characters.map((c) => [c.id, c.name, c.element, c.class, c.stars, c.sect]), [["c001", "Aniani", "water", "frontline tank", 5, "Cryst"]]);
+assert.equal(m.body.kits[0].char, "c001"); assert.equal(m.body.kits[0].kit.skills.s1.name, "Shard"); assert.equal(m.body.kits[0].powerMax, 180);
+const icon = m.body.assets.find((a) => a.slot === "icon_s1");
+assert.equal(icon.kind, "icon"); assert.equal(icon.char, "c001"); assert.match(icon.name, /^c001_aniani_icon_s1\.png$/);
+assert.ok(Array.isArray(m.body.scenes) && Array.isArray(m.body.lines));
+
+const f = await call("GET", "/export/files/" + icon.id, { headers: { "X-Export-Key": KEY }, raw: true });
+assert.equal(f.status, 200); assert.equal(f.headers.get("Content-Type"), "image/png"); assert.ok(f.body.equals(png));
+assert.equal((await call("GET", "/export/files/" + icon.id, { headers: { "X-Export-Key": "nope-nope-nope-nope-nope-nope" }, raw: true })).status, 401);
+console.log("all passed");
