@@ -507,20 +507,55 @@
   }
 
   const formData = (form) => Object.fromEntries(new FormData(form).entries());
-  // The sprite scale slider: its readout and Reset (fieldsHTML).
-  function wireScale() {
+  // The sprite scale slider: its readout and Reset (fieldsHTML), and the preview beside a reference hero.
+  function wireScale(c) {
     const r = $("#f-scale"), out = $("#f-scale-out"), reset = $("#f-scale-reset");
     if (!r) return;
-    const show = () => { out.value = Number(r.value).toFixed(2) + "×"; };
+    const show = () => { out.value = Number(r.value).toFixed(2) + "×"; sizePreview(); };
     r.addEventListener("input", show);
     reset.onclick = () => { r.value = "1"; show(); };
+    if (c) wirePick(c);
+    sizePreview();
+  }
+  function wirePick(c) {
+    const pick = $("#sp-ref");
+    if (pick) pick.onchange = () => {
+      try { localStorage.setItem(SCALE_REF_KEY, pick.value); } catch { /* private mode */ }
+      $("#scaleprev").outerHTML = scalePreviewHTML(c);
+      wirePick(c); sizePreview(); hydrate($("#scaleprev"));
+    };
+  }
+
+  // In the game every idle frame stands the same height, times the hero's scale: the preview does the same.
+  const SCALE_REF_KEY = "ahsvault.scaleRef", PREVIEW_H = 150;
+  const idleOf = (id) => { const a = assetsOf(id).idle; return a && (a.preview || a.sheet) ? a : null; };
+  function scaleRef(c) {
+    const ok = state.characters.filter((x) => x.id !== c.id && idleOf(x.id));
+    let want = ""; try { want = localStorage.getItem(SCALE_REF_KEY) || ""; } catch { /* private mode */ }
+    return ok.find((x) => x.id === want) || ok.find((x) => (Number(x.scale) || 1) === 1) || ok[0] || null;
+  }
+  function scalePreviewHTML(c) {
+    const mine = idleOf(c.id), ref = scaleRef(c);
+    if (!mine) return `<div id="scaleprev" class="muted small">Upload an idle sheet to preview the size.</div>`;
+    const fig = (x, a, me) => `<figure class="sp-fig"><div class="sp-hero" ${me ? 'id="sp-me"' : `data-scale="${esc(Number(x.scale) || 1)}"`}>${artInner(a)}</div>
+      <figcaption>${esc(x.name)}${me ? "" : ` <span class="mono">${(Number(x.scale) || 1).toFixed(2)}×</span>`}</figcaption></figure>`;
+    const opts = state.characters.filter((x) => x.id !== c.id && idleOf(x.id))
+      .map((x) => `<option value="${esc(x.id)}"${ref && x.id === ref.id ? " selected" : ""}>${esc(x.name)} (${esc(x.id)})</option>`).join("");
+    return `<div id="scaleprev" class="sp">
+        <div class="sp-stage ${floorCls(c.element)}">${ref ? fig(ref, idleOf(ref.id), false) : ""}${fig(c, mine, true)}</div>
+        ${ref ? `<label class="sp-pick">Next to <select id="sp-ref">${opts}</select></label>` : ""}</div>`;
+  }
+  function sizePreview() {
+    const r = $("#f-scale"), me = $("#sp-me");
+    if (me && r) me.style.height = Math.round(PREVIEW_H * Number(r.value)) + "px";
+    for (const h of $$("#scaleprev .sp-hero[data-scale]")) h.style.height = Math.round(PREVIEW_H * Number(h.dataset.scale)) + "px";
   }
 
   function characterForm(c) {
     app.innerHTML = `<div class="head"><a href="#/" class="btn">← Characters</a><h1>New character</h1></div>
       <form class="panel" id="cform" style="max-width:720px">${fieldsHTML(c)}
         <div class="row end"><a class="btn" href="#/">Cancel</a><button class="primary" type="submit">Create</button></div></form>`;
-    wireScale();
+    wireScale(null);
     $("#f-name").focus();
     $("#cform").onsubmit = async (e) => {
       e.preventDefault();
@@ -593,7 +628,7 @@
         ${nav.prev ? `<a class="btn" href="#/c/${esc(nav.prev)}" aria-label="Previous character">‹</a>` : ""}${nav.next ? `<a class="btn" href="#/c/${esc(nav.next)}" aria-label="Next character">›</a>` : ""}</div>
       <div class="charpage">
         <div>
-          <form class="panel" id="cform">${fieldsHTML(c)}
+          <form class="panel" id="cform">${fieldsHTML(c)}${scalePreviewHTML(c)}
             <div class="row end"><span class="muted small" id="saved"></span><button class="primary" type="submit">Save</button></div></form>
         </div>
         <div>
@@ -621,7 +656,7 @@
       </div>`;
 
     wireKitView(c);
-    wireScale();
+    wireScale(c);
 
     // Lore: its own Save, a live counter, and a guard against leaving unsaved.
     const loreBox = $("#lore"), loreSave = $("#loresave"), loreState = $("#lorestate");

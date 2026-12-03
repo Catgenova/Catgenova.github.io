@@ -356,6 +356,18 @@ await step("character page shows animated previews", async () => {
     await page.waitForFunction(() => [...document.querySelectorAll(".slot img")].filter((i) => i.complete && i.naturalWidth > 0).length >= 3);
     await shot("05-character-filled");
   });
+
+  await step("sprite scale preview: the hero at the game height times its scale", async () => {
+    await page.waitForSelector("#scaleprev #sp-me");
+    assert.equal(await page.locator("#sp-ref").count(), 0, "no other hero with an idle yet: no reference to pick");
+    const h = () => page.$eval("#sp-me", (e) => e.getBoundingClientRect().height);
+    assert.equal(Math.round(await h()), 150);
+    await page.$eval("#f-scale", (r) => { r.value = "1.4"; r.dispatchEvent(new Event("input", { bubbles: true })); });
+    assert.equal(Math.round(await h()), 210);
+    await page.click("#f-scale-reset");
+    assert.equal(Math.round(await h()), 150);
+    await shot("05b-scale-preview");
+  });
 }
 
 await step("rename renames the Drive folder and files", async () => {
