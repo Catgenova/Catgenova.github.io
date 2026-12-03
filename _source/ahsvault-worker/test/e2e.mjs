@@ -179,10 +179,28 @@ await step("create a character", async () => {
   await page.waitForSelector("h1:has-text('Tiger King')");
   const row = google.tab("Characters")[1];
   assert.deepEqual(row.slice(0, 7), ["c001", "Tiger King", "fire", "frontline attack", 5, "Ember Fist", FRIEND]);
-  assert.deepEqual(google.tab("Characters")[0], ["ID", "Name", "Element", "Class", "Stars", "Sect", "Created By", "Updated", "Lore"]);
+  assert.deepEqual(google.tab("Characters")[0], ["ID", "Name", "Element", "Class", "Stars", "Sect", "Created By", "Updated", "Lore", "Scale"]);
+  assert.equal(row[9], 1, "sprite scale starts as drawn");
   assert.ok([...google.files.values()].some((f) => f.name === "c001_tigerking" && f.mimeType.endsWith("folder")));
   assert.equal(await page.locator(".empty").count(), 12); // 7 animations + 5 dialogue portraits
   await shot("03-character-empty");
+});
+
+await step("sprite scale: slider from 0.5 to 1.5, saved to the Sheet, Reset", async () => {
+  assert.equal(await page.getAttribute("#f-scale", "min"), "0.5");
+  assert.equal(await page.getAttribute("#f-scale", "max"), "1.5");
+  assert.equal(await page.textContent("#f-scale-out"), "1.00×");
+  await page.$eval("#f-scale", (r) => { r.value = "1.25"; r.dispatchEvent(new Event("input", { bubbles: true })); });
+  assert.equal(await page.textContent("#f-scale-out"), "1.25×");
+  await shot("03b-sprite-scale");
+  await page.click("#cform button:has-text('Save')");
+  await page.waitForSelector(".toast:has-text('Saved')");
+  assert.equal(google.tab("Characters")[1][9], 1.25);
+  await page.click("#f-scale-reset");
+  assert.equal(await page.textContent("#f-scale-out"), "1.00×");
+  await page.click("#cform button:has-text('Save')");
+  await page.waitForTimeout(300);
+  assert.equal(google.tab("Characters")[1][9], 1);
 });
 
 await step("lore: counter, save to the Sheet, 10,000 limit, kept across a details save, leave prompt", async () => {

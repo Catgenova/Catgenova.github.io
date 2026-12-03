@@ -469,6 +469,7 @@
         <dt>Rarity</dt><dd>${c.stars ? c.stars + "★" : "—"}</dd>
         <dt>Class</dt><dd>${esc(c.class || "—")}</dd>
         <dt>Sect</dt><dd style="text-transform:none">${esc(c.sect || "—")}</dd>
+        <dt>Scale</dt><dd>${(Number(c.scale) || 1).toFixed(2)}×</dd>
       </dl>
       <div class="insp-sec">Sheets · ${i.anims + i.busts} / ${SLOT_ORDER.length}</div>
       <table class="sheets"><tbody>${SLOT_ORDER.map((s) => {
@@ -495,17 +496,31 @@
         <div class="field"><label for="f-class">Class</label><select id="f-class" name="class">${opt("", c.class, "—")}${CLASSES.map((k) => opt(k, c.class, cap(k))).join("")}</select></div>
         <div class="field"><label for="f-stars">Star level</label><select id="f-stars" name="stars">${opt("", c.stars, "—")}${[1, 2, 3, 4, 5].map((n) => opt(n, c.stars, stars(n) + "  " + n)).join("")}</select></div>
         <div class="field"><label for="f-sect">Sect</label><input id="f-sect" name="sect" value="${esc(c.sect)}" autocomplete="off"></div>
-      </div>`;
+      </div>
+      <div class="field"><label for="f-scale">Sprite scale</label>
+        <div class="row"><input id="f-scale" name="scale" type="range" min="0.5" max="1.5" step="0.05" value="${esc(Number(c.scale) || 1)}" style="flex:1">
+          <output for="f-scale" id="f-scale-out" class="mono" style="min-width:3.5em;text-align:right">${(Number(c.scale) || 1).toFixed(2)}×</output>
+          <button type="button" id="f-scale-reset" title="Back to 1.00">Reset</button></div>
+        <div class="muted small">How big the hero stands in the game next to the others, 0.5 to 1.5. 1.00 is as drawn.</div></div>`;
     // Skills, the passive and the positional are built on the Skills tab now (the
     // old text columns stay on the Sheet, untouched by this form).
   }
 
   const formData = (form) => Object.fromEntries(new FormData(form).entries());
+  // The sprite scale slider: its readout and Reset (fieldsHTML).
+  function wireScale() {
+    const r = $("#f-scale"), out = $("#f-scale-out"), reset = $("#f-scale-reset");
+    if (!r) return;
+    const show = () => { out.value = Number(r.value).toFixed(2) + "×"; };
+    r.addEventListener("input", show);
+    reset.onclick = () => { r.value = "1"; show(); };
+  }
 
   function characterForm(c) {
     app.innerHTML = `<div class="head"><a href="#/" class="btn">← Characters</a><h1>New character</h1></div>
       <form class="panel" id="cform" style="max-width:720px">${fieldsHTML(c)}
         <div class="row end"><a class="btn" href="#/">Cancel</a><button class="primary" type="submit">Create</button></div></form>`;
+    wireScale();
     $("#f-name").focus();
     $("#cform").onsubmit = async (e) => {
       e.preventDefault();
@@ -606,6 +621,7 @@
       </div>`;
 
     wireKitView(c);
+    wireScale();
 
     // Lore: its own Save, a live counter, and a guard against leaving unsaved.
     const loreBox = $("#lore"), loreSave = $("#loresave"), loreState = $("#lorestate");

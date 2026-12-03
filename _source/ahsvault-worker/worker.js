@@ -49,7 +49,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-01 unity-export";
+const BUILD = "2026-12-02 sprite-scale";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -74,8 +74,10 @@ export const PHASES = ["pre", "post"];
 // reads columns by position, so add new columns only at the end.
 // Skills, the passive and the positional live in the Kits tab now (the kit
 // builder), so the Characters tab no longer has text columns for them.
-export const CHAR_COLS = ["ID", "Name", "Element", "Class", "Stars", "Sect", "Created By", "Updated", "Lore"];
-const CHAR_KEYS = ["id", "name", "element", "class", "stars", "sect", "createdBy", "updated", "lore"];
+export const CHAR_COLS = ["ID", "Name", "Element", "Class", "Stars", "Sect", "Created By", "Updated", "Lore", "Scale"];
+// Scale (J): how big the hero's battle art shows in the game, 0.5 to 1.5; blank means 1.
+export const SCALE_MIN = 0.5, SCALE_MAX = 1.5;
+const CHAR_KEYS = ["id", "name", "element", "class", "stars", "sect", "createdBy", "updated", "lore", "scale"];
 // The columns Sheets made before that had between Sect and Created By (G–K).
 const OLD_SKILL_COLS = ["Skill 1", "Skill 2", "Skill 3", "Positional Passive", "Hero Passive"];
 export const LORE_MAX = 10000;
@@ -553,6 +555,8 @@ function rowToChar(row) {
   c.id = String(c.id);
   c.name = String(c.name);
   c.stars = Number(c.stars) || "";
+  const sc = Number(c.scale);
+  c.scale = sc >= SCALE_MIN && sc <= SCALE_MAX ? sc : 1;
   return c;
 }
 const charToRow = (c) => CHAR_KEYS.map((k) => cell(c[k]));
@@ -582,6 +586,11 @@ function cleanCharacter(input, existing = {}) {
     const s = input.stars === "" ? "" : Number(input.stars);
     if (s !== "" && !(Number.isInteger(s) && s >= 1 && s <= 5)) throw new HttpError(400, "stars must be 1 to 5");
     c.stars = s;
+  }
+  if (input.scale !== undefined) {
+    const s = input.scale === "" || input.scale === null ? 1 : Number(input.scale);
+    if (!(Number.isFinite(s) && s >= SCALE_MIN && s <= SCALE_MAX)) throw new HttpError(400, `scale must be ${SCALE_MIN} to ${SCALE_MAX}`);
+    c.scale = Math.round(s * 100) / 100;
   }
   if (!c.name) throw new HttpError(400, "a character needs a name");
   return c;
@@ -619,7 +628,7 @@ async function dropSkillColumns(g) {
 async function readAll(g) {
   await g.setup();
   await dropSkillColumns(g);
-  const [chars, scenes, lines] = await g.sheetsGet(["Characters!A2:I", "Scenes!A2:K", "Lines!A2:E"]);
+  const [chars, scenes, lines] = await g.sheetsGet(["Characters!A2:J", "Scenes!A2:K", "Lines!A2:E"]);
   return {
     characters: chars.filter((r) => r[0]).map(rowToChar),
     scenes: scenes.filter((r) => r[0]).map((r) => ({
@@ -669,7 +678,7 @@ async function createCharacter(g, input, user) {
   if (characters.some((o) => o.name.toLowerCase() === c.name.toLowerCase())) throw new HttpError(409, `There is already a character named ${c.name}`);
   c.updated = now();
   const folder = await g.createFolder(fileBase(c), g.cfg.charsId, { ahsvault: "charfolder", char: c.id });
-  await g.sheetsAppend("Characters!A:I", [charToRow(c)]);
+  await g.sheetsAppend("Characters!A:J", [charToRow(c)]);
   const bits = [c.element, c.stars ? c.stars + "★" : "", c.sect].filter(Boolean).join(", ");
   await logChange(g, { area: "Characters", action: "created", target: c.id, summary: `Created ${c.name}${bits ? ` (${bits})` : ""}`, link: `#/c/${c.id}` });
   return { character: c, folderId: folder.id };
@@ -688,9 +697,10 @@ async function updateCharacter(g, id, input) {
   const c = cleanCharacter(input, old);
   if (data.characters.some((o) => o.id !== id && o.name.toLowerCase() === c.name.toLowerCase())) throw new HttpError(409, `There is already a character named ${c.name}`);
   c.updated = now();
-  const writes = [{ range: `Characters!A${idx + 2}:I${idx + 2}`, values: [charToRow(c)] }];
-  // Sheets made before Lore existed get its header the first time it's written.
+  const writes = [{ range: `Characters!A${idx + 2}:J${idx + 2}`, values: [charToRow(c)] }];
+  // Sheets made before Lore or Scale existed get the header the first time it's written.
   if (input.lore !== undefined) writes.push({ range: "Characters!I1", values: [["Lore"]] });
+  writes.push({ range: "Characters!J1", values: [["Scale"]] });
 
   if (c.name !== old.name) {
     // Keep file names and the narration in step with the new name.
@@ -709,7 +719,7 @@ async function updateCharacter(g, id, input) {
     await renameInTasks(g, id, c.name);
   }
   await g.sheetsUpdate(writes);
-  const FIELD = { element: "element", class: "class", stars: "stars", sect: "sect", lore: "lore" };
+  const FIELD = { element: "element", class: "class", stars: "stars", sect: "sect", lore: "lore", scale: "sprite scale" };
   const changed = Object.keys(FIELD).filter((k) => String(cell(old[k])) !== String(cell(c[k]))).map((k) => FIELD[k]);
   if (c.name !== old.name || changed.length) {
     const head = c.name !== old.name ? `Renamed ${old.name} → ${c.name}` : `Edited ${c.name}`;

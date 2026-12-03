@@ -20,7 +20,8 @@ pere.games/ahsvault  ──(Google sign-in, approved emails only)──▶  Work
 AH Summoners/
   AH Summoners Data               Google Sheet, tabs:
                                     Characters  ID · Name · Element · Class · Stars · Sect · Created By · Updated ·
-                                                Lore (up to 10,000 characters). Skills live on the Kits tab. Sheets made
+                                                Lore (up to 10,000 characters) ·
+                                                Scale (how big the hero stands in the game, 0.5 to 1.5; blank is 1). Skills live on the Kits tab. Sheets made
                                                 earlier lose their old Skill 1-3 / Positional / Hero Passive columns the
                                                 first time the Worker reads them; any text in them goes to Old skill text.
                                     Scenes      Stage · Phase (pre/post) · L1 L2 L3 R1 R2 R3 · Comments · Submitted By · Updated
