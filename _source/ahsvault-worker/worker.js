@@ -49,7 +49,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-02 sprite-scale";
+const BUILD = "2026-12-03 append-at-A";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -465,8 +465,13 @@ class Google {
     });
   }
 
+  // Adds rows under a tab's last row, always from column A. Google appends after
+  // the "table" it finds in the range, starting at that table's first column; a
+  // range of A:J let an empty column (Characters' Lore) split it in two, and new
+  // characters landed in J–S with no ID in A. Searching column A alone pins it.
   sheetsAppend(range, rows) {
-    return this.call(`${SHEETS}/${this.cfg.sheetId}/values/${encodeURIComponent(range)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
+    const tab = range.slice(0, range.lastIndexOf("!"));
+    return this.call(`${SHEETS}/${this.cfg.sheetId}/values/${encodeURIComponent(tab + "!A:A")}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ values: rows }),
     });
   }

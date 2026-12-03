@@ -206,6 +206,9 @@ export function createMockGoogle({ clientId }) {
       }
       m = rest.match(/^\/values\/(.+):append$/);
       if (m) {
+        // Google appends from the first column of the "table" it finds in the range, so
+        // anything wider than column A can land rows shifted right (the Worker sends A:A).
+        if (!/!A:A$/.test(decodeURIComponent(m[1]))) throw new Error("append range must be column A: " + decodeURIComponent(m[1]));
         const { tab } = parseRange(m[1]);
         const rows = tabOf(sid, tab);
         let last = rows.length; while (last > 0 && !(rows[last - 1] || []).some((v) => v !== "" && v !== undefined)) last--;
