@@ -671,3 +671,27 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .sp-fig figcaption { font-size: 12px; color: var(--muted, #9aa0aa); margin-top: 2px; white-space: nowrap; }
 .sp-pick { display: flex; gap: 6px; align-items: center; font-size: 12px; margin-top: 6px; }
 .sp-pick select { flex: 1; min-width: 0; }
+
+/* Moderation (moderation.js): the game's chat and its mutes */
+.md { max-width: 1200px; margin: 0 auto; padding: 0 14px 20px; }
+.md-filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0 10px; }
+.md-filters select { width: auto; min-width: 180px; }
+.md-filters input[type=search] { flex: 1; min-width: 180px; }
+.md-check { display: flex; align-items: center; gap: 6px; margin: 0; text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.md-check input { width: auto; }
+.md-cols { display: grid; grid-template-columns: 1fr 300px; gap: 12px; align-items: start; }
+.md-log { padding: 0; max-height: calc(100dvh - 170px); overflow-y: auto; }
+.md-msg { padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.md-msg.filtered { border-left: 3px solid var(--warn); }
+.md-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.md-meta b { color: var(--ink); }
+.md-meta time { font-family: var(--mono); color: var(--dim); }
+.md-text { margin-top: 2px; white-space: pre-wrap; word-break: break-word; }
+.md-raw { margin-top: 2px; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+.md-raw::before { content: "typed: "; color: var(--warn); }
+.md-flag { color: var(--warn); font-size: 11px; }
+.md-muted { color: var(--danger); font-size: 11px; }
+.md-mutes h2 { margin: 0 0 8px; font-size: 13px; }
+.md-mute { padding: 8px 0; border-top: 1px solid var(--line); display: grid; gap: 3px; }
+.md-mute button { justify-self: start; margin-top: 4px; }
+@media (max-width: 900px) { .md-cols { grid-template-columns: 1fr; } .md-log { max-height: none; } }

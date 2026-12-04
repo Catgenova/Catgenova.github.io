@@ -2,7 +2,7 @@
 // the Sheet's Log tab. Each entry links to what it changed.
 (function () {
   "use strict";
-  const AREAS = ["Characters", "Art", "Narration", "Storymap", "Tasks", "Skills"];
+  const AREAS = ["Characters", "Art", "Narration", "Storymap", "Tasks", "Skills", "Moderation"];
   let V, root = null, entries = [], total = 0, timer = 0;
   const f = { who: "", area: "" };
 

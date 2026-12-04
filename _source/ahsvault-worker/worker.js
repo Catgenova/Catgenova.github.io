@@ -49,7 +49,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-03 append-at-A";
+const BUILD = "2026-12-05 moderation";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -197,6 +197,7 @@ async function route(request, env, url) {
   if (parts[0] === "storymap" && parts.length === 1 && method === "POST") {
     return json(await saveStorymap(g, await request.json(), user));
   }
+  if (parts[0] === "moderation") return moderationRoute(request, env, g, parts, url, method);
   throw new HttpError(404, "not found");
 }
 
@@ -1099,6 +1100,47 @@ async function postChat(g, body) {
   const res = await g.sheetsAppend("Chat!A:D", [[at, g.who.email, g.who.name, text]]);
   const m = String((res && res.updates && res.updates.updatedRange) || "").match(/!A(\d+)/);
   return { message: { n: m ? Number(m[1]) - 2 : -1, at, by: g.who.email, name: g.who.name, text } };
+}
+
+// ---------------------------------------------------------------- the game's chat (Moderation tab)
+
+// The game's own Supabase project answers through its `moderation` edge function. The Worker holds only that
+// function's key (AHS_MODERATION_KEY), never the project's service key, so all it can do is read the last day of
+// chat, mute, unmute and remove a message.
+const MODERATION_URL = "https://cslxydcyrywltmqabkul.supabase.co/functions/v1/moderation";
+
+async function moderation(env, method, action, body) {
+  need(env, "AHS_MODERATION_KEY");
+  const res = await fetch(`${env.AHS_MODERATION_URL || MODERATION_URL}/${action}`, {
+    method,
+    headers: { "x-moderation-key": env.AHS_MODERATION_KEY, ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new HttpError(502, `the game's moderation said: ${data.error || res.status}`);
+  return data;
+}
+
+async function moderationRoute(request, env, g, parts, url, method) {
+  if (parts.length === 1 && method === "GET") {
+    const after = Number(url.searchParams.get("after"));
+    return json(await moderation(env, "GET", "messages" + (after > 0 ? `?after=${after}` : "")));
+  }
+  const action = parts[1];
+  if (parts.length === 2 && method === "POST" && ["mute", "unmute", "delete"].includes(action)) {
+    const b = (await request.json().catch(() => ({}))) || {};
+    const minutes = b.minutes === null || b.minutes === undefined || b.minutes === "" ? null : Number(b.minutes);
+    const res = await moderation(env, "POST", action, {
+      user_id: b.user_id, id: b.id, minutes, reason: String(b.reason || "").slice(0, 300), by: g.who.name,
+    });
+    const who = String(b.name || b.user_id || "").slice(0, 60);
+    const length = minutes === null ? "for good" : minutes < 60 ? `for ${minutes} min` : minutes < 1440 ? `for ${Math.round(minutes / 60)} h` : `for ${Math.round(minutes / 1440)} d`;
+    const summary = action === "mute" ? `Muted ${who} ${length}${b.reason ? ": " + b.reason : ""}`
+      : action === "unmute" ? `Unmuted ${who}` : `Removed a message by ${who}: ${String(b.text || "").slice(0, 200)}`;
+    await logChange(g, { area: "Moderation", action, target: who, summary, link: "#/moderation" });
+    return json(res);
+  }
+  throw new HttpError(404, "not found");
 }
 
 // Never let a failed log line undo or fail the change itself.

@@ -78,7 +78,7 @@ Sheet's **Tasks** tab:
   latest 300 messages; the whole history stays on the tab.
 - **Log:** one row per change made through the site:
   `At · By · Name · Area · Action · Target · Summary · Link · Drive`.
-  - Area is Characters, Art, Narration, Storymap, Tasks or Skills.
+  - Area is Characters, Art, Narration, Storymap, Tasks, Skills or Moderation.
   - Link is the vault page that was changed (for example `#/c/c001` or
     `#/tasks/card/t0003`).
   - Drive is the uploaded file, for art.
@@ -88,6 +88,24 @@ Sheet's **Tasks** tab:
   session. Anyone signed in before this was added should sign out and back in
   once to show their name instead of their email.
 - Both tabs are added to the Sheet automatically on first use.
+
+## Moderation (the game's chat)
+
+The Moderation tab shows AH Summoners' in-game chat (the global channel and every guild's, the last 24 hours: the
+game deletes older messages) as players typed it, the word filter's version beside it, and who is muted. Anyone in
+the vault can mute a player for an hour, a day, a week, a month or for good, unmute them, or remove a message; each
+goes to the Sitelog under Moderation, with the moderator's first name (the game stores that name with the mute,
+never an email).
+
+The Worker doesn't hold the game's database keys. It calls the game's `moderation` edge function
+(`ahsummoners-unity/supabase/functions/moderation`), which can only do those four things, with a shared key:
+
+| Where | Name | Value |
+|---|---|---|
+| This Worker (Settings › Variables and Secrets) | `AHS_MODERATION_KEY` | **Secret**: a long random string |
+| The game's Supabase project (Edge Functions › Secrets) | `MODERATION_KEY` | the same string |
+
+Without it the tab says "Worker setting AHS_MODERATION_KEY is missing".
 
 ## Skills rubric (`ahsvault/rubric.js`, the Sheet's Attributes tab)
 
