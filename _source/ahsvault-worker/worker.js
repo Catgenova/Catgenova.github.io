@@ -49,7 +49,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-05 bans";
+const BUILD = "2026-12-05 errors";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -1131,6 +1131,11 @@ async function moderationRoute(request, env, g, parts, url, method) {
   if (parts.length === 2 && method === "GET" && action === "review") {
     const days = Math.min(90, Math.max(1, Number(url.searchParams.get("days")) || 14));
     return json(await moderation(env, "POST", "review", { days }));
+  }
+  // The errors players' phones sent by themselves (the game's Core/ErrorLog.cs), newest first.
+  if (parts.length === 2 && method === "GET" && action === "errors") {
+    const days = Math.min(90, Math.max(1, Number(url.searchParams.get("days")) || 7));
+    return json(await moderation(env, "POST", "errors", { days }));
   }
   // Flags and reports looked at: they leave the review list (not logged: nothing changes for a player).
   if (parts.length === 2 && method === "POST" && action === "seen") {

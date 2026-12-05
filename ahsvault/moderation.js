@@ -23,7 +23,7 @@
     root = el;
     document.body.classList.add("wide");
     root.innerHTML = `<p class="muted center pad"><span class="spinner"></span> Loading the game's chat…</p>`;
-    try { await load(true); await loadReview(); } catch (e) {
+    try { await load(true); await loadReview(); await loadErrors(); } catch (e) {
       if (root) root.innerHTML = `<div class="panel center pad">Couldn't load the game's chat: ${esc(e.message)}</div>`;
       return;
     }
@@ -31,7 +31,7 @@
     draw();
     timer = setInterval(() => {
       if (document.visibilityState !== "visible") return;
-      const more = ++ticks % 6 === 0 ? loadReview() : Promise.resolve(); // the review list every minute
+      const more = ++ticks % 6 === 0 ? Promise.all([loadReview(), loadErrors()]) : Promise.resolve(); // the side lists every minute
       Promise.all([load(false), more]).then(draw).catch(() => {});
     }, 10000);
   }
@@ -52,6 +52,12 @@
   }
   const bannedNow = (uid) => review.bans.find((x) => x.user_id === uid);
 
+  // The errors the game's phones sent (last 7 days); a missing route (an older Worker) just shows nothing.
+  let errors = [];
+  async function loadErrors() {
+    try { errors = await V.api("/api/moderation/errors"); if (!Array.isArray(errors)) errors = []; } catch { errors = []; }
+  }
+
   function shell() {
     root.innerHTML = `<div class="md">
       <div class="ab-bar"><span class="crumbs"><h1>Moderation</h1><span class="sep">/</span><b id="mdcount"></b></span>
@@ -67,6 +73,7 @@
           <div class="panel md-mutes"><h2>To review</h2><div id="mdreview"></div></div>
           <div class="panel md-mutes"><h2>Banned</h2><div id="mdbans"></div></div>
           <div class="panel md-mutes"><h2>Muted</h2><div id="mdmutes"></div></div>
+          <div class="panel md-mutes"><h2>Game errors <span class="muted small">7 days</span></h2><div id="mderrors"></div></div>
         </aside>
       </div></div>`;
     const w = root.querySelector("#mdwhere"), t = root.querySelector("#mdtext"), o = root.querySelector("#mdorig");
@@ -126,6 +133,13 @@
         <div><button data-act="mute" data-user="${esc(x.author)}" data-name="${esc(x.author_name || "")}">Mute</button>
           <button data-act="ban" data-user="${esc(x.author)}" data-name="${esc(x.author_name || "")}" data-why="reported in chat">Ban</button>
           <button data-act="seen" data-report="${x.id}">Seen</button></div></div>`);
+    root.querySelector("#mderrors").innerHTML = errors.length ? errors.slice(0, 30).map((x) => `<details class="md-mute">
+        <summary><span class="chip">${esc(x.version)}</span> <b>×${Number(x.count).toLocaleString()}</b> <span class="muted small">${esc(when(x.last_at))}</span>
+          <div>${esc(x.message.length > 140 ? x.message.slice(0, 140) + "…" : x.message)}</div></summary>
+        <div class="muted small">${esc(x.type)} · ${Number(x.phones)} report${x.phones == 1 ? "" : "s"} · last on ${esc(x.device || "?")} (${esc(x.platform)}) · first ${esc(when(x.first_at))}</div>
+        ${x.message.length > 140 ? `<div class="md-text">${esc(x.message)}</div>` : ""}
+        <pre class="md-raw muted small" style="white-space:pre-wrap">${esc(x.stack || "")}</pre></details>`).join("")
+      : `<p class="muted">No errors sent in the last 7 days.</p>`;
     root.querySelector("#mdreview").innerHTML = flags.length + reports.length ? reports.concat(flags).join("")
       : `<p class="muted">Nothing to review: no open cheat flags or chat reports in the last 14 days.</p>`;
   }
