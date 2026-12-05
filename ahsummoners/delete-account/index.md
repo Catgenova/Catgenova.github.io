@@ -1,0 +1,33 @@
+---
+layout: page
+title: Delete your AH Summoners account
+description: How to delete your AH Summoners account and its data, in the game or by email.
+---
+
+## In the game
+
+1. Open AH Summoners and sign in.
+2. Go to **Settings** (the gear on the main menu).
+3. Tap **Delete account**, type DELETE, and confirm.
+
+Your account is deleted at once.
+
+## Without the game
+
+{% if site.contact_email != "" %}Email [{{ site.contact_email }}](mailto:{{ site.contact_email }}?subject=Delete%20my%20AH%20Summoners%20account)
+from the email address you signed up with (or your Google account's address),
+with your username. We'll delete the account within 30 days and reply when
+it's done.{% else %}Contact details are coming soon.{% endif %}
+
+## What is deleted
+
+Your account (email address, password, Google sign-in), your save (heroes,
+items, progress), your username, your guild membership (a guild you lead passes
+to its longest-standing member), the players you blocked, and your chat
+messages. Error reports stop being linked to you.
+
+## What stays
+
+If your account was banned, the ban on the phone you played on stays, as a
+one-way scrambled code that doesn't identify you. Records our providers keep
+for security may last up to 90 days. See the [privacy policy](/ahsummoners/privacy/).
