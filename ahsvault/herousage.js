@@ -105,6 +105,7 @@
         </div>` : ""}
         ${dayList.length > 1 && !mode ? `<div class="lo-bars" title="fights a day">${dayList.map(([d, n]) => `<div class="lo-bar" title="${esc(d)}: ${num(n)} fights"><i style="height:${Math.round((100 * n) / dayTop)}%"></i></div>`).join("")}</div>` : ""}
       </div>
+      <div class="panel lo-panel">${flagsPanel()}</div>
       <div class="md-cols">
         <div>
           <div class="panel lo-panel">${heroesPanel()}</div>
@@ -118,6 +119,47 @@
           <div class="panel lo-panel">${factPanel("element", "Team element", (v) => v.charAt(0).toUpperCase() + v.slice(1), "The element most of the team shares.")}</div>
         </aside>
       </div></div>`;
+  }
+
+  // Balance flags for the fights picked: heroes that win far more (or less) than the fights without them, heroes in over
+  // half of all teams, and heroes many players own but almost nobody fields. Thresholds keep small samples out.
+  const FLAG = { lift: 0.10, minFights: 30, everywhere: 0.5, everywhereFights: 50, shelfOwned: 0.25, shelfPicked: 0.02, shelfFights: 50 };
+  function flagsPanel() {
+    const { fights, list } = picked();
+    const players = Number((data && data.players) || 0), owned = (data && data.owned) || {};
+    const carries = [], dead = [], everywhere = [], shelf = [];
+    list.forEach((h) => {
+      const rest = fights.fights - h.fights;
+      if (h.fights >= FLAG.minFights && rest >= FLAG.minFights) {
+        const lift = h.wins / h.fights - (fights.wins - h.wins) / rest;
+        if (lift >= FLAG.lift) carries.push({ h, lift });
+        else if (lift <= -FLAG.lift) dead.push({ h, lift });
+      }
+      if (fights.fights >= FLAG.everywhereFights && h.fights / fights.fights > FLAG.everywhere) everywhere.push(h);
+    });
+    if (players && fights.fights >= FLAG.shelfFights) {
+      const fielded = Object.fromEntries(list.map((h) => [h.hero, h.fights]));
+      Object.entries(owned).forEach(([hero, n]) => {
+        const own = n / players, pick = (fielded[hero] || 0) / fights.fights;
+        if (own >= FLAG.shelfOwned && pick < FLAG.shelfPicked) shelf.push({ hero, own, pick });
+      });
+    }
+    carries.sort((a, b) => b.lift - a.lift); dead.sort((a, b) => a.lift - b.lift);
+    everywhere.sort((a, b) => b.fights - a.fights); shelf.sort((a, b) => b.own - a.own);
+    const pts = (x) => (x > 0 ? "+" : "") + Math.round(100 * x) + " pts";
+    const group = (title, note, cls, items) => items.length ? `<div class="hu-flag ${cls}"><b>${title}</b> <span class="muted small">${note}</span>
+        <div class="hu-modes">${items.join("")}</div></div>` : "";
+    const chip = (id, detail) => `<span class="chip">${esc(heroName(id))} <span class="muted small">${detail}</span></span>`;
+    const body = group("Carrying", `wins ${Math.round(FLAG.lift * 100)}+ points more than the fights without them (${FLAG.minFights}+ fights)`, "hu-up",
+        carries.map((x) => chip(x.h.hero, `${pts(x.lift)} · ${pct(x.h.wins, x.h.fights)} of ${num(x.h.fights)}`)))
+      + group("Dead weight", `wins ${Math.round(FLAG.lift * 100)}+ points less than the fights without them`, "hu-down",
+        dead.map((x) => chip(x.h.hero, `${pts(x.lift)} · ${pct(x.h.wins, x.h.fights)} of ${num(x.h.fights)}`)))
+      + group("Everywhere", `in over half of all teams (${FLAG.everywhereFights}+ fights)`, "",
+        everywhere.map((h) => chip(h.hero, `in ${pct(h.fights, fights.fights)}`)))
+      + group("On the shelf", `owned by ${Math.round(FLAG.shelfOwned * 100)}%+ of players, in under ${Math.round(FLAG.shelfPicked * 100)}% of teams`, "",
+        shelf.map((x) => chip(x.hero, `owned ${pct(x.own, 1)} · picked ${pct(x.pick, 1)}`)));
+    return `<h2>Balance flags <span class="muted small">${esc(mode ? modeName(mode) + (key ? " · " + keyName(mode, key) : "") : "every mode")}, the days picked</span></h2>
+      ${body || `<p class="muted small">Nothing stands out${fights.fights < FLAG.everywhereFights ? ` yet: flags need at least ${FLAG.minFights}–${FLAG.everywhereFights} fights, and these days have ${num(fights.fights)}` : ""}.</p>`}`;
   }
 
   // 1, 2, 5, 9: every hero's fights, pick rate, win rate with and without them, owners, stars and level, damage, healing.

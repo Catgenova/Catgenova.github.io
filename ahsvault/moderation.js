@@ -52,7 +52,7 @@
   }
   const bannedNow = (uid) => review.bans.find((x) => x.user_id === uid);
 
-  // The errors the game's phones sent (last 7 days); a missing route (an older Worker) just shows nothing.
+  // The errors the game's phones and server sent (last 7 days); a missing route (an older Worker) just shows nothing.
   let errors = [];
   async function loadErrors() {
     try { errors = await V.api("/api/moderation/errors"); if (!Array.isArray(errors)) errors = []; } catch { errors = []; }
@@ -73,7 +73,7 @@
           <div class="panel md-mutes"><h2>To review</h2><div id="mdreview"></div></div>
           <div class="panel md-mutes"><h2>Banned</h2><div id="mdbans"></div></div>
           <div class="panel md-mutes"><h2>Muted</h2><div id="mdmutes"></div></div>
-          <div class="panel md-mutes"><h2>Game errors <span class="muted small">7 days</span></h2><div id="mderrors"></div></div>
+          <div class="panel md-mutes"><h2>Game errors <span class="muted small">phones and server, 7 days</span></h2><div id="mderrors"></div></div>
         </aside>
       </div></div>`;
     const w = root.querySelector("#mdwhere"), t = root.querySelector("#mdtext"), o = root.querySelector("#mdorig");
@@ -134,12 +134,15 @@
           <button data-act="ban" data-user="${esc(x.author)}" data-name="${esc(x.author_name || "")}" data-why="reported in chat">Ban</button>
           <button data-act="seen" data-report="${x.id}">Seen</button></div></div>`);
     root.querySelector("#mderrors").innerHTML = errors.length ? errors.slice(0, 30).map((x) => `<details class="md-mute">
-        <summary><span class="chip">${esc(x.version)}</span> <b>×${Number(x.count).toLocaleString()}</b> <span class="muted small">${esc(when(x.last_at))}</span>
+        <summary>${x.source === "server" ? `<span class="chip md-server">server · ${esc(x.kind || "")}</span>` : `<span class="chip">${esc(x.version)}</span>`}
+          <b>×${Number(x.count).toLocaleString()}</b> <span class="muted small">${esc(when(x.last_at))}</span>
           <div>${esc(x.message.length > 140 ? x.message.slice(0, 140) + "…" : x.message)}</div></summary>
-        <div class="muted small">${esc(x.type)} · ${Number(x.phones)} report${x.phones == 1 ? "" : "s"} · last on ${esc(x.device || "?")} (${esc(x.platform)}) · first ${esc(when(x.first_at))}</div>
+        <div class="muted small">${x.source === "server"
+          ? `${esc(x.type)}${x.path ? ` · ${esc(x.path)}` : ""} · in ${Number(x.phones)} half-minute${x.phones == 1 ? "" : "s"} · last on machine ${esc(x.device || "?")} · release ${esc(x.version)} · first ${esc(when(x.first_at))}`
+          : `${esc(x.type)} · ${Number(x.phones)} report${x.phones == 1 ? "" : "s"} · last on ${esc(x.device || "?")} (${esc(x.platform)}) · first ${esc(when(x.first_at))}`}</div>
         ${x.message.length > 140 ? `<div class="md-text">${esc(x.message)}</div>` : ""}
         <pre class="md-raw muted small" style="white-space:pre-wrap">${esc(x.stack || "")}</pre></details>`).join("")
-      : `<p class="muted">No errors sent in the last 7 days.</p>`;
+      : `<p class="muted">No errors from phones or the server in the last 7 days.</p>`;
     root.querySelector("#mdreview").innerHTML = flags.length + reports.length ? reports.concat(flags).join("")
       : `<p class="muted">Nothing to review: no open cheat flags or chat reports in the last 14 days.</p>`;
   }

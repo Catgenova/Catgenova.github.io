@@ -694,6 +694,7 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .md-side { display: grid; gap: 12px; align-content: start; }
 .md-mutes h2 { margin: 0 0 8px; font-size: 13px; }
 .md-mute { padding: 8px 0; border-top: 1px solid var(--line); display: grid; gap: 3px; }
+.md-server { background: #5b2a86; color: #fff; }
 .md-mute button { justify-self: start; margin-top: 4px; }
 @media (max-width: 900px) { .md-cols { grid-template-columns: 1fr; } .md-log { max-height: none; } }
 
@@ -727,4 +728,8 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .hu-bar i { display: block; height: 100%; background: var(--accent, #7c5cff); border-radius: 2px; }
 .hu-table td.hu-up { color: #5fbf7a; font-weight: 600; }
 .hu-table td.hu-down { color: #e07a6a; font-weight: 600; }
+.hu-flag { margin: 6px 0; }
+.hu-flag .chip { cursor: default; }
+.hu-flag.hu-up > b { color: #5fbf7a; }
+.hu-flag.hu-down > b { color: #e07a6a; }
 .hu-table th .link.on { text-decoration: underline; }
