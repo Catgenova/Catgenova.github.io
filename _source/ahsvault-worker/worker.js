@@ -49,7 +49,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-05 moderation";
+const BUILD = "2026-12-05 bans";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -1106,7 +1106,7 @@ async function postChat(g, body) {
 
 // The game's own Supabase project answers through its `moderation` edge function. The Worker holds only that
 // function's key (AHS_MODERATION_KEY), never the project's service key, so all it can do is read the last day of
-// chat, mute, unmute and remove a message.
+// chat, mute, unmute, remove a message, ban and unban, and read the anticheat's review list.
 const MODERATION_URL = "https://cslxydcyrywltmqabkul.supabase.co/functions/v1/moderation";
 
 async function moderation(env, method, action, body) {
@@ -1127,16 +1127,29 @@ async function moderationRoute(request, env, g, parts, url, method) {
     return json(await moderation(env, "GET", "messages" + (after > 0 ? `?after=${after}` : "")));
   }
   const action = parts[1];
-  if (parts.length === 2 && method === "POST" && ["mute", "unmute", "delete"].includes(action)) {
+  // Open cheat flags, chat reports and bans (the anticheat's review list).
+  if (parts.length === 2 && method === "GET" && action === "review") {
+    const days = Math.min(90, Math.max(1, Number(url.searchParams.get("days")) || 14));
+    return json(await moderation(env, "POST", "review", { days }));
+  }
+  // Flags and reports looked at: they leave the review list (not logged: nothing changes for a player).
+  if (parts.length === 2 && method === "POST" && action === "seen") {
+    const b = (await request.json().catch(() => ({}))) || {};
+    return json(await moderation(env, "POST", "seen", { flags: b.flags || [], reports: b.reports || [] }));
+  }
+  if (parts.length === 2 && method === "POST" && ["mute", "unmute", "delete", "ban", "unban"].includes(action)) {
     const b = (await request.json().catch(() => ({}))) || {};
     const minutes = b.minutes === null || b.minutes === undefined || b.minutes === "" ? null : Number(b.minutes);
     const res = await moderation(env, "POST", action, {
-      user_id: b.user_id, id: b.id, minutes, reason: String(b.reason || "").slice(0, 300), by: g.who.name,
+      user_id: b.user_id, id: b.id, minutes, reason: String(b.reason || "").slice(0, 300), by: g.who.name, devices: b.devices === true,
     });
     const who = String(b.name || b.user_id || "").slice(0, 60);
     const length = minutes === null ? "for good" : minutes < 60 ? `for ${minutes} min` : minutes < 1440 ? `for ${Math.round(minutes / 60)} h` : `for ${Math.round(minutes / 1440)} d`;
-    const summary = action === "mute" ? `Muted ${who} ${length}${b.reason ? ": " + b.reason : ""}`
-      : action === "unmute" ? `Unmuted ${who}` : `Removed a message by ${who}: ${String(b.text || "").slice(0, 200)}`;
+    const why = b.reason ? ": " + b.reason : "";
+    const summary = action === "mute" ? `Muted ${who} ${length}${why}`
+      : action === "unmute" ? `Unmuted ${who}`
+      : action === "ban" ? `Banned ${who} ${length}${b.devices === true ? ` (and ${res.devices || 0} phone${res.devices === 1 ? "" : "s"})` : ""}${why}`
+      : action === "unban" ? `Unbanned ${who}` : `Removed a message by ${who}: ${String(b.text || "").slice(0, 200)}`;
     await logChange(g, { area: "Moderation", action, target: who, summary, link: "#/moderation" });
     return json(res);
   }

@@ -691,6 +691,7 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .md-raw::before { content: "typed: "; color: var(--warn); }
 .md-flag { color: var(--warn); font-size: 11px; }
 .md-muted { color: var(--danger); font-size: 11px; }
+.md-side { display: grid; gap: 12px; align-content: start; }
 .md-mutes h2 { margin: 0 0 8px; font-size: 13px; }
 .md-mute { padding: 8px 0; border-top: 1px solid var(--line); display: grid; gap: 3px; }
 .md-mute button { justify-self: start; margin-top: 4px; }
