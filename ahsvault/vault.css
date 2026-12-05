@@ -725,3 +725,6 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .hu-table td:nth-child(2) { white-space: nowrap; }
 .hu-bar { display: inline-block; width: 90px; height: 7px; background: rgba(127,127,127,.15); border-radius: 2px; vertical-align: middle; margin-right: 6px; }
 .hu-bar i { display: block; height: 100%; background: var(--accent, #7c5cff); border-radius: 2px; }
+.hu-table td.hu-up { color: #5fbf7a; font-weight: 600; }
+.hu-table td.hu-down { color: #e07a6a; font-weight: 600; }
+.hu-table th .link.on { text-decoration: underline; }
