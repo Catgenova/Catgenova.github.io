@@ -43,7 +43,11 @@ so we can fix it. They are deleted 90 days after the error was last seen. You
 can turn this off in **Settings › Send error reports automatically**.
 
 **Notifications.** Reminders (daily quests, arena tries) are scheduled on your
-phone; nothing about them is sent to us. You can turn them off in Settings.
+phone; nothing about them is sent to us. When a new version of the game comes
+out, we send one notice to every phone that has notifications on, through
+Google's Firebase Cloud Messaging: your phone signs up for these notices with
+Firebase, and we keep nothing about it. You can turn all of these off in
+**Settings › Notifications**.
 
 We don't show ads, sell anything, use analytics or tracking tools, or sell or
 share your data with anyone for their own use.
@@ -52,7 +56,8 @@ share your data with anyone for their own use.
 
 - **Supabase**: accounts, the database and chat (servers in the United States).
 - **Fly.io**: our game server (United States).
-- **Google**: only if you choose to sign in with Google.
+- **Google**: sign-in with Google, if you choose it, and Firebase Cloud
+  Messaging, which delivers the new-version notice.
 - **GitHub**: hosts the game's download; GitHub may log the visit.
 
 ## Deleting your account
