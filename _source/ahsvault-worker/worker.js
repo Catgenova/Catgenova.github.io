@@ -49,7 +49,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-05 live ops";
+const BUILD = "2026-12-05 hero usage";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -1189,6 +1189,10 @@ async function moderationRoute(request, env, g, parts, url, method) {
     await logChange(g, { area: "Live ops", action: "mail-cancel", target: String(b.title || b.id).slice(0, 60),
       summary: `Stopped the letter "${String(b.title || b.id).slice(0, 60)}"`, link: "#/liveops" });
     return json(res);
+  }
+  // Hero usage (the Hero usage tab): fights and wins per mode and boss, and every hero's in each (counts only).
+  if (parts.length === 2 && method === "GET" && action === "hero-usage") {
+    return json(await moderation(env, "POST", "hero-usage", { days: Math.min(180, Math.max(1, Number(url.searchParams.get("days")) || 7)) }));
   }
   if (parts.length === 2 && method === "GET" && action === "metrics") {
     return json(await moderation(env, "POST", "metrics", { days: Math.min(90, Math.max(1, Number(url.searchParams.get("days")) || 30)) }));

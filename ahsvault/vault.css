@@ -716,3 +716,12 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .lo-gift { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; margin: 8px 0; }
 .lo-gift label { display: flex; flex-direction: column; font-size: 11px; gap: 2px; text-transform: none; letter-spacing: 0; }
 .lo-gift .lo-wide { grid-column: 1 / -1; }
+
+/* Hero usage (herousage.js) */
+.hu-modes { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.hu-modes .chip { cursor: pointer; font-size: 12px; padding: 3px 8px; border: 1px solid var(--line, rgba(127,127,127,.25)); background: transparent; }
+.hu-modes .chip.on { border-color: var(--accent, #7c5cff); background: rgba(124, 92, 255, .14); }
+.hu-keys { padding-left: 10px; border-left: 2px solid var(--line, rgba(127,127,127,.25)); }
+.hu-table td:nth-child(2) { white-space: nowrap; }
+.hu-bar { display: inline-block; width: 90px; height: 7px; background: rgba(127,127,127,.15); border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.hu-bar i { display: block; height: 100%; background: var(--accent, #7c5cff); border-radius: 2px; }

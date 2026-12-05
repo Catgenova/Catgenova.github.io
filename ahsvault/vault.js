@@ -212,13 +212,14 @@
     if (window.Sitelog) Sitelog.unmount();
     if (window.Moderation) Moderation.unmount();
     if (window.LiveOps) LiveOps.unmount();
+    if (window.HeroUsage) HeroUsage.unmount();
     if (window.Skills) Skills.unmount();
     document.body.classList.remove("wide");
     if (!API || !CFG.googleClientId) return notConfigured();
     if (!session) return signIn();
     const hash = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
     const [page, a, b] = hash.split("/");
-    const navKey = page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : page === "chat" ? "chat" : page === "log" ? "log" : page === "skills" ? "skills" : page === "moderation" ? "moderation" : page === "liveops" ? "liveops" : "characters";
+    const navKey = page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : page === "chat" ? "chat" : page === "log" ? "log" : page === "skills" ? "skills" : page === "moderation" ? "moderation" : page === "liveops" ? "liveops" : page === "herousage" ? "herousage" : "characters";
     setNav(navKey);
     try {
       if (!state) app.innerHTML = `<p class="muted center pad"><span class="spinner"></span> Loading the vault…</p>`;
@@ -235,6 +236,7 @@
       if (page === "log") return Sitelog.mount(app);
       if (page === "moderation") return Moderation.mount(app);
       if (page === "liveops") return LiveOps.mount(app);
+      if (page === "herousage") return HeroUsage.mount(app);
       if (page === "skills") return Skills.mount(app, a === "attr" ? { attr: b } : { section: a, hero: a === "builder" ? b : "" });
       location.hash = "#/";
     } catch (e) {
