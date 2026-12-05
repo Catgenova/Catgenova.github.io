@@ -696,3 +696,23 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .md-mute { padding: 8px 0; border-top: 1px solid var(--line); display: grid; gap: 3px; }
 .md-mute button { justify-self: start; margin-top: 4px; }
 @media (max-width: 900px) { .md-cols { grid-template-columns: 1fr; } .md-log { max-height: none; } }
+
+/* Live ops (liveops.js) */
+.lo-panel { margin-bottom: 12px; }
+.lo-panel h2 { display: flex; align-items: center; gap: 8px; }
+.lo-panel h2 select { width: auto; margin-left: auto; }
+.lo-panel h3 { margin: 14px 0 6px; font-size: 13px; }
+.lo-panel textarea, .lo-panel input[type=search], .lo-panel #lotitle { width: 100%; margin: 4px 0 8px; }
+.lo-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.lo-row input[type=search] { flex: 1; min-width: 160px; margin: 0; }
+.lo-bars { display: flex; align-items: flex-end; gap: 2px; height: 90px; margin: 10px 0 4px; }
+.lo-bar { flex: 1; height: 100%; display: flex; align-items: flex-end; background: var(--line, rgba(127,127,127,.12)); border-radius: 2px; }
+.lo-bar i { display: block; width: 100%; background: var(--accent, #7c5cff); border-radius: 2px; min-height: 1px; }
+.lo-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.lo-table th, .lo-table td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line, rgba(127,127,127,.18)); }
+.lo-hit { display: block; text-align: left; width: 100%; padding: 4px 0; }
+.lo-file { margin-top: 10px; border-top: 1px solid var(--line, rgba(127,127,127,.18)); padding-top: 8px; }
+.lo-save { margin: 6px 0; }
+.lo-gift { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; margin: 8px 0; }
+.lo-gift label { display: flex; flex-direction: column; font-size: 11px; gap: 2px; text-transform: none; letter-spacing: 0; }
+.lo-gift .lo-wide { grid-column: 1 / -1; }

@@ -18,7 +18,9 @@ username.
 
 **Your game.** Your save lives on our game server: your heroes, items,
 currencies, progress and settings, so you can't lose it and nobody can cheat
-it.
+it. We also keep copies of your save as it was (one for every 30 minutes of
+play, for 14 days), so we can put it back if something goes wrong. Letters we
+send you in the game, and whether you got them, are kept with your account.
 
 **What other players see.** Your username, profile level, your
 arena rating and defense team, your guild, chat messages you send, short lines
@@ -37,6 +39,16 @@ requests; for that limit, the IP address of a request made before signing in is
 kept for about 10 minutes. Automatic checks flag progress that looks
 impossible, for a person to review.
 
+**How the game is used.** Each day we note which accounts played and how many
+times each used each part of the game (summons, fights, the shop and so on),
+so we can see what players enjoy and whether they come back. We look at these
+only as totals, and delete them after 90 days.
+
+**Making an account.** To stop one person making piles of accounts, a one-way
+scrambled code made from the network address an account was made from and the
+day is kept for two days (never the address itself), and addresses from
+throwaway email services can't make an account.
+
 **Error reports.** When the game hits an error, it sends us the error, the game
 version and your phone's model, linked to your account when you're signed in,
 so we can fix it. They are deleted 90 days after the error was last seen. You
@@ -49,7 +61,7 @@ Google's Firebase Cloud Messaging: your phone signs up for these notices with
 Firebase, and we keep nothing about it. You can turn all of these off in
 **Settings › Notifications**.
 
-We don't show ads, sell anything, use analytics or tracking tools, or sell or
+We don't show ads, sell anything, use third-party analytics or tracking tools, or sell or
 share your data with anyone for their own use.
 
 ## Who handles it for us
@@ -63,7 +75,8 @@ share your data with anyone for their own use.
 ## Deleting your account
 
 In the game, go to **Settings › Delete account** and type DELETE. Your
-account, save, username, guild membership, blocks and chat messages are deleted
+account, save and its copies, username, guild membership, blocks, letters,
+the record of what you played, and chat messages are deleted
 at once; a guild you lead passes to its longest-standing member. If your
 account was banned, the ban on your phone stays. You can't undo it.
 

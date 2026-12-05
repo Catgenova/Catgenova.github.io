@@ -49,7 +49,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-05 errors";
+const BUILD = "2026-12-05 live ops";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -1106,7 +1106,9 @@ async function postChat(g, body) {
 
 // The game's own Supabase project answers through its `moderation` edge function. The Worker holds only that
 // function's key (AHS_MODERATION_KEY), never the project's service key, so all it can do is read the last day of
-// chat, mute, unmute, remove a message, ban and unban, and read the anticheat's review list.
+// chat, mute, unmute, remove a message, ban and unban, read the anticheat's review list, and the live ops (the
+// Live ops tab): maintenance, the announcement and slow mode, players' files and save restores, mail, metrics.
+// Each change goes in the Sitelog here and in the game's own audit log.
 const MODERATION_URL = "https://cslxydcyrywltmqabkul.supabase.co/functions/v1/moderation";
 
 async function moderation(env, method, action, body) {
@@ -1141,6 +1143,55 @@ async function moderationRoute(request, env, g, parts, url, method) {
   if (parts.length === 2 && method === "POST" && action === "seen") {
     const b = (await request.json().catch(() => ({}))) || {};
     return json(await moderation(env, "POST", "seen", { flags: b.flags || [], reports: b.reports || [] }));
+  }
+  // Live ops (the Live ops tab): maintenance, the announcement, slow mode; players' files; mail; metrics.
+  const body = async () => (method === "POST" ? (await request.json().catch(() => ({}))) || {} : {});
+  if (parts.length === 2 && method === "GET" && action === "live") return json(await moderation(env, "POST", "live", {}));
+  if (parts.length === 2 && method === "POST" && action === "live") {
+    const b = await body();
+    const res = await moderation(env, "POST", "set-live", {
+      maintenance: String(b.maintenance || "").slice(0, 300), announcement: String(b.announcement || "").slice(0, 500),
+      slow: Number(b.slow) || 0, by: g.who.name,
+    });
+    const said = [res.maintenance ? `maintenance on: ${res.maintenance}` : "no maintenance",
+      res.announcement ? `announcement: ${res.announcement}` : "no announcement",
+      res.chat_slow_seconds ? `chat slow mode ${res.chat_slow_seconds} s` : "no slow mode"].join(" · ");
+    await logChange(g, { area: "Live ops", action: "live", target: "the game", summary: said, link: "#/liveops" });
+    return json(res);
+  }
+  if (parts.length === 2 && method === "GET" && action === "players") {
+    return json(await moderation(env, "POST", "players", { query: String(url.searchParams.get("q") || "").slice(0, 60) }));
+  }
+  if (parts.length === 3 && method === "GET" && action === "player") return json(await moderation(env, "POST", "player", { user_id: parts[2] }));
+  if (parts.length === 2 && method === "POST" && action === "restore") {
+    const b = await body();
+    const res = await moderation(env, "POST", "restore", { user_id: b.user_id, copy: Number(b.copy), by: g.who.name });
+    const who = String(b.name || b.user_id).slice(0, 60);
+    await logChange(g, { area: "Live ops", action: "restore", target: who,
+      summary: `Restored ${who}'s save to the copy from ${String(b.at || "?").slice(0, 40)}`, link: "#/liveops" });
+    return json(res);
+  }
+  if (parts.length === 2 && method === "GET" && action === "mail") return json(await moderation(env, "POST", "mail-list", {}));
+  if (parts.length === 2 && method === "POST" && action === "mail") {
+    const b = await body();
+    const res = await moderation(env, "POST", "mail", {
+      user_id: b.user_id || null, title: b.title, body: b.body, gift: b.gift || {}, days: Number(b.days) || 14,
+      new_players: b.new_players === true, by: g.who.name,
+    });
+    const to = b.user_id ? String(b.name || b.user_id).slice(0, 60) : "everyone";
+    await logChange(g, { area: "Live ops", action: "mail", target: to,
+      summary: `Mail to ${to}: "${String(b.title || "").slice(0, 60)}" ${JSON.stringify(b.gift || {}).slice(0, 300)}`, link: "#/liveops" });
+    return json(res);
+  }
+  if (parts.length === 2 && method === "POST" && action === "mail-cancel") {
+    const b = await body();
+    const res = await moderation(env, "POST", "mail-cancel", { id: Number(b.id), by: g.who.name });
+    await logChange(g, { area: "Live ops", action: "mail-cancel", target: String(b.title || b.id).slice(0, 60),
+      summary: `Stopped the letter "${String(b.title || b.id).slice(0, 60)}"`, link: "#/liveops" });
+    return json(res);
+  }
+  if (parts.length === 2 && method === "GET" && action === "metrics") {
+    return json(await moderation(env, "POST", "metrics", { days: Math.min(90, Math.max(1, Number(url.searchParams.get("days")) || 30)) }));
   }
   if (parts.length === 2 && method === "POST" && ["mute", "unmute", "delete", "ban", "unban"].includes(action)) {
     const b = (await request.json().catch(() => ({}))) || {};
