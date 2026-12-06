@@ -21,6 +21,8 @@
   const SHAPES = new Set(["rect", "ellipse", "diamond"]);
   const SKETCH = new Set(["rect", "ellipse", "diamond", "pen", "text", "area"]);
   const SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
+  const GROUPS = { LALL: "Left side", RALL: "Right side", ALL: "Everyone" }; // a line said by a group, not a character
+  const who = (l) => GROUPS[l.speaker] || l.speaker || "—";
 
   const ICON = {
     select: '<path d="M5 3l14 8-6 1.5L10 19z"/>',
@@ -122,7 +124,7 @@
         if (!s.cast.has(key)) s.cast.set(key, { key, name, char: c || null });
       };
       for (const ph of ["pre", "post"]) if (s.scenes[ph]) for (const k of SLOTS) add(s.scenes[ph].slots[k]);
-      for (const ph of ["pre", "post"]) { s.lines[ph].sort((a, b) => a.n - b.n); for (const l of s.lines[ph]) add(l.speaker); }
+      for (const ph of ["pre", "post"]) { s.lines[ph].sort((a, b) => a.n - b.n); for (const l of s.lines[ph]) if (!GROUPS[l.speaker]) add(l.speaker); }
     }
 
     const nodes = new Map();
@@ -538,7 +540,7 @@
         const first = (s.lines.pre[0] || s.lines.post[0]);
         const chip = (ph, sc) => sc ? `<span class="ph on">${ph === "pre" ? "Pre" : "Post"} · ${s.lines[ph].length}</span>` : `<span class="ph">${ph === "pre" ? "Pre" : "Post"} —</span>`;
         const html = `<div class="st">Stage ${esc(s.stage)}</div><div class="phs">${chip("pre", pre)}${chip("post", post)}<span class="cast">${s.cast.size} cast</span></div>
-          <div class="first">${first ? `<b>${esc(first.speaker || "—")}:</b> ${esc(first.text)}` : '<span class="muted">No lines yet</span>'}</div>${badge(counts.get(n.id))}`;
+          <div class="first">${first ? `<b>${esc(who(first))}:</b> ${esc(first.text)}` : '<span class="muted">No lines yet</span>'}</div>${badge(counts.get(n.id))}`;
         put(n.id, `sm-card${sel.has(n.id) ? " is-sel" : ""}${dim(n.id)}`, n.x, n.y, n.w, n.h, html, html);
         for (const b of n.bubbles) {
           const c = b.c, ch = c.char;
@@ -1307,7 +1309,7 @@
       const slots = SLOTS.filter((k) => sc.slots[k]).map((k) => `<span class="chip">${k} ${esc(sc.slots[k])}</span>`).join(" ");
       return `<div class="sec"><div class="row"><b>${label}</b><span class="spacer"></span><a class="btn tiny" href="#/scene/${encodeURIComponent(s.stage)}/${ph}">Edit</a></div>
         <div class="slots">${slots || '<span class="muted small">No slots</span>'}</div>
-        <ol class="script">${s.lines[ph].map((l) => `<li><b>${esc(l.speaker || "—")}</b> ${esc(l.text)}</li>`).join("") || '<li class="muted">No lines</li>'}</ol>
+        <ol class="script">${s.lines[ph].map((l) => `<li><b>${esc(who(l))}</b> ${esc(l.text)}</li>`).join("") || '<li class="muted">No lines</li>'}</ol>
         ${sc.comments ? `<p class="small muted">📝 ${esc(sc.comments)}</p>` : ""}</div>`;
     };
     const links = G.edges.filter((e) => (e.A.node && e.A.node.id === n.id) || (e.B.node && e.B.node.id === n.id));

@@ -402,8 +402,53 @@ await step("second character, then a pre-battle scene for 1-1", async () => {
   await page.click("button:has-text('Save to Sheet')");
   await page.waitForSelector("h1:has-text('Stage 1-1 · Pre-battle')");
   assert.deepEqual(google.tab("Scenes")[1].slice(0, 9), ["1-1", "pre", "Tigris", "", "", "", "Mira", "", "Camera pans left to right."]);
-  assert.deepEqual(google.tab("Lines")[1], ["1-1", "pre", 1, "Tigris", "Stand aside, little fish."]);
-  assert.deepEqual(google.tab("Lines")[2], ["1-1", "pre", 2, "Mira", "The tide disagrees."]);
+  assert.deepEqual(google.tab("Lines")[1], ["1-1", "pre", 1, "Tigris", "Stand aside, little fish.", "", ""]);
+  assert.deepEqual(google.tab("Lines")[2], ["1-1", "pre", 2, "Mira", "The tide disagrees.", "", ""]);
+  assert.deepEqual(google.tab("Lines")[0].slice(5, 7), ["Emoter", "Emote"]);
+});
+
+await step("lines said by a side or everyone, with emotes, and the preview plays them", async () => {
+  await page.goto("http://localhost:8080/ahsvault/#/scene/1-1/pre");
+  await page.waitForSelector("h1:has-text('Stage 1-1')");
+  const sp = page.locator("[data-speaker]"), em = page.locator("[data-emoter]"), mood = page.locator("[data-emote]");
+  await sp.nth(2).selectOption("LALL"); await page.locator("[data-text]").nth(2).fill("Fair is foul, and foul is fair;");
+  await sp.nth(3).selectOption("ALL"); await page.locator("[data-text]").nth(3).fill("Hover through the fog and filthy air.");
+  await em.nth(3).selectOption("RALL"); await mood.nth(3).selectOption("laugh");
+  await mood.nth(1).selectOption("mad"); // no emoter: the speaker (Mira) is mad
+  await page.click("#previewbtn");
+  await page.waitForSelector("#scenepreview:not([hidden]) canvas");
+  await page.waitForFunction(() => document.querySelector(".sp-count").textContent === "Line 1 of 4");
+  // Click finishes the line, the next click goes on.
+  await page.click(".sp-canvas"); await page.click(".sp-canvas");
+  assert.equal(await page.textContent(".sp-count"), "Line 2 of 4");
+  await page.waitForTimeout(400);
+  await shot("06b-scene-preview");
+  // The canvas drew something (not a blank frame).
+  const painted = await page.evaluate(() => {
+    const c = document.querySelector(".sp-canvas"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    let n = 0; for (let i = 0; i < d.length; i += 4000) if (d[i] + d[i + 1] + d[i + 2] > 60) n++; return n;
+  });
+  assert.ok(painted > 20, "the preview painted the scene");
+  await page.click("[data-act=close]");
+  assert.equal(await page.isHidden("#scenepreview"), true);
+  await page.evaluate(() => { document.querySelector("#toasts").innerHTML = ""; });
+  await page.click("button:has-text('Save to Sheet')");
+  await page.waitForSelector(".toast:has-text('Stage 1-1 pre-battle saved')");
+  const rows = google.tab("Lines").slice(1).filter((r) => r[0] === "1-1" && r[1] === "pre");
+  assert.deepEqual(rows[1], ["1-1", "pre", 2, "Mira", "The tide disagrees.", "", "mad"]);
+  assert.deepEqual(rows[2], ["1-1", "pre", 3, "LALL", "Fair is foul, and foul is fair;", "", ""]);
+  assert.deepEqual(rows[3], ["1-1", "pre", 4, "ALL", "Hover through the fog and filthy air.", "RALL", "laugh"]);
+  // Reopened, the dropdowns hold what was saved.
+  await page.reload(); await page.waitForSelector("h1:has-text('Stage 1-1')");
+  assert.equal(await page.locator("[data-speaker]").nth(3).inputValue(), "ALL");
+  assert.equal(await page.locator("[data-emoter]").nth(3).inputValue(), "RALL");
+  assert.equal(await page.locator("[data-emote]").nth(3).inputValue(), "laugh");
+  // Put 1-1 back as the later steps expect it (two lines).
+  for (const i of [2, 3]) { await page.locator("[data-text]").nth(i).fill(""); await page.locator("[data-speaker]").nth(i).selectOption(""); }
+  await page.locator("[data-emote]").nth(1).selectOption("");
+  await page.evaluate(() => { document.querySelector("#toasts").innerHTML = ""; });
+  await page.click("button:has-text('Save to Sheet')");
+  await page.waitForSelector(".toast:has-text('Stage 1-1 pre-battle saved')");
 });
 
 await step("post-battle 1-1, and 10-1 sorts after 2-1", async () => {

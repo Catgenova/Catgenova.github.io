@@ -49,7 +49,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-05 hero usage";
+const BUILD = "2026-12-05 narration emotes";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -82,7 +82,11 @@ const CHAR_KEYS = ["id", "name", "element", "class", "stars", "sect", "createdBy
 const OLD_SKILL_COLS = ["Skill 1", "Skill 2", "Skill 3", "Positional Passive", "Hero Passive"];
 export const LORE_MAX = 10000;
 export const SCENE_COLS = ["Stage", "Phase", ...SCENE_SLOTS, "Comments", "Submitted By", "Updated"];
-export const LINE_COLS = ["Stage", "Phase", "#", "Speaker", "Text"];
+export const LINE_COLS = ["Stage", "Phase", "#", "Speaker", "Text", "Emoter", "Emote"];
+// Speaker and Emoter hold a character's name, or a group: LALL (the left slots), RALL (the right), ALL (everyone).
+// Emote is what the emoter's face does during the line: laugh, react or mad (blank: nothing).
+export const LINE_GROUPS = ["LALL", "RALL", "ALL"];
+export const EMOTES = ["laugh", "react", "mad"];
 const MAX_LINES = 60;
 
 const DRIVE = "https://www.googleapis.com/drive/v3";
@@ -634,7 +638,7 @@ async function dropSkillColumns(g) {
 async function readAll(g) {
   await g.setup();
   await dropSkillColumns(g);
-  const [chars, scenes, lines] = await g.sheetsGet(["Characters!A2:J", "Scenes!A2:K", "Lines!A2:E"]);
+  const [chars, scenes, lines] = await g.sheetsGet(["Characters!A2:J", "Scenes!A2:K", "Lines!A2:G"]);
   return {
     characters: chars.filter((r) => r[0]).map(rowToChar),
     scenes: scenes.filter((r) => r[0]).map((r) => ({
@@ -644,6 +648,7 @@ async function readAll(g) {
     })),
     lines: lines.filter((r) => r[0]).map((r) => ({
       stage: String(r[0]), phase: String(r[1] || "pre"), n: Number(r[2]) || 0, speaker: String(cell(r[3])), text: String(cell(r[4])),
+      emoter: String(cell(r[5])), emote: String(cell(r[6])),
     })),
   };
 }
@@ -720,7 +725,7 @@ async function updateCharacter(g, id, input) {
       }
     }
     const scenes = data.scenes.map((s) => ({ ...s, slots: Object.fromEntries(Object.entries(s.slots).map(([k, v]) => [k, v === old.name ? c.name : v])) }));
-    const lines = data.lines.map((l) => (l.speaker === old.name ? { ...l, speaker: c.name } : l));
+    const lines = data.lines.map((l) => ({ ...l, speaker: l.speaker === old.name ? c.name : l.speaker, emoter: l.emoter === old.name ? c.name : l.emoter }));
     await writeNarration(g, scenes, lines, data);
     await renameInTasks(g, id, c.name);
   }
@@ -868,16 +873,17 @@ function sortNarration(scenes, lines) {
 async function writeNarration(g, scenes, lines, before) {
   sortNarration(scenes, lines);
   const sceneRows = scenes.map((s) => [s.stage, s.phase, ...SCENE_SLOTS.map((k) => s.slots[k] || ""), s.comments, s.submittedBy, s.updated]);
-  const lineRows = lines.map((l) => [l.stage, l.phase, l.n, l.speaker, l.text]);
+  const lineRows = lines.map((l) => [l.stage, l.phase, l.n, l.speaker, l.text, l.emoter || "", l.emote || ""]);
   // Clear only the rows that are going away, then write everything in one go.
   const clear = [];
   if (before.scenes.length > scenes.length) clear.push(`Scenes!A${scenes.length + 2}:K${before.scenes.length + 1}`);
-  if (before.lines.length > lines.length) clear.push(`Lines!A${lines.length + 2}:E${before.lines.length + 1}`);
+  if (before.lines.length > lines.length) clear.push(`Lines!A${lines.length + 2}:G${before.lines.length + 1}`);
   if (clear.length) await g.sheetsClear(clear);
-  const data = [];
+  // Sheets made before Emoter and Emote existed get their header the first time narration is written.
+  const data = [{ range: "Lines!F1:G1", values: [["Emoter", "Emote"]] }];
   if (sceneRows.length) data.push({ range: `Scenes!A2:K${sceneRows.length + 1}`, values: sceneRows });
-  if (lineRows.length) data.push({ range: `Lines!A2:E${lineRows.length + 1}`, values: lineRows });
-  if (data.length) await g.sheetsUpdate(data);
+  if (lineRows.length) data.push({ range: `Lines!A2:G${lineRows.length + 1}`, values: lineRows });
+  await g.sheetsUpdate(data);
 }
 
 function cleanStage(stage) {
@@ -898,7 +904,10 @@ async function saveScene(g, input, user) {
     comments: str(input.comments, 5000), submittedBy: user, updated: now(),
   };
   const newLines = (Array.isArray(input.lines) ? input.lines : [])
-    .map((l) => ({ speaker: str(l && l.speaker, 60), text: str(l && l.text, 2000) }))
+    .map((l) => {
+      const emote = EMOTES.includes(str(l && l.emote, 10)) ? str(l && l.emote, 10) : "";
+      return { speaker: str(l && l.speaker, 60), text: str(l && l.text, 2000), emoter: emote ? str(l && l.emoter, 60) : "", emote };
+    })
     .filter((l) => l.text || l.speaker)
     .slice(0, MAX_LINES)
     .map((l, i) => ({ stage, phase, n: i + 1, ...l }));

@@ -226,9 +226,10 @@ td .btn, td button { font-size: 12px; padding: 3px 8px; min-height: 26px; }
 .slotpick { display: grid; grid-template-columns: 2.4rem 1fr; gap: .5rem; align-items: center; margin-bottom: .4rem; }
 .slotpick b { font-size: 12px; color: var(--dim); font-family: var(--mono); }
 .lines { display: grid; gap: .35rem; }
-.line { display: grid; grid-template-columns: 1.8rem minmax(120px, 200px) 1fr; gap: .5rem; align-items: center; }
+.line, .line-head { display: grid; grid-template-columns: 1.8rem minmax(110px, 170px) 1fr minmax(100px, 150px) 6.4rem; gap: .5rem; align-items: center; }
+.line-head { margin-bottom: .3rem; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
 .line .n { color: var(--dim); font-size: 12px; text-align: right; font-family: var(--mono); }
-@media (max-width: 600px) { .line { grid-template-columns: 1.5rem 1fr; } .line input { grid-column: 2; } }
+@media (max-width: 600px) { .line { grid-template-columns: 1.5rem 1fr 1fr; } .line input { grid-column: 2 / 4; } .line [data-emoter] { grid-column: 2; } .line-head { display: none; } }
 .seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: var(--radius); overflow: hidden; }
 .seg label { position: relative; margin: 0; padding: 5px 12px; cursor: pointer; font-size: 13px; color: var(--muted); letter-spacing: 0; text-transform: none; }
 .seg input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
@@ -733,3 +734,12 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .hu-flag.hu-up > b { color: #5fbf7a; }
 .hu-flag.hu-down > b { color: #e07a6a; }
 .hu-table th .link.on { text-decoration: underline; }
+/* Narration: the scene preview under the editor (scenepreview.js). */
+.scene-preview { max-width: 860px; margin-top: 1rem; }
+.sp-head { display: flex; align-items: baseline; gap: .5rem; }
+.sp-head h2 { margin: 0 0 .5rem; }
+.sp-canvas { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 10px; border: 1px solid var(--line); background: #08050f; cursor: pointer; outline: none; }
+.sp-canvas:focus-visible { box-shadow: 0 0 0 2px var(--accent, #6b8cff); }
+.sp-controls { margin-top: .6rem; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.sp-auto { display: inline-flex; gap: .35rem; align-items: center; font-size: 13px; text-transform: none; letter-spacing: normal; color: var(--ink, inherit); margin: 0; }
+@media (max-width: 600px) { .sp-hint { display: none; } }

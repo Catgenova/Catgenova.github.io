@@ -15,6 +15,9 @@
   const BUST_LABEL = { portrait_idle: "Idle", portrait_talk: "Talk", portrait_laugh: "Laugh", portrait_react: "React", portrait_mad: "Mad" };
   const SCENE_SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
   const PHASE_LABEL = { pre: "Pre-battle", post: "Post-battle" };
+  // A line can be said (or emoted) by a whole side or the whole room, as well as by one character.
+  const LINE_GROUPS = [["LALL", "Left · all (LALL)"], ["RALL", "Right · all (RALL)"], ["ALL", "Everyone (ALL)"]];
+  const EMOTES = [["laugh", "Laugh"], ["react", "React"], ["mad", "Mad"]];
   const BLANK_LINES = 15;
   const SESSION_KEY = "ahsvault.session";
   const LORE_MAX = 10000;
@@ -981,9 +984,12 @@
     const nameOpts = (cur) => `<option value="">—</option>` + [...new Set([...names, ...(cur && !names.includes(cur) ? [cur] : [])])]
       .map((n) => `<option${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("");
     const slotRow = (k) => `<div class="slotpick"><b>${k}</b><select data-slot="${k}">${nameOpts(sc.slots[k])}</select></div>`;
+    const emoteOpts = (cur) => `<option value="">No emote</option>` + EMOTES.map(([v, t]) => `<option value="${v}"${v === cur ? " selected" : ""}>${t}</option>`).join("");
     const lineRow = (i, l) => `<div class="line"><span class="n">${i + 1}</span>
       <select data-speaker aria-label="Line ${i + 1} character" data-cur="${esc(l && l.speaker)}"></select>
-      <input data-text aria-label="Line ${i + 1} dialogue" placeholder="Dialogue" value="${esc(l && l.text)}" maxlength="2000"></div>`;
+      <input data-text aria-label="Line ${i + 1} dialogue" placeholder="Dialogue" value="${esc(l && l.text)}" maxlength="2000">
+      <select data-emoter aria-label="Line ${i + 1} who emotes" title="Who emotes during the line (Speaker: whoever says it)" data-cur="${esc(l && l.emoter)}"></select>
+      <select data-emote aria-label="Line ${i + 1} emote">${emoteOpts(l && l.emote)}</select></div>`;
 
     app.innerHTML = `
       <div class="head"><a href="#/scenes" class="btn">← Narration</a><h1>${existing ? `Stage ${esc(sc.stage)} · ${PHASE_LABEL[sc.phase]}` : "New scene"}</h1>
@@ -1001,26 +1007,30 @@
           <div><h3>Right</h3>${["R1", "R2", "R3"].map(slotRow).join("")}</div>
         </div>
         <h2 class="section">Lines</h2>
+        <div class="line-head small muted"><span></span><span>Who speaks</span><span>Line</span><span>Who emotes</span><span>Emote</span></div>
         <div class="lines" id="lines">${Array.from({ length: rows }, (_, i) => lineRow(i, lines[i])).join("")}</div>
-        <div class="row" style="margin-top:.5rem"><button type="button" id="addline">+ Line</button></div>
+        <div class="row" style="margin-top:.5rem"><button type="button" id="addline">+ Line</button><span class="spacer"></span>
+          <button type="button" id="previewbtn" title="Play the scene as it would run in the game (unsaved edits included)">▶ Preview</button></div>
         <h2 class="section">Comments</h2>
         <textarea id="comments" rows="3" placeholder="Notes for this scene">${esc(sc.comments)}</textarea>
         <div class="row end" style="margin-top:1rem">
           ${existing ? `<button type="button" class="danger" id="del">Delete scene</button><span class="spacer"></span>` : ""}
           <a class="btn" href="#/scenes">Cancel</a><button class="primary" type="submit">Save to Sheet</button></div>
-      </form>`;
+      </form>
+      <section class="panel scene-preview" id="scenepreview" hidden></section>`;
 
-    // A line's speaker is one of the characters placed in the slots.
+    // A line's speaker (and its emoter) is one of the characters placed in the slots, or a group of them.
     const speakers = () => {
       const cast = SCENE_SLOTS.map((k) => [k, $(`[data-slot="${k}"]`).value]).filter(([, v]) => v);
-      for (const sel of $$("[data-speaker]")) {
+      for (const sel of $$("[data-speaker], [data-emoter]")) {
         const cur = sel.value || sel.dataset.cur || "";
         const seen = new Set();
-        let html = `<option value="">—</option>`;
+        let html = `<option value="">${sel.matches("[data-emoter]") ? "Speaker" : "—"}</option>`;
         for (const [k, v] of cast) {
           if (seen.has(v)) continue; seen.add(v);
           html += `<option value="${esc(v)}"${v === cur ? " selected" : ""}>${esc(v)} (${k})</option>`;
         }
+        html += `<optgroup label="Groups">` + LINE_GROUPS.map(([v, t]) => { seen.add(v); return `<option value="${v}"${v === cur ? " selected" : ""}>${t}</option>`; }).join("") + `</optgroup>`;
         if (cur && !seen.has(cur)) html += `<option value="${esc(cur)}" selected>${esc(cur)} (not in slots)</option>`;
         sel.innerHTML = html;
         sel.dataset.cur = "";
@@ -1036,6 +1046,26 @@
     };
     if (!existing && !sc.stage) $("#stage").focus();
 
+    // The scene as the form holds it now, saved or not: what Preview plays.
+    const current = () => ({
+      stage: $("#stage").value.trim(), phase: $("[name=phase]:checked").value,
+      slots: Object.fromEntries(SCENE_SLOTS.map((k) => [k, $(`[data-slot="${k}"]`).value])),
+      lines: $$(".line").map((r) => ({ speaker: $("[data-speaker]", r).value, text: $("[data-text]", r).value.trim(), emoter: $("[data-emoter]", r).value, emote: $("[data-emote]", r).value }))
+        .filter((l) => l.text),
+    });
+    let preview = null;
+    $("#previewbtn").onclick = () => {
+      const box = $("#scenepreview");
+      if (preview) preview.stop();
+      box.hidden = false;
+      preview = ScenePreview.mount(box, current(), {
+        character: (name) => state.characters.find((c) => c.name === name) || null,
+        assetsOf, fileURL, phaseLabel: PHASE_LABEL,
+        onClose: () => { preview = null; box.hidden = true; box.innerHTML = ""; },
+      });
+      box.scrollIntoView({ behavior: "smooth", block: "end" });
+    };
+
     $("#sform").onsubmit = async (e) => {
       e.preventDefault();
       const btn = e.submitter; btn.disabled = true;
@@ -1043,7 +1073,7 @@
         stage: $("#stage").value.trim(),
         phase: $("[name=phase]:checked").value,
         slots: Object.fromEntries(SCENE_SLOTS.map((k) => [k, $(`[data-slot="${k}"]`).value])),
-        lines: $$(".line").map((r) => ({ speaker: $("[data-speaker]", r).value, text: $("[data-text]", r).value })),
+        lines: $$(".line").map((r) => ({ speaker: $("[data-speaker]", r).value, text: $("[data-text]", r).value, emoter: $("[data-emoter]", r).value, emote: $("[data-emote]", r).value })),
         comments: $("#comments").value,
         was: existing ? { stage: existing.stage, phase: existing.phase } : null,
       };
