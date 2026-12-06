@@ -21,10 +21,10 @@
   const PANEL_Y = 384, PANEL_H = 140, TEXT_GAP = 22;
   // Each slot's depth: L1/R1 in front, flush with the screen's edge and over the panel; L2/R2 above,
   // behind them and the panel, toward the centre; L3/R3 further on and further back. Each row
-  // overlaps the one in front of it by about a quarter of that one's width. z is the draw order.
-  const ROW = { 1: { bottom: H, scale: 1, z: 3 }, 2: { bottom: 404, scale: 0.84, z: 2 }, 3: { bottom: 340, scale: 0.7, z: 1 } };
+  // overlaps the one in front of it by about two fifths of that one's width. z is the draw order.
+  const ROW = { 1: { bottom: H, scale: 1, z: 3 }, 2: { bottom: 418, scale: 0.84, z: 2 }, 3: { bottom: 366, scale: 0.7, z: 1 } };
   const POS = Object.fromEntries(["L", "R"].flatMap((s) => [1, 2, 3].map((n) => [s + n, ROW[n]])));
-  const OVERLAP = 0.25;
+  const OVERLAP = 0.42;
   const SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
   const FACES = ["portrait_idle", "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
   const GROUP = { LALL: "left", RALL: "right", ALL: "all" };
@@ -115,7 +115,7 @@
       if (sh) { const { t, s } = fit(k, sh); return t.w * s; }
       return (art[k] ? 136 : 150) * POS[k].scale; // the initials token, or room kept for an empty slot
     };
-    // Each slot's centre: L1 flush with the edge, each row behind overlapping the one in front by a quarter.
+    // Each slot's centre: L1 flush with the edge, each row behind overlapping the one in front by two fifths.
     function layout() {
       const out = {};
       for (const side of ["L", "R"]) {
