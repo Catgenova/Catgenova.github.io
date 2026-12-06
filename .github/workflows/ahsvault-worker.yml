@@ -1,0 +1,42 @@
+# Tests the AH Vault Worker and, when they pass, deploys it to Cloudflare (code only:
+# bindings, variables and secrets stay as set in the dashboard). Runs on every push to
+# main that changes worker.js, or by hand from the Actions tab.
+name: AH Vault Worker
+
+on:
+  push:
+    branches: [main]
+    paths: ["_source/ahsvault-worker/worker.js"]
+  workflow_dispatch:
+
+concurrency:
+  group: ahsvault-worker
+  cancel-in-progress: false
+
+jobs:
+  test-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Playwright (for the browser tests)
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y > /dev/null && npm i playwright@1 > /dev/null
+          npx playwright install --with-deps chromium > /dev/null
+      - name: Worker tests
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          for t in export append-columns columns-migration e2e storymap-e2e; do
+            echo "== $t"; node "_source/ahsvault-worker/test/$t.mjs" "" "$RUNNER_TEMP/shots"
+          done
+      - name: Deploy to Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node _source/ahsvault-worker/deploy.mjs

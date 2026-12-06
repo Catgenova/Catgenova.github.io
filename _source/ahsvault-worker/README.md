@@ -334,8 +334,20 @@ Push. Then open `https://pere.games/ahsvault/` and sign in.
 
 ## Updating the Worker
 
-Paste the new `worker.js` over the old one in the Cloudflare editor and
-click **Deploy**. Two things avoid stale copies:
+**Automatic:** pushing a change to `worker.js` on `main` runs the **AH Vault
+Worker** workflow (`.github/workflows/ahsvault-worker.yml`): the Worker
+tests, then `deploy.mjs`, which uploads the code only (the KV binding,
+variables, secrets and settings stay as set in the dashboard) and waits for
+the front page to show the new `BUILD`. It can also be run by hand from the
+Actions tab. It needs two repo secrets:
+
+- `CLOUDFLARE_API_TOKEN`: a Cloudflare API token from the **Edit Cloudflare
+  Workers** template (Account › Workers Scripts › Edit).
+- `CLOUDFLARE_ACCOUNT_ID`: the account the `ahsvault` Worker is in.
+
+**By hand** (if the workflow can't): paste the new `worker.js` over the old
+one in the Cloudflare editor and click **Deploy**. Two things avoid stale
+copies:
 
 - **Copy from a commit-pinned link,** not the `main` one. GitHub caches
   `main` raw files for up to 5 minutes, so you can paste an old version
