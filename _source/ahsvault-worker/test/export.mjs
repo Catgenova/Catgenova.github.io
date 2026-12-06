@@ -73,4 +73,22 @@ assert.deepEqual(all.scenes.map((s) => [s.stage, s.status]), [["1-1", "approved"
 const f = await call("GET", "/export/files/" + icon.id, { headers: { "X-Export-Key": KEY }, raw: true });
 assert.equal(f.status, 200); assert.equal(f.headers.get("Content-Type"), "image/png"); assert.ok(f.body.equals(png));
 assert.equal((await call("GET", "/export/files/" + icon.id, { headers: { "X-Export-Key": "nope-nope-nope-nope-nope-nope" }, raw: true })).status, 401);
+
+// Sects: the Unity sync sends the effect catalog (with the export key only); the vault edits a sect's tiers from
+// it; the export carries the edit, without who made it.
+const catalog = { effects: [{ id: "def", text: "+{a}% DEF", a: 10, b: 0, stat: true }, { id: "chisel", text: "ignore {a}% DEF", a: 20, b: 0 }],
+  defaults: [{ key: "cryst", tiers: [{ count: 2, name: "Cold Iron Court", effect: "def", a: 10, b: 0 }] }] };
+assert.equal((await call("PUT", "/export/sect-catalog", { body: catalog })).status, 401);
+assert.equal((await call("PUT", "/export/sect-catalog", { body: catalog, headers: { "X-Export-Key": KEY } })).status, 200);
+const sl = (await call("GET", "/api/sects", { token })).body;
+assert.equal(sl.catalog.effects.length, 2); assert.deepEqual(sl.sects, []);
+assert.equal((await call("PUT", "/api/sects/cryst", { token, body: { name: "Cryst", tiers: [{ count: 2, effect: "nope" }] } })).status, 400);
+assert.equal((await call("PUT", "/api/sects/cryst", { token, body: { name: "Other", tiers: [] } })).status, 400);
+const saved = await call("PUT", "/api/sects/cryst", { token, body: { name: "Cryst", theme: "Cold iron", lore: "Old", color: "#88ccff",
+  tiers: [{ count: 3, name: "Chisel", effect: "chisel", a: 25 }, { count: 2, name: "Iron", effect: "def", a: "12.5" }] } });
+assert.equal(saved.status, 200);
+assert.deepEqual(saved.body.sect.tiers.map((t) => [t.count, t.effect, t.a]), [[2, "def", 12.5], [3, "chisel", 25]]);
+const m3 = (await call("GET", "/export/manifest", { headers: { "X-Export-Key": KEY } })).body;
+assert.deepEqual(m3.sects.map((x) => [x.key, x.name, x.theme, x.lore, x.color, x.tiers.length]), [["cryst", "Cryst", "Cold iron", "Old", "#88ccff", 2]]);
+assert.equal(m3.sects[0].updatedBy, undefined, "no emails in the export");
 console.log("all passed");

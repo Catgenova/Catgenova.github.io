@@ -25,6 +25,10 @@
 //   POST /api/attributes            { name, category, hero?, description, example } -> new proposal
 //   PUT  /api/attributes/<id>       { name?, category?, hero?, description?, example?, withdrawn? }
 //   GET  /api/kits                  every saved skill kit (the Sheet's Kits tab)
+//   GET  /api/sects                 the Sects tab (name, theme, lore, colour, tiers) and the game's effect catalog
+//   PUT  /api/sects/<key>           { name, theme, lore, color, tiers: [{ count, name, effect, a, b }] }
+//   PUT  /export/sect-catalog       the Unity sync, with the export key: the effects a tier can have and the game's
+//                                   own tiers (kept in KV; the Sects tab starts from them)
 //   GET  /export/manifest           read-only, for the Unity editor's sync: characters, kits,
 //                                   narration and every asset's id/slot/kind/meta in one go
 //   GET  /export/files/<fileId>     read-only: one vault file's bytes
@@ -49,7 +53,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-06 scene status";
+const BUILD = "2026-12-06 sects";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -163,7 +167,7 @@ async function route(request, env, url) {
   if (path === "/oauth/callback" && method === "GET") return setupFinish(env, url);
   if (path === "/api/session" && method === "POST") return createSession(request, env);
 
-  if (path.startsWith("/export/") && method === "GET") return exportRoute(request, env, path);
+  if (path.startsWith("/export/") && (method === "GET" || (method === "PUT" && path === "/export/sect-catalog"))) return exportRoute(request, env, path);
   if (!path.startsWith("/api/")) throw new HttpError(404, "not found");
   const who = await requireSession(request, env);
   const user = who.email;
@@ -201,6 +205,8 @@ async function route(request, env, url) {
   if (parts[0] === "attributes" && parts.length === 1 && method === "POST") return json(await proposeAttribute(g, await request.json(), user), 201);
   if (parts[0] === "attributes" && parts.length === 2 && method === "PUT") return json(await updateAttribute(g, parts[1], await request.json(), user));
   if (parts[0] === "kits" && parts.length === 1 && method === "GET") return json(await listKits(g));
+  if (parts[0] === "sects" && parts.length === 1 && method === "GET") return json(await listSects(g));
+  if (parts[0] === "sects" && parts.length === 2 && method === "PUT") return json(await saveSect(g, parts[1], await request.json(), user));
   if (parts[0] === "kits" && parts.length === 2 && method === "PUT") return json(await saveKit(g, parts[1], await request.json(), user));
   if (parts[0] === "storymap" && parts.length === 1 && method === "GET") return json(await getStorymap(g));
   if (parts[0] === "storymap" && parts.length === 1 && method === "POST") {
@@ -1346,6 +1352,7 @@ async function exportRoute(request, env, path) {
   const g = new Google(env);
   g.who = { email: "unity-export", name: "Unity" };
   const parts = path.split("/").slice(2).map(decodeURIComponent); // after /export/
+  if (parts[0] === "sect-catalog" && parts.length === 1 && request.method === "PUT") return json(await saveSectCatalog(g, await request.text()));
   if (parts[0] === "manifest" && parts.length === 1) return json(await exportManifest(g));
   if (parts[0] === "files" && parts.length === 2) return getFile(g, parts[1]);
   throw new HttpError(404, "not found");
@@ -1358,11 +1365,13 @@ function approvedNarration(data) {
 }
 
 async function exportManifest(g) {
-  const [data, assets, kits] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits)]);
+  const [data, assets, kits, sects] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits), readSects(g)]);
   return {
     format: "ahsvault-export", version: 1, build: BUILD, exportedAt: now(),
     // Only approved scenes go to the game; drafts and scenes waiting for review stay in the vault.
     characters: data.characters, kits, ...approvedNarration(data),
+    // The Sects tab: what the game fights with for every sect edited here (who edited it stays in the vault).
+    sects: sects.map(({ row, updatedBy, updated, ...x }) => x),
     // Every vault file: spritesheet PNGs (kind "sheet", with frame meta), their
     // Unity meta JSON ("meta"), WebP previews ("preview"), icons ("icon").
     assets: assets.map((a) => ({ id: a.id, char: a.char, slot: a.slot, kind: a.kind, name: a.name, mimeType: a.mimeType,
@@ -1410,6 +1419,81 @@ async function saveKit(g, charId, body, user) {
   await logChange(g, { area: "Skills", action: had ? "edited kit" : "built kit", target: c.id,
     summary: `${had ? "Edited" : "Built"} ${c.name}'s kit (Power ${row[4]} at level 1, ${row[5]} at max)`, link: `#/skills/builder/${c.id}` });
   return { kit: { char: c.id, name: c.name, stars: row[2], kit, power: row[4], powerMax: row[5], rubric: row[6], updatedBy: user, updated: row[8] } };
+}
+
+// ------------------------------------------------------------------ sects
+//
+// One row per sect the vault has edited: its name, theme, lore, colour and its tiers as JSON (each tier: how many
+// of the sect must be fielded, a name, an effect from the game's catalog and its amounts a and b). The Unity sync
+// writes them to the game's Content/Data/sects.json; a sect with no row fights with the game's own tiers. The
+// catalog (the effects the engine knows, and those default tiers) comes from the Unity sync into KV.
+
+export const SECT_COLS = ["Sect", "Name", "Theme", "Lore", "Color", "Tiers", "Updated By", "Updated"];
+const sectKey = (s) => String(s || "").toLowerCase().replace(/[^a-z]/g, "");
+
+async function readSects(g) {
+  await ensureTab(g, "Sects", SECT_COLS);
+  const [rows] = await g.sheetsGet(["Sects!A2:H"]);
+  return rows.map((r, i) => {
+    let tiers = [];
+    try { tiers = JSON.parse(String(cell(r[5])) || "[]"); } catch { /* left empty */ }
+    return { key: sectKey(r[0]), name: String(cell(r[1])), theme: String(cell(r[2])), lore: String(cell(r[3])), color: String(cell(r[4])),
+      tiers: Array.isArray(tiers) ? tiers : [], updatedBy: String(cell(r[6])), updated: String(cell(r[7])), row: i + 2 };
+  }).filter((x) => x.key);
+}
+
+async function sectCatalog(g) {
+  try { return JSON.parse((await g.kv.get("sectCatalog")) || "null"); } catch { return null; }
+}
+
+async function listSects(g) {
+  const [sects, catalog] = await Promise.all([readSects(g), sectCatalog(g)]);
+  return { sects: sects.map(({ row, ...x }) => x), catalog };
+}
+
+async function saveSect(g, key, body, user) {
+  key = sectKey(key);
+  if (!key) throw new HttpError(400, "a sect is named with letters");
+  body = body || {};
+  const catalog = await sectCatalog(g);
+  const known = catalog && Array.isArray(catalog.effects) ? new Set(catalog.effects.map((e) => e.id)) : null;
+  const text = (v, max) => String(v === undefined || v === null ? "" : v).trim().slice(0, max);
+  const name = text(body.name, 40);
+  if (sectKey(name) !== key) throw new HttpError(400, "the sect's name must keep its letters (" + key + ")");
+  const color = text(body.color, 7);
+  if (color && !/^#[0-9a-fA-F]{6}$/.test(color)) throw new HttpError(400, "a colour is like #7c5cff");
+  if (!Array.isArray(body.tiers) || body.tiers.length > 6) throw new HttpError(400, "send up to 6 tiers");
+  const amount = (v) => { const n = Number(v); if (v === "" || v === undefined || v === null) return 0; if (!Number.isFinite(n) || Math.abs(n) > 1000) throw new HttpError(400, "amounts are numbers up to 1000"); return Math.round(n * 100) / 100; };
+  const tiers = body.tiers.map((t) => {
+    const count = Number(t && t.count);
+    if (!Number.isInteger(count) || count < 2 || count > 7) throw new HttpError(400, "a tier needs 2 to 7 of the sect fielded");
+    const effect = text(t.effect, 40);
+    if (!/^[A-Za-z]+$/.test(effect) || (known && !known.has(effect))) throw new HttpError(400, "unknown effect: " + effect);
+    return { count, name: text(t.name, 60) || effect, effect, a: amount(t.a), b: amount(t.b) };
+  }).sort((x, y) => x.count - y.count);
+  const row = [key, name, text(body.theme, 200), text(body.lore, 10000), color, JSON.stringify(tiers), user, now()];
+  const all = await readSects(g);
+  const had = all.find((x) => x.key === key);
+  if (had) await g.sheetsUpdate([{ range: `Sects!A${had.row}:H${had.row}`, values: [row] }]);
+  else await g.sheetsAppend("Sects!A:H", [row]);
+  await logChange(g, { area: "Sects", action: had ? "edited" : "wrote", target: key,
+    summary: `${had ? "Edited" : "Wrote"} the ${name} sect (${tiers.map((t) => t.count + ": " + t.name).join(", ") || "no tiers"})`, link: `#/sects/${key}` });
+  return { sect: { key, name, theme: row[2], lore: row[3], color, tiers, updatedBy: user, updated: row[7] } };
+}
+
+async function saveSectCatalog(g, raw) {
+  if (raw.length > 200000) throw new HttpError(413, "that catalog is too big");
+  let c;
+  try { c = JSON.parse(raw); } catch { throw new HttpError(400, "send JSON"); }
+  if (!c || !Array.isArray(c.effects) || !Array.isArray(c.defaults)) throw new HttpError(400, "send { effects, defaults }");
+  const clean = {
+    effects: c.effects.filter((e) => e && /^[A-Za-z]+$/.test(e.id)).map((e) => ({ id: e.id, text: String(e.text || "").slice(0, 200), a: Number(e.a) || 0, b: Number(e.b) || 0, stat: !!e.stat })),
+    defaults: c.defaults.filter((d) => d && sectKey(d.key)).map((d) => ({ key: sectKey(d.key), tiers: (Array.isArray(d.tiers) ? d.tiers : []).slice(0, 6).map((t) => ({
+      count: Number(t.count) || 2, name: String(t.name || "").slice(0, 60), effect: String(t.effect || ""), a: Number(t.a) || 0, b: Number(t.b) || 0 })) })),
+    at: now(),
+  };
+  await g.kv.put("sectCatalog", JSON.stringify(clean));
+  return { effects: clean.effects.length, defaults: clean.defaults.length };
 }
 
 // ------------------------------------------------------------------ storymap

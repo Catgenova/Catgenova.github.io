@@ -111,6 +111,22 @@ The Worker doesn't hold the game's database keys. It calls the game's `moderatio
 
 Without it the tab says "Worker setting AHS_MODERATION_KEY is missing".
 
+## Sects (`ahsvault/sects.js`, the Sheet's Sects tab)
+
+Every sect (from the heroes, and the game's own list) with its name, colour,
+theme, lore and team bonuses. A bonus tier is: how many of the sect must be
+fielded (2 to 7), a name, an effect and its amounts a and b (the numbers in the
+effect's text). The effects are the ones the game's engine knows: the Unity
+sync sends that catalog, with the game's own tiers, to `PUT
+/export/sect-catalog` (kept in KV), and the tab starts every sect from them.
+A new kind of effect needs code in the game first (`Rules/Combat/Sects.cs`).
+
+Saving a sect writes one row (Sect · Name · Theme · Lore · Color · Tiers JSON ·
+Updated By · Updated). The export carries every saved sect (without who saved
+it); the next Sync from Vault writes them to the game's
+`Content/Data/sects.json`, where a sect saved here replaces the game's
+default tiers. They reach players with the next build and server deploy.
+
 ## Skills rubric (`ahsvault/rubric.js`, the Sheet's Attributes tab)
 
 The Skills tab scores hero kits so every hero lands near a target set by its

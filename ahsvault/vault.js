@@ -211,8 +211,10 @@
   async function route() {
     if (skipRoute) { skipRoute = false; return; }
     // Leaving a character page with unsaved lore asks first; staying keeps the text.
-    if (loreGuard && loreGuard() && location.hash !== lastHash) {
-      const leave = await confirmBox({ title: "Leave without saving the lore?", body: "Your changes to this character's lore haven't been saved.", ok: "Leave" });
+    const guard = loreGuard && loreGuard();
+    if (guard && location.hash !== lastHash) {
+      const leave = await confirmBox(typeof guard === "string" ? { title: "Leave without saving?", body: guard, ok: "Leave" }
+        : { title: "Leave without saving the lore?", body: "Your changes to this character's lore haven't been saved.", ok: "Leave" });
       if (!leave) { skipRoute = true; location.hash = lastHash; return; }
     }
     loreGuard = null;
@@ -227,12 +229,13 @@
     if (window.LiveOps) LiveOps.unmount();
     if (window.HeroUsage) HeroUsage.unmount();
     if (window.Skills) Skills.unmount();
+    if (window.Sects) Sects.unmount();
     document.body.classList.remove("wide");
     if (!API || !CFG.googleClientId) return notConfigured();
     if (!session) return signIn();
     const hash = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
     const [page, a, b] = hash.split("/");
-    const navKey = page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : page === "chat" ? "chat" : page === "log" ? "log" : page === "skills" ? "skills" : page === "moderation" ? "moderation" : page === "liveops" ? "liveops" : page === "herousage" ? "herousage" : "characters";
+    const navKey = page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : page === "chat" ? "chat" : page === "log" ? "log" : page === "skills" ? "skills" : page === "moderation" ? "moderation" : page === "liveops" ? "liveops" : page === "herousage" ? "herousage" : page === "sects" ? "sects" : "characters";
     setNav(navKey);
     try {
       if (!state) app.innerHTML = `<p class="muted center pad"><span class="spinner"></span> Loading the vault…</p>`;
@@ -250,6 +253,7 @@
       if (page === "moderation") return Moderation.mount(app);
       if (page === "liveops") return LiveOps.mount(app);
       if (page === "herousage") return HeroUsage.mount(app);
+      if (page === "sects") { loreGuard = () => Sects.unsaved() && "Your changes to this sect haven't been saved."; return Sects.mount(app, { sect: a }); }
       if (page === "skills") return Skills.mount(app, a === "attr" ? { attr: b } : { section: a, hero: a === "builder" ? b : "" });
       location.hash = "#/";
     } catch (e) {
