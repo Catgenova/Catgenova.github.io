@@ -411,6 +411,8 @@
       value: (p) => 35 * p.turns, text: (p) => `reduce skill cooldowns by ${p.turns}` },
     { id: "cooldownPush", cat: "tempo", game: "cooldownPush", label: "Cooldown push (enemies)", params: [P("turns", "turns", 1, 1, 3)],
       chance: true, value: (p) => 30 * p.turns, text: (p) => `add ${p.turns} to every enemy skill cooldown` },
+    { id: "nextTurn", cat: "tempo", game: "nextTurn (Unity: Tanner)", label: "The target acts next", params: [],
+      value: () => K.allyTurn * K.tempoCap, text: () => "the target takes the next turn" },
     { id: "extraTurn", cat: "tempo", game: "extraTurn, extraTurnAdd", label: "Extra turn (self)", params: [P("chance", "% chance", 100, 5, 100, 5)],
       value: (p) => K.allyTurn * K.tempoCap * pct(p.chance), text: (p) => (Number(p.chance) >= 100 ? "take another turn" : `${p.chance}% chance to take another turn`) },
 
@@ -447,6 +449,11 @@
       value: (p) => pct(p.amt) * K.statusPressure, text: (p) => `+${p.amt}% resistance` },
     { id: "statIgnoreDef", cat: "stat", game: "defIgnoreAdd", label: "Stat: ignore % DEF", params: [P("amt", "% DEF ignored", 20, 1, 90)],
       value: (p) => pct(p.amt) * K.defBreak * K.allyTurn, text: (p) => `ignores ${p.amt}% DEF` },
+    { id: "freezeWard", cat: "stat", game: "freezeWard (Unity: Tanner)", label: "Stat: the team can't be frozen", params: [P("amt", "on", 1, 1, 1)],
+      value: () => 5, text: () => "the whole team can't be frozen" },
+    { id: "alsoLowest", cat: "stat", game: "alsoLowest (Unity: Tanner)", label: "Stat: a skill's one-ally effects also reach the lowest-HP ally",
+      params: [P("slot", "skill 1–3", 1, 1, 3), P("pp", "PP a turn the second ally adds", 15, 1, 100)],
+      value: (p) => p.pp, text: (p) => `skill ${p.slot}'s one-ally effects also reach the lowest-HP ally` },
     { id: "statHealTaken", cat: "stat", game: "healTakenAdd", label: "Stat: +healing received", params: [P("amt", "% more healing", 30, 1, 100)],
       value: (p) => pct(p.amt) * 30, text: (p) => `+${p.amt}% healing received` },
 
