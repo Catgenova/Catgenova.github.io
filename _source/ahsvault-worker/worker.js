@@ -34,6 +34,7 @@
 //   GET  /export/files/<fileId>     read-only: one vault file's bytes
 //        Both need the header X-Export-Key: <UNITY_EXPORT_KEY>, and are off (404) until
 //        that secret is set.
+//   DELETE /api/characters/<id>?name=<name>  delete a hero's Characters and Kits rows (art in Drive stays)
 //   PUT  /api/kits/<charId>         { kit, power, powerMax, rubric } -> save that hero's kit
 //   GET  /api/storymap              the Storymap board (storymap.json in Drive)
 //   POST /api/storymap              { items: [...], comments: [...] } merged item by item
@@ -53,7 +54,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-06 sect flavor";
+const BUILD = "2026-12-06 delete hero";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -181,6 +182,9 @@ async function route(request, env, url) {
   }
   if (parts[0] === "characters" && parts.length === 2 && method === "PUT") {
     return json(await updateCharacter(g, parts[1], await request.json()));
+  }
+  if (parts[0] === "characters" && parts.length === 2 && method === "DELETE") {
+    return json(await deleteCharacter(g, parts[1], url.searchParams.get("name")));
   }
   if (parts[0] === "assets" && parts.length === 3 && method === "POST") {
     return json(await uploadAsset(g, parts[1], parts[2], await request.formData(), user), 201);
@@ -710,6 +714,26 @@ async function createCharacter(g, input, user) {
 async function charFolder(g, id) {
   const found = await g.listFiles(`appProperties has { key='char' and value='${id}' } and appProperties has { key='ahsvault' and value='charfolder' } and trashed=false`);
   return found[0] || null;
+}
+
+// Deletes a hero's row from Characters and its row from Kits (if any). Its art in Drive, its task cards and any
+// narration lines naming it stay. The name must be sent too (?name=), so a stale id can't delete the wrong hero.
+async function deleteCharacter(g, id, name) {
+  const [data, kits] = await Promise.all([readAll(g), readKits(g)]);
+  const idx = data.characters.findIndex((c) => c.id === id);
+  if (idx < 0) throw new HttpError(404, "no character " + id);
+  const c = data.characters[idx];
+  if (String(name || "").toLowerCase() !== c.name.toLowerCase()) throw new HttpError(400, "send the hero's name (?name=) to confirm");
+  const info = await g.call(`${SHEETS}/${g.cfg.sheetId}?fields=sheets.properties`);
+  const tabId = (t) => info.sheets.find((x) => x.properties.title === t).properties.sheetId;
+  const kit = kits.find((k) => k.char === id);
+  // Rows are deleted bottom-up per tab, so one index never shifts another.
+  const requests = [{ deleteDimension: { range: { sheetId: tabId("Characters"), dimension: "ROWS", startIndex: idx + 1, endIndex: idx + 2 } } }];
+  if (kit) requests.push({ deleteDimension: { range: { sheetId: tabId("Kits"), dimension: "ROWS", startIndex: kit.row - 1, endIndex: kit.row } } });
+  await g.call(`${SHEETS}/${g.cfg.sheetId}:batchUpdate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requests }) });
+  await logChange(g, { area: "Characters", action: "deleted", target: id,
+    summary: `Deleted ${c.name} (${id}, ${c.stars}★ ${c.element}${c.sect ? ", " + c.sect : ""})${kit ? " and its kit" : ""}; art in Drive kept`, link: "#/" });
+  return { ok: true, deleted: id, kit: !!kit };
 }
 
 async function updateCharacter(g, id, input) {

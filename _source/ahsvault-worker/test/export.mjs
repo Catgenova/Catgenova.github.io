@@ -91,4 +91,16 @@ assert.deepEqual(saved.body.sect.tiers.map((t) => [t.count, t.effect, t.a]), [[2
 const m3 = (await call("GET", "/export/manifest", { headers: { "X-Export-Key": KEY } })).body;
 assert.deepEqual(m3.sects.map((x) => [x.key, x.name, x.theme, x.lore, x.color, x.tiers.length]), [["cryst", "Cryst", "Cold iron", "Old", "#88ccff", 2]]);
 assert.equal(m3.sects[0].updatedBy, undefined, "no emails in the export");
+
+// Deleting a hero: the name must match; its Characters and Kits rows go, the next hero's stay put.
+await call("POST", "/api/characters", { token, body: { name: "Coral", element: "water", class: "center attack", stars: 4, sect: "Cryst" } });
+await call("POST", "/api/characters", { token, body: { name: "Tanner", element: "water", stars: 4, sect: "Cryst" } });
+assert.equal((await call("PUT", "/api/kits/c002", { token, body: { kit, power: 90, powerMax: 180, rubric: "test" } })).status, 200);
+assert.equal((await call("DELETE", "/api/characters/c002?name=Tanner", { token })).status, 400, "wrong name refused");
+const del = await call("DELETE", "/api/characters/c002?name=coral", { token });
+assert.equal(del.status, 200); assert.equal(del.body.kit, true);
+const m4 = (await call("GET", "/export/manifest", { headers: { "X-Export-Key": KEY } })).body;
+assert.deepEqual(m4.characters.map((c) => [c.id, c.name]), [["c001", "Aniani"], ["c003", "Tanner"]]);
+assert.deepEqual(m4.kits.map((k) => k.char), ["c001"]);
+assert.equal((await call("DELETE", "/api/characters/c002?name=Coral", { token })).status, 404);
 console.log("all passed");
