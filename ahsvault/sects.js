@@ -59,7 +59,7 @@
     if (!s) { draft = null; return; }
     const src = !fromDefaults && s.row ? s.row : { tiers: (s.def && s.def.tiers) || [] };
     draft = { key: s.key, name: (s.row && s.row.name) || s.name, theme: (s.row && s.row.theme) || "", lore: (s.row && s.row.lore) || "",
-      color: (s.row && s.row.color) || "", tiers: (src.tiers || []).map((t) => ({ count: t.count, name: t.name, effect: t.effect, a: t.a, b: t.b })) };
+      color: (s.row && s.row.color) || "", tiers: (src.tiers || []).map((t) => ({ count: t.count, name: t.name, effect: t.effect, a: t.a, b: t.b, flavor: t.flavor || "" })) };
   }
 
   function draw() {
@@ -92,7 +92,8 @@
         <label class="sx-eff">Effect<select data-t="${i}" data-f="effect"${catalog ? "" : " disabled"}>${e ? "" : `<option selected>${esc(t.effect)}</option>`}${opts(t.effect)}</select></label>
         ${amt("a")}${amt("b")}
         <button class="ghost small" data-act="drop" data-t="${i}" title="Remove this tier"${catalog ? "" : " disabled"}>✕</button>
-        <p class="sx-label">${esc(label(t))}</p></div>`;
+        <p class="sx-label">${esc(label(t))}</p>
+        <label class="sx-flv">Flavor <span class="muted">(optional; {a} and {b} fill in the amounts)</span><textarea data-t="${i}" data-f="flavor" rows="2" maxlength="300" placeholder="A line players read with the bonus: the herd moves as one…">${esc(t.flavor || "")}</textarea></label></div>`;
     };
     return `<div class="panel lo-panel">
       <h2><span class="sx-dot big" id="sxdot" style="background:${esc(d.color || "var(--line, #555)")}"></span>${esc(d.name)}
@@ -130,6 +131,7 @@
       const tier = draft.tiers[Number(t.dataset.t)], f = t.dataset.f;
       if (f === "count") tier.count = Number(t.value);
       else if (f === "name") tier.name = t.value;
+      else if (f === "flavor") { tier.flavor = t.value; markDirty(); return; }
       else if (f === "a" || f === "b") tier[f] = t.value === "" ? 0 : Number(t.value);
       else if (f === "effect") {
         const e = effect(t.value);

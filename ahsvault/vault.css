@@ -779,6 +779,8 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .sx-tier select, .sx-tier input { width: 100%; }
 .sx-tier .sx-amt input { text-align: right; }
 .sx-tier button { width: 34px; padding: 6px 0; }
+.sx-tier .sx-flv { grid-column: 1 / -1; }
+.sx-tier .sx-flv textarea { width: 100%; resize: vertical; font: inherit; }
 .sx-label { grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--accent, #9d85ff); }
 .sx-actions { display: flex; gap: 8px; align-items: center; margin: 12px 0; flex-wrap: wrap; }
 .sx-actions .spacer { flex: 1; }

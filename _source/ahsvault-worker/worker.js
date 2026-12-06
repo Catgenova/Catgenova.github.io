@@ -26,7 +26,7 @@
 //   PUT  /api/attributes/<id>       { name?, category?, hero?, description?, example?, withdrawn? }
 //   GET  /api/kits                  every saved skill kit (the Sheet's Kits tab)
 //   GET  /api/sects                 the Sects tab (name, theme, lore, colour, tiers) and the game's effect catalog
-//   PUT  /api/sects/<key>           { name, theme, lore, color, tiers: [{ count, name, effect, a, b }] }
+//   PUT  /api/sects/<key>           { name, theme, lore, color, tiers: [{ count, name, effect, a, b, flavor? }] }
 //   PUT  /export/sect-catalog       the Unity sync, with the export key: the effects a tier can have and the game's
 //                                   own tiers (kept in KV; the Sects tab starts from them)
 //   GET  /export/manifest           read-only, for the Unity editor's sync: characters, kits,
@@ -53,7 +53,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-06 sects";
+const BUILD = "2026-12-06 sect flavor";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -1469,7 +1469,8 @@ async function saveSect(g, key, body, user) {
     if (!Number.isInteger(count) || count < 2 || count > 7) throw new HttpError(400, "a tier needs 2 to 7 of the sect fielded");
     const effect = text(t.effect, 40);
     if (!/^[A-Za-z]+$/.test(effect) || (known && !known.has(effect))) throw new HttpError(400, "unknown effect: " + effect);
-    return { count, name: text(t.name, 60) || effect, effect, a: amount(t.a), b: amount(t.b) };
+    const flavor = text(t.flavor, 300);
+    return { count, name: text(t.name, 60) || effect, effect, a: amount(t.a), b: amount(t.b), ...(flavor ? { flavor } : {}) };
   }).sort((x, y) => x.count - y.count);
   const row = [key, name, text(body.theme, 200), text(body.lore, 10000), color, JSON.stringify(tiers), user, now()];
   const all = await readSects(g);

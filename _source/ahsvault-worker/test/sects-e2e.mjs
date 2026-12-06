@@ -113,6 +113,7 @@ await step("edit theme, lore, colour and tiers, then save", async () => {
   await last.locator("[data-f=effect]").selectOption("lastRites");
   await last.locator("[data-f=name]").fill("Final Cut");
   await last.locator("[data-f=b]").fill("40");
+  await last.locator("[data-f=flavor]").fill("One last stroke for those below {b}% HP.");
   assert.match(await last.locator(".sx-label").textContent(), /\+30% damage to enemies below 40% HP/);
   await shot(pg, "sx-02-edited");
   await pg.click("[data-act=save]");
@@ -123,6 +124,8 @@ await step("edit theme, lore, colour and tiers, then save", async () => {
   assert.deepEqual(r[0].tiers.map((t) => [t.count, t.effect, t.a, t.b]), [[2, "def", 15, 0], [3, "chisel", 20, 0], [4, "lastRites", 30, 40]]);
   const m = await (await fetch(W + "/export/manifest", { headers: { "X-Export-Key": env.UNITY_EXPORT_KEY } })).json();
   assert.equal(m.sects[0].tiers[2].name, "Final Cut");
+  assert.equal(m.sects[0].tiers[2].flavor, "One last stroke for those below {b}% HP.");
+  assert.equal(m.sects[0].tiers[0].flavor, undefined);
 });
 
 await step("switching with unsaved changes asks first", async () => {
