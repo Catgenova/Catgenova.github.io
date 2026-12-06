@@ -24,7 +24,7 @@ AH Summoners/
                                                 Scale (how big the hero stands in the game, 0.5 to 1.5; blank is 1). Skills live on the Kits tab. Sheets made
                                                 earlier lose their old Skill 1-3 / Positional / Hero Passive columns the
                                                 first time the Worker reads them; any text in them goes to Old skill text.
-                                    Scenes      Stage · Phase (pre/post) · L1 L2 L3 R1 R2 R3 · Comments · Submitted By · Updated
+                                    Scenes      Stage · Phase (pre/post) · L1 L2 L3 R1 R2 R3 · Comments · Submitted By · Updated · Background (blank: the stage's own; or Clearing … Volcano, none)
                                     Lines       Stage · Phase · # · Speaker · Text · Emoter · Emote
                                                 (Speaker and Emoter: a character's name, or LALL / RALL / ALL for
                                                 the left slots, the right slots or everyone; Emote: laugh, react or

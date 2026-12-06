@@ -1004,8 +1004,8 @@
           <div class="field"><label>When</label><div class="seg">
             <label><input type="radio" name="phase" value="pre" ${sc.phase === "pre" ? "checked" : ""}>Pre-battle</label>
             <label><input type="radio" name="phase" value="post" ${sc.phase === "post" ? "checked" : ""}>Post-battle</label></div></div>
-          <div class="field"><label for="bgsel">Background</label><select id="bgsel" title="The environment Preview plays the scene over (not saved with the scene)">
-            <option value="">Stage's own</option>${LOCATIONS.map((n) => `<option value="${n}">${n}</option>`).join("")}<option value="none">None</option></select></div>
+          <div class="field"><label for="bgsel">Background</label><select id="bgsel" title="The environment the scene plays over">
+            <option value="">Stage's own</option>${[...LOCATIONS, "none"].map((n) => `<option value="${n}"${(sc.background || "") === n ? " selected" : ""}>${n === "none" ? "None" : n}</option>`).join("")}</select></div>
         </div>
         <h2 class="section">Dialogue slots</h2>
         <div class="formation">
@@ -1090,6 +1090,7 @@
         slots: Object.fromEntries(SCENE_SLOTS.map((k) => [k, $(`[data-slot="${k}"]`).value])),
         lines: $$(".line").map((r) => ({ speaker: $("[data-speaker]", r).value, text: $("[data-text]", r).value, emoter: $("[data-emoter]", r).value, emote: $("[data-emote]", r).value })),
         comments: $("#comments").value,
+        background: $("#bgsel").value,
         was: existing ? { stage: existing.stage, phase: existing.phase } : null,
       };
       try {

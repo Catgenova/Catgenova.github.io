@@ -445,6 +445,7 @@ await step("lines said by a side or everyone, with emotes, and the preview plays
   await page.waitForFunction(() => document.querySelector(".sp-count").textContent === "Line 1 of 4");
   await page.waitForTimeout(200);
   assert.ok(backgroundsAsked.includes("battle_bg_volcano.png"), "the chosen background was loaded");
+  await page.selectOption("#bgsel", "Snowfield"); // saved with the scene below
   await page.click("[data-act=close]");
   assert.equal(await page.isHidden("#scenepreview"), true);
   await page.evaluate(() => { document.querySelector("#toasts").innerHTML = ""; });
@@ -454,11 +455,15 @@ await step("lines said by a side or everyone, with emotes, and the preview plays
   assert.deepEqual(rows[1], ["1-1", "pre", 2, "Mira", "The tide disagrees.", "", "mad"]);
   assert.deepEqual(rows[2], ["1-1", "pre", 3, "LALL", "Fair is foul, and foul is fair;", "", ""]);
   assert.deepEqual(rows[3], ["1-1", "pre", 4, "ALL", "Hover through the fog and filthy air.", "RALL", "laugh"]);
+  const sceneRow = google.tab("Scenes").find((r) => r[0] === "1-1" && r[1] === "pre");
+  assert.equal(sceneRow[11], "Snowfield");
+  assert.equal(google.tab("Scenes")[0][11], "Background");
   // Reopened, the dropdowns hold what was saved.
   await page.reload(); await page.waitForSelector("h1:has-text('Stage 1-1')");
   assert.equal(await page.locator("[data-speaker]").nth(3).inputValue(), "ALL");
   assert.equal(await page.locator("[data-emoter]").nth(3).inputValue(), "RALL");
   assert.equal(await page.locator("[data-emote]").nth(3).inputValue(), "laugh");
+  assert.equal(await page.locator("#bgsel").inputValue(), "Snowfield");
   // Put 1-1 back as the later steps expect it (two lines).
   for (const i of [2, 3]) { await page.locator("[data-text]").nth(i).fill(""); await page.locator("[data-speaker]").nth(i).selectOption(""); }
   await page.locator("[data-emote]").nth(1).selectOption("");

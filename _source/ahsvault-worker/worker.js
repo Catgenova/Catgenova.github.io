@@ -49,7 +49,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-05 narration emotes";
+const BUILD = "2026-12-05 scene backgrounds";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -81,7 +81,9 @@ const CHAR_KEYS = ["id", "name", "element", "class", "stars", "sect", "createdBy
 // The columns Sheets made before that had between Sect and Created By (G–K).
 const OLD_SKILL_COLS = ["Skill 1", "Skill 2", "Skill 3", "Positional Passive", "Hero Passive"];
 export const LORE_MAX = 10000;
-export const SCENE_COLS = ["Stage", "Phase", ...SCENE_SLOTS, "Comments", "Submitted By", "Updated"];
+export const SCENE_COLS = ["Stage", "Phase", ...SCENE_SLOTS, "Comments", "Submitted By", "Updated", "Background"];
+// A scene's background: blank for its stage's own environment, one of the battle environments, or "none".
+export const BACKGROUNDS = ["Clearing", "Canyon", "Bonefield", "Meadow", "Valley", "Savanna", "Glade", "Snowfield", "Volcano", "none"];
 export const LINE_COLS = ["Stage", "Phase", "#", "Speaker", "Text", "Emoter", "Emote"];
 // Speaker and Emoter hold a character's name, or a group: LALL (the left slots), RALL (the right), ALL (everyone).
 // Emote is what the emoter's face does during the line: laugh, react or mad (blank: nothing).
@@ -638,13 +640,13 @@ async function dropSkillColumns(g) {
 async function readAll(g) {
   await g.setup();
   await dropSkillColumns(g);
-  const [chars, scenes, lines] = await g.sheetsGet(["Characters!A2:J", "Scenes!A2:K", "Lines!A2:G"]);
+  const [chars, scenes, lines] = await g.sheetsGet(["Characters!A2:J", "Scenes!A2:L", "Lines!A2:G"]);
   return {
     characters: chars.filter((r) => r[0]).map(rowToChar),
     scenes: scenes.filter((r) => r[0]).map((r) => ({
       stage: String(r[0]), phase: String(r[1] || "pre"),
       slots: Object.fromEntries(SCENE_SLOTS.map((s, i) => [s, String(cell(r[2 + i]))])),
-      comments: String(cell(r[8])), submittedBy: String(cell(r[9])), updated: String(cell(r[10])),
+      comments: String(cell(r[8])), submittedBy: String(cell(r[9])), updated: String(cell(r[10])), background: String(cell(r[11])),
     })),
     lines: lines.filter((r) => r[0]).map((r) => ({
       stage: String(r[0]), phase: String(r[1] || "pre"), n: Number(r[2]) || 0, speaker: String(cell(r[3])), text: String(cell(r[4])),
@@ -872,16 +874,16 @@ function sortNarration(scenes, lines) {
 
 async function writeNarration(g, scenes, lines, before) {
   sortNarration(scenes, lines);
-  const sceneRows = scenes.map((s) => [s.stage, s.phase, ...SCENE_SLOTS.map((k) => s.slots[k] || ""), s.comments, s.submittedBy, s.updated]);
+  const sceneRows = scenes.map((s) => [s.stage, s.phase, ...SCENE_SLOTS.map((k) => s.slots[k] || ""), s.comments, s.submittedBy, s.updated, s.background || ""]);
   const lineRows = lines.map((l) => [l.stage, l.phase, l.n, l.speaker, l.text, l.emoter || "", l.emote || ""]);
   // Clear only the rows that are going away, then write everything in one go.
   const clear = [];
-  if (before.scenes.length > scenes.length) clear.push(`Scenes!A${scenes.length + 2}:K${before.scenes.length + 1}`);
+  if (before.scenes.length > scenes.length) clear.push(`Scenes!A${scenes.length + 2}:L${before.scenes.length + 1}`);
   if (before.lines.length > lines.length) clear.push(`Lines!A${lines.length + 2}:G${before.lines.length + 1}`);
   if (clear.length) await g.sheetsClear(clear);
-  // Sheets made before Emoter and Emote existed get their header the first time narration is written.
-  const data = [{ range: "Lines!F1:G1", values: [["Emoter", "Emote"]] }];
-  if (sceneRows.length) data.push({ range: `Scenes!A2:K${sceneRows.length + 1}`, values: sceneRows });
+  // Sheets made before Emoter, Emote and Background existed get their headers the first time narration is written.
+  const data = [{ range: "Lines!F1:G1", values: [["Emoter", "Emote"]] }, { range: "Scenes!L1", values: [["Background"]] }];
+  if (sceneRows.length) data.push({ range: `Scenes!A2:L${sceneRows.length + 1}`, values: sceneRows });
   if (lineRows.length) data.push({ range: `Lines!A2:G${lineRows.length + 1}`, values: lineRows });
   await g.sheetsUpdate(data);
 }
@@ -902,6 +904,7 @@ async function saveScene(g, input, user) {
     stage, phase,
     slots: Object.fromEntries(SCENE_SLOTS.map((k) => [k, str(input.slots && input.slots[k], 60)])),
     comments: str(input.comments, 5000), submittedBy: user, updated: now(),
+    background: BACKGROUNDS.includes(str(input.background, 20)) ? str(input.background, 20) : "",
   };
   const newLines = (Array.isArray(input.lines) ? input.lines : [])
     .map((l) => {
