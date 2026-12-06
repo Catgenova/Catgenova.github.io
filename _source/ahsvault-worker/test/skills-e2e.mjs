@@ -492,6 +492,24 @@ await step("builder: a per-count rider says what it counts", async () => {
   assert.match(await nickPage.textContent('[data-held="0"]'), /\+0\.9 \/ −1\.2 a turn \(effects \+0\.9 \/ −1\.2\)/);
   assert.match(await nickPage.textContent('[data-out="passive:1"]'), /lose 1 mirror/);
   await shot(nickPage, "sk-13-resources");
+  // Flavor text: chips put variables in at the cursor; the preview fills them at level 1 and max, and marks unknown ones.
+  const flv = `${card} textarea[data-f="flavor"]`;
+  await nickPage.fill(flv, "Hits for ");
+  await nickPage.click(`${card} [data-var="{1.add}"]`);
+  await nickPage.type(flv, "% per ");
+  await nickPage.click(`${card} [data-var="{r1}"]`);
+  await nickPage.type(flv, " (cap {r1.max}), cooldown {cooldown} {9.mult}");
+  assert.equal(await nickPage.inputValue(flv), "Hits for {1.add}% per {r1} (cap {r1.max}), cooldown {cooldown} {9.mult}");
+  await until(async () => /Lv 1 Hits for 10% per Mirror \(cap 6\), cooldown 4/.test(await nickPage.textContent('[data-flv="s2"]')));
+  assert.match(await nickPage.textContent('[data-flv="s2"]'), /Lv 7 Hits for 18% per Mirror \(cap 6\), cooldown 2/);
+  assert.equal(await nickPage.textContent('[data-flv="s2"] .bad'), "{9.mult}");
+  await shot(nickPage, "sk-14-flavor");
+  await nickPage.fill(flv, "Hits for {1.add}% per {r1}.");
+  await nickPage.click("#blsave");
+  await until(async () => (await N("GET", "/api/kits")).body.kits.find((k) => k.char === "c001")?.kit?.skills?.s2?.flavor === "Hits for {1.add}% per {r1}.");
+  // Emptied, the field leaves the kit.
+  await nickPage.fill(flv, "");
+  assert.equal(await nickPage.evaluate(() => document.querySelector('.bl-part[data-part="s2"] .bl-flvout').textContent.includes("No flavor yet")), true);
   // Removing the resource asks, and the rider falls back to "Something else".
   await nickPage.click('[data-resdel="0"]');
   await nickPage.click("#confirm button[value=ok]");

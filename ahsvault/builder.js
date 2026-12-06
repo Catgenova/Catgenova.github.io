@@ -183,8 +183,66 @@
       </div>
       <ol class="bl-effs">${(p.effects || []).map((e, i) => effRow(k, e, i)).join("")}</ol>
       <button type="button" class="tiny" data-add="${k}">+ Add effect</button>
+      ${flavorBox(k, p)}
       ${isSkill ? upgrades(k) : ""}
     </article>`;
+  }
+
+  // ------------------------------------------------------------ flavor text
+  // What players read for this part. Variables in braces are filled by the game
+  // at the skill's level (Unity: Rules/Combat/SkillFlavor.cs): {1.mult} is effect
+  // #1's mult, {2.chance} its chance, {1} the effect in words, {cooldown}, and a
+  // resource's name {r1} and cap {r1.max}.
+  const VAR = /\{([A-Za-z0-9_]+)(?:\.([A-Za-z]+))?\}/g;
+  function flavorVars(k) {
+    const p = partOf(k), out = [];
+    (p.effects || []).forEach((e, j) => {
+      const a = R.ATTR[e.attr];
+      if (!a) return;
+      for (const d of a.params) if (!(a.counts && d.k === "count")) out.push({ v: `{${j + 1}.${d.k}}`, tip: `#${j + 1} ${a.label}: ${d.label}` });
+      if (a.chance) out.push({ v: `{${j + 1}.chance}`, tip: `#${j + 1} ${a.label}: chance %` });
+      out.push({ v: `{${j + 1}}`, tip: `#${j + 1} in the game's own words` });
+    });
+    if (k.startsWith("s") && k !== "s1") out.push({ v: "{cooldown}", tip: "the cooldown at the level shown" });
+    for (const r of kit.resources || []) out.push({ v: `{${r.id}}`, tip: `the resource's name (${r.name || "unnamed"})` }, { v: `{${r.id}.max}`, tip: `${r.name || "the resource"}'s cap` });
+    return out;
+  }
+  function flavorBox(k, p) {
+    return `<div class="bl-flv">
+      <label for="blflv-${k}">Flavor text</label>
+      <span class="muted small">What players read in the game. Click a variable to put it in; the game fills it in at the skill's level.</span>
+      <textarea id="blflv-${k}" data-f="flavor" rows="3" maxlength="600" placeholder="e.g. {1.mult}% DEF damage to any single target.">${esc(p.flavor || "")}</textarea>
+      <div class="bl-flvvars">${flavorVars(k).map((x) => `<button type="button" class="bl-var" data-var="${esc(x.v)}" title="${esc(x.tip)}">${esc(x.v)}</button>`).join("")}</div>
+      <div class="bl-flvout" data-flv="${k}"></div>
+    </div>`;
+  }
+  // The text with its variables filled from a part already at its level; unknown ones marked.
+  function fillFlavor(text, part) {
+    return esc(text).replace(VAR, (m, head, key) => {
+      let v = null;
+      if (head === "cooldown" && !key) v = part.cooldown !== undefined ? Math.max(0, Number(part.cooldown) || 0) : null;
+      else if (/^\d+$/.test(head)) {
+        const e = (part.effects || [])[Number(head) - 1], a = e && R.ATTR[e.attr];
+        if (a && !key) v = R.scoreEffect(e, ctx(1)).text;
+        else if (a && key === "chance") v = e.chance === undefined ? 100 : Number(e.chance);
+        else if (a) { const d = a.params.find((x) => x.k === key); if (d) v = e.params && e.params[key] !== undefined && e.params[key] !== "" ? Number(e.params[key]) : d.def; }
+      } else {
+        const r = (kit.resources || []).find((x) => x.id === head);
+        if (r && !key) v = r.name || r.id;
+        else if (r && key === "max") v = r.max;
+      }
+      return v === null ? `<span class="bad" title="Names nothing in this kit">${m}</span>` : `<b>${esc(typeof v === "number" ? n0(v) : v)}</b>`;
+    });
+  }
+  function flavorPreview(k) {
+    const el = root && root.querySelector(`[data-flv="${k}"]`);
+    if (!el) return;
+    const p = partOf(k), t = String(p.flavor || "").trim();
+    if (!t) { el.innerHTML = `<span class="muted small">No flavor yet: the game lists the effects in words.</span>`; return; }
+    if (!k.startsWith("s")) { el.innerHTML = `<p>${fillFlavor(t, p)}</p>`; return; }
+    const max = R.skillAt(p, k, "max", share());
+    el.innerHTML = `<p><span class="muted small">Lv 1</span> ${fillFlavor(t, R.skillAt(p, k, 1, share()).skill)}</p>
+      <p><span class="muted small">Lv ${max.rungs.length + 1}</span> ${fillFlavor(t, max.skill)}</p>`;
   }
 
   // ------------------------------------------------------------ icons
@@ -503,6 +561,7 @@
         if (inp) inp.value = f(e);
       });
     }
+    for (const [k] of PARTS) flavorPreview(k);
     const st = root.querySelector("#blsave");
     if (st) st.textContent = dirty() || !loadedAt ? "Save kit" : "Saved";
     if (st) st.disabled = !hero || busy;
@@ -536,6 +595,7 @@
           const f = el.dataset.f;
           if (f === "role") return; // handled on change: it sets the name and position too
           p[f] = f === "cooldown" ? Math.max(1, Number(el.value) || 1) : el.value;
+          if (f === "flavor" && !el.value.trim()) delete p.flavor;
           score();
         });
         if (el.tagName === "SELECT") el.onchange = () => {
@@ -543,6 +603,14 @@
           p[el.dataset.f] = el.value; score();
         };
       }
+      // A variable chip goes in at the cursor.
+      for (const b of card.querySelectorAll("[data-var]")) b.onclick = () => {
+        const ta = card.querySelector('textarea[data-f="flavor"]');
+        const at = ta.selectionStart ?? ta.value.length, end = ta.selectionEnd ?? at;
+        ta.value = ta.value.slice(0, at) + b.dataset.var + ta.value.slice(end);
+        ta.focus(); ta.selectionStart = ta.selectionEnd = at + b.dataset.var.length;
+        ta.dispatchEvent(new Event("input"));
+      };
       card.querySelector("[data-add]").onclick = () => {
         p.effects = p.effects || [];
         p.effects.push(k.startsWith("s") ? { attr: "damage", params: { mult: 100 }, target: "enemy" } : { attr: "statAtk", params: { amt: 10 }, target: "self" });

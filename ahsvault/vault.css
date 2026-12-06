@@ -790,3 +790,14 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
   .sx-tier button { grid-column: 4; }
   .sx-tier .sx-tname, .sx-tier .sx-eff { grid-column: 1 / -1; }
 }
+
+/* Kit builder: flavor text */
+.bl-flv { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.bl-flv label { display: block; font-size: 12px; font-weight: 600; }
+.bl-flv textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; font: inherit; font-weight: 400; resize: vertical; }
+.bl-flvvars { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.bl-var { font: 11px/1.4 ui-monospace, monospace; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; }
+.bl-var:hover { border-color: var(--ink); }
+.bl-flvout p { margin: 2px 0; font-size: 13px; font-style: italic; }
+.bl-flvout b { font-style: normal; color: #b8860b; }
+.bl-flvout .bad { font-style: normal; color: #c0392b; text-decoration: wavy underline; }
