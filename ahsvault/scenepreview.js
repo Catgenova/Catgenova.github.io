@@ -204,11 +204,9 @@
         ctx.fillText(initials(a.name), cx, cy);
       }
       ctx.restore();
-      // The slot over the bust's head, and the mood's mark beside it.
+      // The mood's mark beside the bust's head.
       ctx.save();
-      ctx.font = "12px ui-monospace, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-      ctx.fillStyle = lit ? LILAC : "rgba(184,168,224,0.45)";
-      ctx.fillText(`${k} · ${a.name}`, cx, Math.max(62, top - 6));
+      ctx.textAlign = "center";
       // The mark stays up for the whole line, so the writer sees who emotes even after the sheet has played.
       if (emoting && l.emote) {
         const bx = cx + (right ? -1 : 1) * 62 * p.scale, by = Math.max(70, top + 24) + Math.sin(t * 8) * 2;
