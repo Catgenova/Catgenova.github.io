@@ -407,6 +407,10 @@
       value: (p) => pct(p.share) * (K.allyTurn * 0.9 + K.incomingTurn) * (K.horizon / 2), text: (p) => `summon a body with ≈${p.share}% of the caster's stats` },
     { id: "reposition", cat: "board", game: "swapRank, rotateFormation", label: "Move enemies off their hex", params: [P("turns", "turns it takes them to recover", 2, 1, 5)],
       value: (p) => (8 + 10) * p.turns, text: (p) => `knock the target out of its hex (loses its positional, exposes the back row)` },
+    // Unity's own (Rules/Combat/BattleEffects.cs SwapBack): for good, onto a free back hex or trading places with a back-row ally.
+    // Priced as reposition held for the rest of a fight (~2.5 turns of it), since the swapped hero also walks back only by being swapped again.
+    { id: "swapBack", cat: "board", game: "swapBack (Unity)", label: "Swap an enemy to the back row", params: [],
+      chance: true, value: () => 45, text: () => `swap the target to its back row for the rest of the fight (a back-row ally takes its place)` },
 
     // ---------------------------------------------------------- standing stats (passives and positionals, per turn)
     { id: "statAtk", cat: "stat", game: "damageDealtMult, ATK ×", label: "Stat: +ATK / damage dealt", params: [P("amt", "% ATK", 10, 1, 60)],
