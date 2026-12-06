@@ -390,6 +390,9 @@
     { id: "freeze", cat: "control", game: "freeze", label: "Freeze (skip turns)", params: [TURNS(1, 3)],
       chance: true, value: (p) => K.allyTurn * p.turns * 1.1, text: (p) => `freeze ${turnsTxt(p.turns)}` },
 
+    { id: "thaw", cat: "control", game: "thaw (Unity)", label: "Break a freeze (after the hit)", params: [],
+      chance: false, value: () => 0, text: () => `break the target's freeze` },
+
     // ---------------------------------------------------------- tempo
     { id: "meterGain", cat: "tempo", game: "turnMeter (gift)", label: "Action bar +% (allies)", params: [P("pct", "% of a turn", 25, 5, 100, 5)],
       value: (p) => pct(p.pct) * K.allyTurn * K.tempoCap, text: (p) => `+${p.pct}% action bar` },
