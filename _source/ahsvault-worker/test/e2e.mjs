@@ -43,7 +43,15 @@ const workerServer = http.createServer(async (req, res) => {
 
 // Page on :8080 (config.js swapped for a test one)
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".txt": "text/plain" };
+// The scene preview's backgrounds come from the web game on the same site: a 1×1 stand-in here, and a note of which were asked for.
+const ONE_PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const backgroundsAsked = [];
 const pageServer = http.createServer((req, res) => {
+  const bgPath = new URL(req.url, "http://x").pathname;
+  if (/^\/ahsummoners\/assets\/battle_bg_[a-z]+\.png$/.test(bgPath)) {
+    backgroundsAsked.push(bgPath.split("/").pop());
+    res.writeHead(200, { "Content-Type": "image/png" }); return res.end(ONE_PX);
+  }
   const p = decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/^\/ahsvault\/?/, "/") || "/";
   if (p === "/config.js") {
     res.writeHead(200, { "Content-Type": "text/javascript" });
@@ -418,8 +426,9 @@ await step("lines said by a side or everyone, with emotes, and the preview plays
   await page.click("#previewbtn");
   await page.waitForSelector("#scenepreview:not([hidden]) canvas");
   await page.waitForFunction(() => document.querySelector(".sp-count").textContent === "Line 1 of 4");
-  // Click finishes the line, the next click goes on.
-  await page.click(".sp-canvas"); await page.click(".sp-canvas");
+  // Once the line has typed out, a click goes on.
+  await page.waitForTimeout(1200);
+  await page.click(".sp-canvas");
   assert.equal(await page.textContent(".sp-count"), "Line 2 of 4");
   await page.waitForTimeout(400);
   await shot("06b-scene-preview");
@@ -429,6 +438,13 @@ await step("lines said by a side or everyone, with emotes, and the preview plays
     let n = 0; for (let i = 0; i < d.length; i += 4000) if (d[i] + d[i + 1] + d[i + 2] > 60) n++; return n;
   });
   assert.ok(painted > 20, "the preview painted the scene");
+  // Stage 1-1 plays over chapter 1's Clearing; picking another background replays over that one.
+  assert.equal(await page.textContent("#bgsel option[value='']"), "Stage's own (Clearing)");
+  assert.ok(backgroundsAsked.includes("battle_bg_clearing.png"), "the stage's own background was loaded");
+  await page.selectOption("#bgsel", "Volcano");
+  await page.waitForFunction(() => document.querySelector(".sp-count").textContent === "Line 1 of 4");
+  await page.waitForTimeout(200);
+  assert.ok(backgroundsAsked.includes("battle_bg_volcano.png"), "the chosen background was loaded");
   await page.click("[data-act=close]");
   assert.equal(await page.isHidden("#scenepreview"), true);
   await page.evaluate(() => { document.querySelector("#toasts").innerHTML = ""; });

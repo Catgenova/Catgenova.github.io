@@ -22,14 +22,13 @@
   const PANEL_Y = 384, PANEL_H = 140, TEXT_GAP = 22;
   // Each slot's depth: L1/R1 in front, flush with the screen's edge and over the panel; L2/R2 above,
   // behind them and the panel, toward the centre; L3/R3 further on and further back. Each row
-  // overlaps the one in front of it by a little over half of that one's width. z is the draw order.
-  const ROW = { 1: { bottom: H, scale: 1, z: 3 }, 2: { bottom: 428, scale: 0.84, z: 2 }, 3: { bottom: 388, scale: 0.7, z: 1 } };
+  // overlaps the one in front of it by about two fifths of that one's width. z is the draw order.
+  const ROW = { 1: { bottom: H, scale: 1, z: 3 }, 2: { bottom: 418, scale: 0.84, z: 2 }, 3: { bottom: 366, scale: 0.7, z: 1 } };
   const POS = Object.fromEntries(["L", "R"].flatMap((s) => [1, 2, 3].map((n) => [s + n, ROW[n]])));
-  const OVERLAP = 0.56;
+  const OVERLAP = 0.42;
   const SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
   const FACES = ["portrait_idle", "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
   const GROUP = { LALL: "left", RALL: "right", ALL: "all" };
-  const MOOD_MARK = { laugh: "ha!", react: "!?", mad: "#!" };
   const INK = "#efe8ff", GOLD = "#f0c878", LILAC = "#b8a8e0", PANEL = "rgba(26,18,46,0.3)", EDGE = "rgba(240,200,120,0.55)";
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -119,7 +118,7 @@
       if (sh) { const { t, s } = fit(k, sh); return t.w * s; }
       return (art[k] ? 136 : 150) * POS[k].scale; // the initials token, or room kept for an empty slot
     };
-    // Each slot's centre: L1 flush with the edge, each row behind overlapping the one in front by a little over half.
+    // Each slot's centre: L1 flush with the edge, each row behind overlapping the one in front by two fifths.
     function layout() {
       const out = {};
       for (const side of ["L", "R"]) {
@@ -206,18 +205,6 @@
         ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         ctx.fillStyle = INK; ctx.font = `bold ${Math.round(42 * p.scale)}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillText(initials(a.name), cx, cy);
-      }
-      ctx.restore();
-      // The mood's mark beside the bust's head.
-      ctx.save();
-      ctx.textAlign = "center";
-      // The mark stays up for the whole line, so the writer sees who emotes even after the sheet has played.
-      if (emoting && l.emote) {
-        const bx = cx + (right ? -1 : 1) * 62 * p.scale, by = Math.max(70, top + 24) + Math.sin(t * 8) * 2;
-        ctx.fillStyle = l.emote === "mad" ? "#c0392b" : l.emote === "laugh" ? "#e6b422" : "#6a8fe0";
-        ctx.beginPath(); ctx.roundRect(bx - 24, by - 16, 48, 30, 12); ctx.fill();
-        ctx.fillStyle = "#fff"; ctx.font = "bold 16px system-ui, sans-serif"; ctx.textBaseline = "middle";
-        ctx.fillText(MOOD_MARK[l.emote], bx, by - 1);
       }
       ctx.restore();
     }

@@ -18,6 +18,10 @@
   // A line can be said (or emoted) by a whole side or the whole room, as well as by one character.
   const LINE_GROUPS = [["LALL", "Left · all (LALL)"], ["RALL", "Right · all (RALL)"], ["ALL", "Everyone (ALL)"]];
   const EMOTES = [["laugh", "Laugh"], ["react", "React"], ["mad", "Mad"]];
+  // The battle environments, as the web game (same site) serves them; chapter n is fought in location n-1.
+  const LOCATIONS = ["Clearing", "Canyon", "Bonefield", "Meadow", "Valley", "Savanna", "Glade", "Snowfield", "Volcano"];
+  const locationURL = (name) => `/ahsummoners/assets/battle_bg_${name.toLowerCase()}.png`;
+  const stageLocation = (stage) => LOCATIONS[(Math.max(1, parseInt(stage, 10) || 1) - 1) % LOCATIONS.length];
   const BLANK_LINES = 15;
   const SESSION_KEY = "ahsvault.session";
   const LORE_MAX = 10000;
@@ -1000,6 +1004,8 @@
           <div class="field"><label>When</label><div class="seg">
             <label><input type="radio" name="phase" value="pre" ${sc.phase === "pre" ? "checked" : ""}>Pre-battle</label>
             <label><input type="radio" name="phase" value="post" ${sc.phase === "post" ? "checked" : ""}>Post-battle</label></div></div>
+          <div class="field"><label for="bgsel">Background</label><select id="bgsel" title="The environment Preview plays the scene over (not saved with the scene)">
+            <option value="">Stage's own</option>${LOCATIONS.map((n) => `<option value="${n}">${n}</option>`).join("")}<option value="none">None</option></select></div>
         </div>
         <h2 class="section">Dialogue slots</h2>
         <div class="formation">
@@ -1060,11 +1066,20 @@
       box.hidden = false;
       preview = ScenePreview.mount(box, current(), {
         character: (name) => state.characters.find((c) => c.name === name) || null,
-        assetsOf, fileURL, phaseLabel: PHASE_LABEL,
+        assetsOf, fileURL, phaseLabel: PHASE_LABEL, background: background(),
         onClose: () => { preview = null; box.hidden = true; box.innerHTML = ""; },
       });
       box.scrollIntoView({ behavior: "smooth", block: "end" });
     };
+    // The background picker: the stage's own environment (named, as the stage changes), one chosen, or none.
+    const background = () => {
+      const v = $("#bgsel").value;
+      return v === "none" ? null : locationURL(v || stageLocation($("#stage").value));
+    };
+    const ownLabel = () => { $("#bgsel option[value='']").textContent = `Stage's own (${stageLocation($("#stage").value)})`; };
+    ownLabel();
+    $("#stage").addEventListener("input", ownLabel);
+    $("#bgsel").onchange = () => { if (preview) $("#previewbtn").click(); };
 
     $("#sform").onsubmit = async (e) => {
       e.preventDefault();
