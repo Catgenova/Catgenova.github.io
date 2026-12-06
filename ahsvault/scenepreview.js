@@ -16,22 +16,43 @@
 
   const W = 960, H = 540;
   const CPS = 48;                                     // the game's typing speed (DialogueScene.CharsPerSecond)
-  const BUST_W = 232, BUST_H = 300;                   // a front bust's box
-  // The dialogue panel, padded so a front bust stands on either side of it.
-  const PANEL_X = 220, PANEL_Y = 382, PANEL_W = W - 2 * PANEL_X, PANEL_H = 140;
-  // Where each slot stands: L1/R1 in front beside the panel; L2/R2 above, behind and toward the centre;
-  // L3/R3 further on and further back. z is the draw order; the panel comes after z 2, before z 3.
-  const LEFT = { 1: { x: 108, bottom: H - 4, scale: 1, z: 3 }, 2: { x: 236, bottom: 404, scale: 0.84, z: 2 }, 3: { x: 346, bottom: 340, scale: 0.7, z: 1 } };
-  const POS = Object.fromEntries(["L", "R"].flatMap((s) => [1, 2, 3].map((n) => [s + n, { ...LEFT[n], x: s === "L" ? LEFT[n].x : W - LEFT[n].x }])));
+  const BUST_W = 232, BUST_H = 300;                   // a front bust's box (its art trimmed to what's drawn)
+  // The dialogue panel runs from L1's middle to R1's, behind them; its text keeps clear of them.
+  const PANEL_Y = 384, PANEL_H = 140, TEXT_GAP = 22;
+  // Each slot's depth: L1/R1 in front, flush with the screen's edge and over the panel; L2/R2 above,
+  // behind them and the panel, toward the centre; L3/R3 further on and further back. Each row
+  // overlaps the one in front of it by about a quarter of that one's width. z is the draw order.
+  const ROW = { 1: { bottom: H, scale: 1, z: 3 }, 2: { bottom: 404, scale: 0.84, z: 2 }, 3: { bottom: 340, scale: 0.7, z: 1 } };
+  const POS = Object.fromEntries(["L", "R"].flatMap((s) => [1, 2, 3].map((n) => [s + n, ROW[n]])));
+  const OVERLAP = 0.25;
   const SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
   const FACES = ["portrait_idle", "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
   const GROUP = { LALL: "left", RALL: "right", ALL: "all" };
   const MOOD_MARK = { laugh: "ha!", react: "!?", mad: "#!" };
-  const INK = "#efe8ff", GOLD = "#f0c878", LILAC = "#b8a8e0", PANEL = "rgba(26,18,46,0.97)";
+  const INK = "#efe8ff", GOLD = "#f0c878", LILAC = "#b8a8e0", PANEL = "rgba(26,18,46,0.3)", EDGE = "rgba(240,200,120,0.55)";
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const loadImage = (url) => new Promise((ok, bad) => { const im = new Image(); im.onload = () => ok(im); im.onerror = bad; im.src = url; });
   const initials = (name) => String(name || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  // The part of a sheet's frames that has paint on it (all frames together), so a bust can stand
+  // flush with the edge however much empty margin its art has. The whole frame if it can't be read.
+  function trimOf(img, m) {
+    const fw = m.frameWidth, fh = m.frameHeight;
+    try {
+      const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+      const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, img.width, img.height).data;
+      let x0 = fw, y0 = fh, x1 = -1, y1 = -1;
+      for (let y = 0; y < img.height; y += 2) for (let x = 0; x < img.width; x += 2) {
+        if (d[(y * img.width + x) * 4 + 3] < 24) continue;
+        const fx = x % fw, fy = y % fh;
+        if (fx < x0) x0 = fx; if (fx > x1) x1 = fx; if (fy < y0) y0 = fy; if (fy > y1) y1 = fy;
+      }
+      if (x1 < 0) return { x: 0, y: 0, w: fw, h: fh };
+      x0 = Math.max(0, x0 - 2); y0 = Math.max(0, y0 - 2);
+      return { x: x0, y: y0, w: Math.min(fw, x1 + 3) - x0, h: Math.min(fh, y1 + 3) - y0 };
+    } catch (e) { return { x: 0, y: 0, w: fw, h: fh }; }
+  }
   const joinNames = (names) => names.length <= 1 ? (names[0] || "") : names.slice(0, -1).join(", ") + " & " + names[names.length - 1];
 
   function mount(box, scene, h) {
@@ -55,22 +76,55 @@
     canvas.width = W * dpr; canvas.height = H * dpr;
 
     // Each slot's faces: { portrait_idle: { img, meta }, ... }, filled in as the art loads.
+    // A slot's sheets of one frame size share one trim (the union of theirs), so the bust doesn't
+    // shift as it goes from idle to talking to a mood.
     const art = {};
+    const sheetOf = (k, img, meta) => {
+      const size = meta.frameWidth + "x" + meta.frameHeight, t = trimOf(img, meta), u = art[k].trims[size];
+      art[k].trims[size] = !u ? t : (() => {
+        const x = Math.min(u.x, t.x), y = Math.min(u.y, t.y);
+        return { x, y, w: Math.max(u.x + u.w, t.x + t.w) - x, h: Math.max(u.y + u.h, t.y + t.h) - y };
+      })();
+      return { img, meta, size };
+    };
     for (const k of filled) {
       const name = scene.slots[k];
-      art[k] = { name, faces: {}, still: null };
+      art[k] = { name, faces: {}, still: null, trims: {} };
       const c = h.character(name);
       if (!c) continue;
       const a = h.assetsOf(c.id);
       for (const f of FACES) {
         const s = a[f] && a[f].sheet;
-        if (s && s.meta && s.meta.frameWidth) h.fileURL(s).then(loadImage).then((img) => { art[k].faces[f] = { img, meta: s.meta }; }).catch(() => {});
+        if (s && s.meta && s.meta.frameWidth) h.fileURL(s).then(loadImage).then((img) => { art[k].faces[f] = sheetOf(k, img, s.meta); }).catch(() => {});
       }
       // No portrait sheets: the old single portrait, or the battle idle, stands in.
       const old = a.portrait && (a.portrait.portrait || a.portrait.sheet);
       const idle = a.idle && a.idle.sheet;
-      if (old) h.fileURL(old).then(loadImage).then((img) => { art[k].still = { img, meta: old.meta && old.meta.frameWidth ? old.meta : { frames: 1, columns: 1, frameWidth: img.width, frameHeight: img.height, fps: 1 } }; }).catch(() => {});
-      else if (idle && idle.meta && idle.meta.frameWidth) h.fileURL(idle).then(loadImage).then((img) => { art[k].still = { img, meta: idle.meta }; }).catch(() => {});
+      if (old) h.fileURL(old).then(loadImage).then((img) => { art[k].still = sheetOf(k, img, old.meta && old.meta.frameWidth ? old.meta : { frames: 1, columns: 1, frameWidth: img.width, frameHeight: img.height, fps: 1 }); }).catch(() => {});
+      else if (idle && idle.meta && idle.meta.frameWidth) h.fileURL(idle).then(loadImage).then((img) => { art[k].still = sheetOf(k, img, idle.meta); }).catch(() => {});
+    }
+    // A sheet's trimmed frame, and the scale that fits it in slot k's box.
+    const fit = (k, sheet) => {
+      const t = art[k].trims[sheet.size] || { x: 0, y: 0, w: sheet.meta.frameWidth, h: sheet.meta.frameHeight };
+      return { t, s: Math.min(BUST_W / t.w, BUST_H / t.h) * POS[k].scale };
+    };
+    const restSheet = (k) => art[k] && (art[k].faces.portrait_idle || art[k].faces.portrait_talk || art[k].still);
+    // How wide slot k stands (at rest, so speaking doesn't move the row behind).
+    const widthOf = (k) => {
+      const sh = restSheet(k);
+      if (sh) { const { t, s } = fit(k, sh); return t.w * s; }
+      return (art[k] ? 136 : 150) * POS[k].scale; // the initials token, or room kept for an empty slot
+    };
+    // Each slot's centre: L1 flush with the edge, each row behind overlapping the one in front by a quarter.
+    function layout() {
+      const out = {};
+      for (const side of ["L", "R"]) {
+        const w1 = widthOf(side + 1), w2 = widthOf(side + 2), w3 = widthOf(side + 3);
+        const x1 = w1 / 2, x2 = w1 * (1 - OVERLAP) + w2 / 2, x3 = x2 + w2 * (0.5 - OVERLAP) + w3 / 2;
+        const put = (x) => side === "L" ? x : W - x;
+        out[side + 1] = { x: put(x1), w: w1 }; out[side + 2] = { x: put(x2), w: w2 }; out[side + 3] = { x: put(x3), w: w3 };
+      }
+      return out;
     }
 
     // Who a speaker or emoter value means: one character's slots, a side, or everyone.
@@ -104,7 +158,7 @@
     }
     const lengthOf = (sheet) => Math.max(1, sheet.meta.frames || 1) / (sheet.meta.fps || 12);
 
-    function drawBust(k, now, l, speaking, emoting) {
+    function drawBust(k, place, now, l, speaking, emoting) {
       const a = art[k], right = k[0] === "R";
       const t = (now - lineStart) / 1000, faces = a.faces;
       const mood = emoting && l.emote && faces["portrait_" + l.emote];
@@ -122,21 +176,24 @@
       } else if (speaking && !faces.portrait_talk) dy = -Math.abs(Math.sin(now / 90)) * 4;
 
       const lit = speaking || emoting || !l || !l.speaker;
-      const p = POS[k], lift = speaking ? 8 : 0;
-      const cx = p.x + dx, bottom = p.bottom - lift + dy;
+      const p = POS[k], front = p.z === 3;
+      const lift = speaking && !front ? 8 : 0; // the front row stays on the screen's bottom edge
+      let cx = place.x + dx;
+      const bottom = p.bottom - lift + dy;
       ctx.save();
       // Back rows sit a little in the haze even when lit; the unlit dim.
-      const depth = p.z === 3 ? 1 : p.z === 2 ? 0.9 : 0.8;
+      const depth = front ? 1 : p.z === 2 ? 0.9 : 0.8;
       ctx.filter = lit ? (depth < 1 ? `brightness(${depth})` : "none") : `brightness(${0.5 * depth}) saturate(0.7)`;
       let top = bottom - 150 * p.scale;
       if (sheet) {
-        const [sx, sy, sw, sh] = frameOf(sheet, sheetT, once);
-        const s = Math.min(BUST_W / sw, BUST_H / sh) * p.scale * (speaking ? 1.06 : 1);
-        const dw = sw * s, dh = sh * s;
+        const [fx, fy] = frameOf(sheet, sheetT, once);
+        const { t: tr, s: s0 } = fit(k, sheet), s = s0 * (speaking ? 1.06 : 1);
+        const dw = tr.w * s, dh = tr.h * s;
         top = bottom - dh;
+        if (front) cx = (right ? W - dw / 2 : dw / 2) + dx; // flush with the edge, even when it grows to speak
         ctx.translate(cx, bottom);
         if (!right) ctx.scale(-1, 1); // portraits face left: the left side turns to face the centre
-        ctx.drawImage(sheet.img, sx, sy, sw, sh, -dw / 2, -dh, dw, dh);
+        ctx.drawImage(sheet.img, fx + tr.x, fy + tr.y, tr.w, tr.h, -dw / 2, -dh, dw, dh);
       } else {
         // No art yet: a token with the character's initials.
         ctx.fillStyle = "#3a2b63"; ctx.strokeStyle = GOLD; ctx.lineWidth = 3;
@@ -151,10 +208,10 @@
       ctx.save();
       ctx.font = "12px ui-monospace, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
       ctx.fillStyle = lit ? LILAC : "rgba(184,168,224,0.45)";
-      ctx.fillText(`${k} · ${a.name}`, p.x, Math.max(62, top - 6));
+      ctx.fillText(`${k} · ${a.name}`, cx, Math.max(62, top - 6));
       // The mark stays up for the whole line, so the writer sees who emotes even after the sheet has played.
       if (emoting && l.emote) {
-        const bx = p.x + (right ? -1 : 1) * 62 * p.scale, by = Math.max(70, top + 24) + Math.sin(t * 8) * 2;
+        const bx = cx + (right ? -1 : 1) * 62 * p.scale, by = Math.max(70, top + 24) + Math.sin(t * 8) * 2;
         ctx.fillStyle = l.emote === "mad" ? "#c0392b" : l.emote === "laugh" ? "#e6b422" : "#6a8fe0";
         ctx.beginPath(); ctx.roundRect(bx - 24, by - 16, 48, 30, 12); ctx.fill();
         ctx.fillStyle = "#fff"; ctx.font = "bold 16px system-ui, sans-serif"; ctx.textBaseline = "middle";
@@ -191,19 +248,23 @@
       const l = lines[index];
       const speak = l ? new Set(slotsOf(l.speaker)) : new Set();
       const emote = l && l.emote ? new Set(slotsOf(l.emoter || l.speaker)) : new Set();
-      // Back to front: L3/R3, then L2/R2, then the panel over their feet, then L1/R1 beside it.
-      const row = (z) => filled.filter((k) => POS[k].z === z).forEach((k) => drawBust(k, now, l || {}, speak.has(k), emote.has(k)));
+      // Back to front: L3/R3, then L2/R2, then the see-through panel, then L1/R1 over its ends.
+      const lay = layout();
+      const row = (z) => filled.filter((k) => POS[k].z === z).forEach((k) => drawBust(k, lay[k], now, l || {}, speak.has(k), emote.has(k)));
       row(1); row(2);
       if (!filled.length) {
         ctx.fillStyle = LILAC; ctx.font = "18px system-ui, sans-serif"; ctx.textAlign = "center";
         ctx.fillText("Place characters in the dialogue slots to see them here.", W / 2, 200);
       }
 
-      // The dialogue panel, between the front busts.
-      const px = PANEL_X, py = PANEL_Y, pw = PANEL_W, ph = PANEL_H;
-      ctx.fillStyle = PANEL; ctx.strokeStyle = GOLD; ctx.lineWidth = 2.5;
+      // The dialogue panel, from L1's middle to R1's; its text keeps clear of them (as they grow to speak, too).
+      const px = lay.L1.x, py = PANEL_Y, pw = lay.R1.x - lay.L1.x, ph = PANEL_H;
+      const tx0 = lay.L1.w * 1.06 + TEXT_GAP, tx1 = W - lay.R1.w * 1.06 - TEXT_GAP, tw = tx1 - tx0;
+      ctx.fillStyle = PANEL; ctx.strokeStyle = EDGE; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 14); ctx.fill(); ctx.stroke();
       row(3);
+      // The text over a see-through panel: a dark halo keeps it readable over the busts behind.
+      ctx.shadowColor = "rgba(0,0,0,0.9)"; ctx.shadowBlur = 6;
       if (!l) {
         ctx.fillStyle = INK; ctx.font = "italic 22px system-ui, sans-serif"; ctx.textAlign = "center";
         ctx.fillText(lines.length ? "End of scene" : "No lines yet: write some above.", W / 2, py + 62);
@@ -215,18 +276,19 @@
         if (who) {
           ctx.font = "bold 20px system-ui, sans-serif"; ctx.fillStyle = GOLD; ctx.textBaseline = "alphabetic";
           ctx.textAlign = onRight ? "right" : "left";
-          ctx.fillText(who, onRight ? px + pw - 24 : px + 24, py + 30);
+          ctx.fillText(who, onRight ? tx1 : tx0, py + 30);
         }
         ctx.font = (l.speaker ? "" : "italic ") + "20px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
         ctx.fillStyle = INK;
-        const rows = wrap(l.text.slice(0, Math.floor(shown)), pw - 48);
+        const rows = wrap(l.text.slice(0, Math.floor(shown)), tw);
         const y0 = who ? py + 58 : py + 40;
-        rows.slice(0, who ? 3 : 4).forEach((r, i) => ctx.fillText(r, px + 24, y0 + i * 24));
+        rows.slice(0, who ? 3 : 4).forEach((r, i) => ctx.fillText(r, tx0, y0 + i * 24));
         if (!typing()) {
           ctx.fillStyle = LILAC; ctx.font = "15px system-ui, sans-serif"; ctx.textAlign = "right";
-          ctx.fillText(index + 1 < lines.length ? "tap ›" : "end ›", px + pw - 20, py + ph - 14);
+          ctx.fillText(index + 1 < lines.length ? "tap ›" : "end ›", tx1, py + ph - 14);
         }
       }
+      ctx.shadowColor = "transparent"; ctx.shadowBlur = 0;
     }
 
     function tick(now) {
