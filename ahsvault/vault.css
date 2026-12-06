@@ -742,6 +742,13 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .hu-flag.hu-up > b { color: #5fbf7a; }
 .hu-flag.hu-down > b { color: #e07a6a; }
 .hu-table th .link.on { text-decoration: underline; }
+.hu-shelf > summary { cursor: pointer; }
+.hu-shelf-row { display: grid; grid-template-columns: 110px 1fr; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line, rgba(127,127,127,.18)); }
+.hu-shelf-row:first-of-type { margin-top: 6px; }
+.hu-shelf-own { display: flex; flex-direction: column; line-height: 1.25; }
+.hu-names { display: flex; flex-wrap: wrap; gap: 3px 14px; font-size: 13px; line-height: 1.5; align-content: start; }
+.hu-name small { color: #e0b860; font-size: 11px; }
+@media (max-width: 640px) { .hu-shelf-row { grid-template-columns: 1fr; gap: 2px; } .hu-shelf-own { flex-direction: row; gap: 8px; align-items: baseline; } }
 /* Narration: the scene preview under the editor (scenepreview.js). */
 .scene-preview { max-width: 860px; margin-top: 1rem; }
 .sp-head { display: flex; align-items: baseline; gap: .5rem; }

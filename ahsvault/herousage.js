@@ -156,10 +156,33 @@
         dead.map((x) => chip(x.h.hero, `${pts(x.lift)} · ${pct(x.h.wins, x.h.fights)} of ${num(x.h.fights)}`)))
       + group("Everywhere", `in over half of all teams (${FLAG.everywhereFights}+ fights)`, "",
         everywhere.map((h) => chip(h.hero, `in ${pct(h.fights, fights.fights)}`)))
-      + group("On the shelf", `owned by ${Math.round(FLAG.shelfOwned * 100)}%+ of players, in under ${Math.round(FLAG.shelfPicked * 100)}% of teams`, "",
-        shelf.map((x) => chip(x.hero, `owned ${pct(x.own, 1)} · picked ${pct(x.pick, 1)}`)));
+      + shelfGroup(shelf);
     return `<h2>Balance flags <span class="muted small">${esc(mode ? modeName(mode) + (key ? " · " + keyName(mode, key) : "") : "every mode")}, the days picked</span></h2>
       ${body || `<p class="muted small">Nothing stands out${fights.fights < FLAG.everywhereFights ? ` yet: flags need at least ${FLAG.minFights}–${FLAG.everywhereFights} fights, and these days have ${num(fights.fights)}` : ""}.</p>`}`;
+  }
+
+  // On the shelf: owned widely, hardly fielded. Often most of the roster, so it's grouped by how many players own the
+  // hero (the exact share when a group shares one, else a band of ten points), names only, alphabetical; a hero fielded
+  // at all carries its pick rate. Past a couple of dozen names the groups fold away behind a count.
+  function shelfGroup(shelf) {
+    if (!shelf.length) return "";
+    const bands = {};
+    shelf.forEach((x) => {
+      const b = x.own >= 0.9995 ? 100 : Math.floor(x.own * 10) * 10;
+      (bands[b] || (bands[b] = [])).push(x);
+    });
+    const rows = Object.entries(bands).sort((a, b) => b[0] - a[0]).map(([b, list]) => {
+      b = Number(b);
+      const same = list.every((x) => Math.abs(x.own - list[0].own) < 1e-9);
+      const label = b === 100 ? "everyone" : same ? pct(list[0].own, 1) : `${b}–${b + 9}%`;
+      list.sort((p, q) => heroName(p.hero).localeCompare(heroName(q.hero)));
+      const names = list.map((x) => `<span class="hu-name${x.pick > 0 ? " picked" : ""}"${x.pick > 0 ? ` title="in ${pct(x.pick, 1)} of teams"` : ""}>${esc(heroName(x.hero))}${x.pick > 0 ? ` <small>${pct(x.pick, 1)}</small>` : ""}</span>`).join("");
+      return `<div class="hu-shelf-row"><div class="hu-shelf-own"><b>${label}</b><span class="muted small">${list.length} hero${list.length === 1 ? "" : "es"}</span></div><div class="hu-names">${names}</div></div>`;
+    }).join("");
+    const head = `<b>On the shelf</b> <span class="muted small">${shelf.length} hero${shelf.length === 1 ? "" : "es"} owned by ${Math.round(FLAG.shelfOwned * 100)}%+ of players, in under ${Math.round(FLAG.shelfPicked * 100)}% of teams; grouped by owners, a % beside a name is how often it's fielded</span>`;
+    return shelf.length > 24
+      ? `<details class="hu-flag hu-shelf"><summary>${head}</summary>${rows}</details>`
+      : `<div class="hu-flag hu-shelf">${head}${rows}</div>`;
   }
 
   // 1, 2, 5, 9: every hero's fights, pick rate, win rate with and without them, owners, stars and level, damage, healing.
