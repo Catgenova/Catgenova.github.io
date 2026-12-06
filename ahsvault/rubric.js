@@ -123,6 +123,7 @@
     "caster-full": { label: "Caster at full HP", up: 0.25 },
     "target-burning": { label: "Target is burning", up: 0.45 },
     "target-frozen": { label: "Target is frozen", up: 0.12 },
+    "target-not-frozen": { label: "Target is not frozen", up: 0.88 },
     "target-oiled": { label: "Target is oilslicked", up: 0.3 },
     "target-front": { label: "Target stands in the front row", up: 0.65 },
     "target-center": { label: "Target stands on the center hex", up: 0.17 },
@@ -402,6 +403,9 @@
       chance: true, value: (p) => K.allyTurn * p.turns, text: (p) => `stun ${turnsTxt(p.turns)}` },
     { id: "freeze", cat: "control", game: "freeze", label: "Freeze (skip turns)", params: [TURNS(1, 3)],
       chance: true, value: (p) => K.allyTurn * p.turns * 1.1, text: (p) => `freeze ${turnsTxt(p.turns)}` },
+
+    { id: "deepFreeze", cat: "control", game: "deepFreeze (Unity: Angelica)", label: "Keep a frozen target frozen longer", params: [TURNS(1, 2)],
+      chance: false, value: (p) => K.allyTurn * p.turns * 1.1, text: (p) => `a frozen target stays frozen ${turnsTxt(p.turns)} longer` },
 
     { id: "thaw", cat: "control", game: "thaw (Unity)", label: "Break a freeze (after the hit)", params: [],
       chance: false, value: () => 0, text: () => `break the target's freeze` },
