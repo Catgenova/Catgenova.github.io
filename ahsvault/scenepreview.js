@@ -10,7 +10,8 @@
 // line begins, then the face goes back to talking or resting. LALL, RALL and ALL
 // speak (or emote) as the left side, the right side or everyone. Click the scene,
 // or press Space, to finish a line and then go on; Auto-play reads it by itself.
-//   ScenePreview.mount(box, scene, { character, assetsOf, fileURL, phaseLabel, onClose }) → { stop }
+// An optional background (an image URL) is drawn faded to grey behind the cast, for contrast.
+//   ScenePreview.mount(box, scene, { character, assetsOf, fileURL, phaseLabel, onClose, background }) → { stop }
 (function () {
   "use strict";
 
@@ -21,10 +22,10 @@
   const PANEL_Y = 384, PANEL_H = 140, TEXT_GAP = 22;
   // Each slot's depth: L1/R1 in front, flush with the screen's edge and over the panel; L2/R2 above,
   // behind them and the panel, toward the centre; L3/R3 further on and further back. Each row
-  // overlaps the one in front of it by about two fifths of that one's width. z is the draw order.
-  const ROW = { 1: { bottom: H, scale: 1, z: 3 }, 2: { bottom: 418, scale: 0.84, z: 2 }, 3: { bottom: 366, scale: 0.7, z: 1 } };
+  // overlaps the one in front of it by a little over half of that one's width. z is the draw order.
+  const ROW = { 1: { bottom: H, scale: 1, z: 3 }, 2: { bottom: 428, scale: 0.84, z: 2 }, 3: { bottom: 388, scale: 0.7, z: 1 } };
   const POS = Object.fromEntries(["L", "R"].flatMap((s) => [1, 2, 3].map((n) => [s + n, ROW[n]])));
-  const OVERLAP = 0.42;
+  const OVERLAP = 0.56;
   const SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
   const FACES = ["portrait_idle", "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
   const GROUP = { LALL: "left", RALL: "right", ALL: "all" };
@@ -75,6 +76,9 @@
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = W * dpr; canvas.height = H * dpr;
 
+    let bg = null;
+    if (h.background) loadImage(h.background).then((img) => { bg = img; }).catch(() => {});
+
     // Each slot's faces: { portrait_idle: { img, meta }, ... }, filled in as the art loads.
     // A slot's sheets of one frame size share one trim (the union of theirs), so the bust doesn't
     // shift as it goes from idle to talking to a mood.
@@ -115,7 +119,7 @@
       if (sh) { const { t, s } = fit(k, sh); return t.w * s; }
       return (art[k] ? 136 : 150) * POS[k].scale; // the initials token, or room kept for an empty slot
     };
-    // Each slot's centre: L1 flush with the edge, each row behind overlapping the one in front by two fifths.
+    // Each slot's centre: L1 flush with the edge, each row behind overlapping the one in front by a little over half.
     function layout() {
       const out = {};
       for (const side of ["L", "R"]) {
@@ -237,6 +241,12 @@
       const sky = ctx.createLinearGradient(0, 0, 0, H);
       sky.addColorStop(0, "#241a44"); sky.addColorStop(0.62, "#140d28"); sky.addColorStop(1, "#08050f");
       ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+      if (bg) {
+        // The environment, covering the scene, faded to grey so the cast stands out against it.
+        const sc = Math.max(W / bg.width, H / bg.height), bw = bg.width * sc, bh = bg.height * sc;
+        ctx.save(); ctx.filter = "grayscale(1) brightness(0.55) contrast(0.85)"; ctx.globalAlpha = 0.7;
+        ctx.drawImage(bg, (W - bw) / 2, (H - bh) / 2, bw, bh); ctx.restore();
+      }
       const glow = ctx.createRadialGradient(W / 2, PANEL_Y - 20, 30, W / 2, PANEL_Y - 20, W * 0.6);
       glow.addColorStop(0, "rgba(240,200,120,0.18)"); glow.addColorStop(1, "rgba(240,200,120,0)");
       ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
