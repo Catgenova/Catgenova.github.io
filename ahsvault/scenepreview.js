@@ -1,9 +1,10 @@
 // Scene preview for AH Vault's Narration editor: plays a scene the way the game
 // shows it, on a canvas under the form. The cast stands in its six slots (L1 L2 L3
-// from the left edge inward, R1 R2 R3 from the right edge inward, the right side
-// mirrored to face the left), over a dialogue panel along the bottom in the game's
-// colours. The speaker's portrait_talk plays while the line types out (48
-// characters a second, as in the game), the rest rest on portrait_idle and dim. A
+// from the left edge inward, R1 R2 R3 from the right edge inward), all facing the
+// centre: portraits are drawn facing left, so the left side is mirrored. A dialogue
+// panel runs along the bottom in the game's colours. The line types out at 48
+// characters a second, as in the game, and the speakers loop portrait_talk until the
+// scene moves to the next line; the rest rest on portrait_idle and dim. A
 // line's emote (laugh, react, mad) plays its portrait sheet once on the emoter as the
 // line begins, then the face goes back to talking or resting. LALL, RALL and ALL
 // speak (or emote) as the left side, the right side or everyone. Click the scene,
@@ -104,7 +105,7 @@
       const inMood = emoting && l.emote && t < (mood ? lengthOf(mood) : 0.9);
       let sheet, once = false, sheetT = now / 1000;
       if (inMood && mood) { sheet = mood; once = true; sheetT = t; }
-      else if (speaking && typing() && faces.portrait_talk) sheet = faces.portrait_talk;
+      else if (speaking && faces.portrait_talk) sheet = faces.portrait_talk; // talks until the next line
       else sheet = faces.portrait_idle || faces.portrait_talk || a.still;
       // Without a sheet for it, a mood or talking shows as motion: a bob, a shake, a jump.
       let dx = 0, dy = 0;
@@ -112,7 +113,7 @@
         if (l.emote === "laugh") dy = -Math.abs(Math.sin(t * 14)) * 8;
         else if (l.emote === "mad") dx = Math.sin(t * 50) * 4;
         else dy = -Math.max(0, Math.sin(Math.min(1, t / 0.35) * Math.PI)) * 16;
-      } else if (speaking && typing() && !faces.portrait_talk) dy = -Math.abs(Math.sin(now / 90)) * 4;
+      } else if (speaking && !faces.portrait_talk) dy = -Math.abs(Math.sin(now / 90)) * 4;
 
       const lit = speaking || emoting || !l || !l.speaker;
       const lift = speaking ? 8 : 0;
@@ -129,7 +130,7 @@
         const dw = sw * s, dh = sh * s;
         top = bottom - dh;
         ctx.translate(cx, bottom);
-        if (right) ctx.scale(-1, 1);
+        if (!right) ctx.scale(-1, 1); // portraits face left: the left side turns to face the centre
         ctx.drawImage(sheet.img, sx, sy, sw, sh, -dw / 2, -dh, dw, dh);
       } else {
         // No art yet: a token with the character's initials.
