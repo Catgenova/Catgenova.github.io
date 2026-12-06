@@ -158,6 +158,7 @@
     "debuff-landed": { label: "When its debuff lands", rate: 0.6 },
     "on-dodge": { label: "When it dodges", rate: 0.2 },
     "enemy-frozen": { label: "When an enemy is frozen", rate: 0.12 },
+    "enemy-def-down": { label: "When an enemy's DEF is lowered (Unity)", rate: 0.25 },
     "burn-tick": { label: "When an enemy burn ticks", rate: 1.5 },
     "buff-stripped": { label: "When it strips a buff", rate: 0.2 },
   };
@@ -169,7 +170,7 @@
     "when-hit": "Caster is hit", "ally-hit": "An ally is hit", "deal-damage": "Caster deals damage", "on-skill": "Caster uses a skill",
     "turn-start": "Caster's turn starts", "on-dodge": "Caster dodges", "ally-dies": "An ally falls", "enemy-dies": "An enemy falls",
     "battle-start": "Battle starts", "ally-healed": "An ally is healed", "ally-overheal": "A heal overflows", "spill-kill": "Its overheal kills an enemy", "ally-buffed": "An ally is buffed",
-    "ally-debuffed": "An ally is debuffed", "debuff-landed": "Caster's debuff lands", "enemy-frozen": "An enemy is frozen",
+    "ally-debuffed": "An ally is debuffed", "debuff-landed": "Caster's debuff lands", "enemy-frozen": "An enemy is frozen", "enemy-def-down": "An enemy's DEF is lowered",
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
