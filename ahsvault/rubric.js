@@ -452,8 +452,9 @@
     { id: "freezeWard", cat: "stat", game: "freezeWard (Unity: Tanner)", label: "Stat: the team can't be frozen", params: [P("amt", "on", 1, 1, 1)],
       value: () => 5, text: () => "the whole team can't be frozen" },
     { id: "alsoLowest", cat: "stat", game: "alsoLowest (Unity: Tanner)", label: "Stat: a skill's one-ally effects also reach the lowest-HP ally",
-      params: [P("slot", "skill 1–3", 1, 1, 3), P("pp", "PP a turn the second ally adds", 15, 1, 100)],
-      value: (p) => p.pp, text: (p) => `skill ${p.slot}'s one-ally effects also reach the lowest-HP ally` },
+      params: [P("slot", "skill 1–3", 1, 1, 3)],
+      value: () => 0, // priced in rawKit: that skill's one-ally effects, again at the AoE decay
+      text: (p) => `skill ${p.slot}'s one-ally effects also reach the lowest-HP ally` },
     { id: "statHealTaken", cat: "stat", game: "healTakenAdd", label: "Stat: +healing received", params: [P("amt", "% more healing", 30, 1, 100)],
       value: (p) => pct(p.amt) * 30, text: (p) => `+${p.amt}% healing received` },
 
@@ -713,6 +714,14 @@
     }
     const passive = scoreSkill(kit.passive, ctx), pRate = rt.pRate;
     const positional = scoreSkill(kit.positional, ctx), qRate = rt.qRate;
+    // alsoLowest: the named skill's one-ally effects reach a second ally, worth them again at the AoE decay, per turn.
+    for (const [part, sc] of [[kit.passive, passive], [kit.positional, positional]]) ((part && part.effects) || []).forEach((e, i) => {
+      if (e.attr !== "alsoLowest" || e.locked || !sc.effects[i]) return;
+      const s = "s" + Math.round(Number((e.params || {}).slot) || 1), sk = kit.skills && kit.skills[s], sks = skills[s];
+      if (!sk || !sks) return;
+      const ally = (sk.effects || []).reduce((n, ef, j) => n + (ef.target === "ally" && sks.effects[j] ? sks.effects[j].pp : 0), 0);
+      sc.effects[i].pp = ally * sks.share * K.aoeDecay;
+    });
     // Per turn: each effect at the part's rate, or at its own event's rate.
     const perTurnOf = (sc, rate, occ) => sc.effects.reduce((n, x) => n + x.pp * (x.event !== undefined ? x.event * occ : rate), 0);
     const pPT = perTurnOf(passive, pRate, 1), qPT = perTurnOf(positional, qRate, rt.occ);
