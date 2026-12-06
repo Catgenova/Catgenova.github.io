@@ -2,7 +2,8 @@
 // shows it, on a canvas under the form. The cast stands in its six slots (L1 L2 L3
 // from the left edge inward, R1 R2 R3 from the right edge inward), all facing the
 // centre: portraits are drawn facing left, so the left side is mirrored. A dialogue
-// panel runs along the bottom in the game's colours. The line types out at 48
+// panel, in the game's colours, sits between L1 and R1, who stand in front beside it;
+// L2/R2 stand above and behind them toward the centre, L3/R3 further back. The line types out at 48
 // characters a second, as in the game, and the speakers loop portrait_talk until the
 // scene moves to the next line; the rest rest on portrait_idle and dim. A
 // line's emote (laugh, react, mad) plays its portrait sheet once on the emoter as the
@@ -15,8 +16,13 @@
 
   const W = 960, H = 540;
   const CPS = 48;                                     // the game's typing speed (DialogueScene.CharsPerSecond)
-  const BUST_W = 185, BUST_H = 240, FLOOR = 360;      // a bust's box, standing on the panel
-  const X = { L1: 100, L2: 245, L3: 390, R1: 860, R2: 715, R3: 570 };
+  const BUST_W = 232, BUST_H = 300;                   // a front bust's box
+  // The dialogue panel, padded so a front bust stands on either side of it.
+  const PANEL_X = 220, PANEL_Y = 382, PANEL_W = W - 2 * PANEL_X, PANEL_H = 140;
+  // Where each slot stands: L1/R1 in front beside the panel; L2/R2 above, behind and toward the centre;
+  // L3/R3 further on and further back. z is the draw order; the panel comes after z 2, before z 3.
+  const LEFT = { 1: { x: 108, bottom: H - 4, scale: 1, z: 3 }, 2: { x: 236, bottom: 404, scale: 0.84, z: 2 }, 3: { x: 346, bottom: 340, scale: 0.7, z: 1 } };
+  const POS = Object.fromEntries(["L", "R"].flatMap((s) => [1, 2, 3].map((n) => [s + n, { ...LEFT[n], x: s === "L" ? LEFT[n].x : W - LEFT[n].x }])));
   const SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
   const FACES = ["portrait_idle", "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
   const GROUP = { LALL: "left", RALL: "right", ALL: "all" };
@@ -116,17 +122,16 @@
       } else if (speaking && !faces.portrait_talk) dy = -Math.abs(Math.sin(now / 90)) * 4;
 
       const lit = speaking || emoting || !l || !l.speaker;
-      const lift = speaking ? 8 : 0;
-      const cx = X[k] + dx, bottom = FLOOR - lift + dy;
+      const p = POS[k], lift = speaking ? 8 : 0;
+      const cx = p.x + dx, bottom = p.bottom - lift + dy;
       ctx.save();
-      ctx.filter = lit ? "none" : "brightness(0.5) saturate(0.7)";
-      // Floor shadow.
-      ctx.fillStyle = "rgba(0,0,0,0.35)";
-      ctx.beginPath(); ctx.ellipse(X[k], FLOOR + 2, BUST_W * 0.38, 9, 0, 0, Math.PI * 2); ctx.fill();
-      let top = bottom - 133;
+      // Back rows sit a little in the haze even when lit; the unlit dim.
+      const depth = p.z === 3 ? 1 : p.z === 2 ? 0.9 : 0.8;
+      ctx.filter = lit ? (depth < 1 ? `brightness(${depth})` : "none") : `brightness(${0.5 * depth}) saturate(0.7)`;
+      let top = bottom - 150 * p.scale;
       if (sheet) {
         const [sx, sy, sw, sh] = frameOf(sheet, sheetT, once);
-        const s = Math.min(BUST_W / sw, BUST_H / sh) * (speaking ? 1.06 : 1);
+        const s = Math.min(BUST_W / sw, BUST_H / sh) * p.scale * (speaking ? 1.06 : 1);
         const dw = sw * s, dh = sh * s;
         top = bottom - dh;
         ctx.translate(cx, bottom);
@@ -135,18 +140,21 @@
       } else {
         // No art yet: a token with the character's initials.
         ctx.fillStyle = "#3a2b63"; ctx.strokeStyle = GOLD; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.arc(cx, bottom - 75, 58, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = INK; ctx.font = "bold 40px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillText(initials(a.name), cx, bottom - 75);
+        const r = 62 * p.scale, cy = bottom - 150 * p.scale;
+        top = cy - r;
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = INK; ctx.font = `bold ${Math.round(42 * p.scale)}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(initials(a.name), cx, cy);
       }
       ctx.restore();
-      // The slot under the bust, and the mood's mark over it.
+      // The slot over the bust's head, and the mood's mark beside it.
       ctx.save();
-      ctx.font = "12px ui-monospace, monospace"; ctx.textAlign = "center"; ctx.fillStyle = lit ? LILAC : "rgba(184,168,224,0.45)";
-      ctx.fillText(`${k} · ${a.name}`, X[k], FLOOR + 22);
+      ctx.font = "12px ui-monospace, monospace"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+      ctx.fillStyle = lit ? LILAC : "rgba(184,168,224,0.45)";
+      ctx.fillText(`${k} · ${a.name}`, p.x, Math.max(62, top - 6));
       // The mark stays up for the whole line, so the writer sees who emotes even after the sheet has played.
       if (emoting && l.emote) {
-        const bx = X[k] + (right ? -52 : 52), by = Math.max(70, top + 14) + Math.sin(t * 8) * 2;
+        const bx = p.x + (right ? -1 : 1) * 62 * p.scale, by = Math.max(70, top + 24) + Math.sin(t * 8) * 2;
         ctx.fillStyle = l.emote === "mad" ? "#c0392b" : l.emote === "laugh" ? "#e6b422" : "#6a8fe0";
         ctx.beginPath(); ctx.roundRect(bx - 24, by - 16, 48, 30, 12); ctx.fill();
         ctx.fillStyle = "#fff"; ctx.font = "bold 16px system-ui, sans-serif"; ctx.textBaseline = "middle";
@@ -174,7 +182,7 @@
       const sky = ctx.createLinearGradient(0, 0, 0, H);
       sky.addColorStop(0, "#241a44"); sky.addColorStop(0.62, "#140d28"); sky.addColorStop(1, "#08050f");
       ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
-      const glow = ctx.createRadialGradient(W / 2, FLOOR, 30, W / 2, FLOOR, W * 0.6);
+      const glow = ctx.createRadialGradient(W / 2, PANEL_Y - 20, 30, W / 2, PANEL_Y - 20, W * 0.6);
       glow.addColorStop(0, "rgba(240,200,120,0.18)"); glow.addColorStop(1, "rgba(240,200,120,0)");
       ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
       ctx.fillStyle = GOLD; ctx.font = "bold 22px Georgia, serif"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
@@ -183,18 +191,19 @@
       const l = lines[index];
       const speak = l ? new Set(slotsOf(l.speaker)) : new Set();
       const emote = l && l.emote ? new Set(slotsOf(l.emoter || l.speaker)) : new Set();
-      // Dim ones first, then the lit, so the speakers stand in front.
-      const order = [...filled].sort((a, b) => (speak.has(a) || emote.has(a) ? 1 : 0) - (speak.has(b) || emote.has(b) ? 1 : 0));
-      for (const k of order) drawBust(k, now, l || {}, speak.has(k), emote.has(k));
+      // Back to front: L3/R3, then L2/R2, then the panel over their feet, then L1/R1 beside it.
+      const row = (z) => filled.filter((k) => POS[k].z === z).forEach((k) => drawBust(k, now, l || {}, speak.has(k), emote.has(k)));
+      row(1); row(2);
       if (!filled.length) {
         ctx.fillStyle = LILAC; ctx.font = "18px system-ui, sans-serif"; ctx.textAlign = "center";
         ctx.fillText("Place characters in the dialogue slots to see them here.", W / 2, 200);
       }
 
-      // The dialogue panel.
-      const px = 30, py = 392, pw = W - 60, ph = 132;
+      // The dialogue panel, between the front busts.
+      const px = PANEL_X, py = PANEL_Y, pw = PANEL_W, ph = PANEL_H;
       ctx.fillStyle = PANEL; ctx.strokeStyle = GOLD; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 14); ctx.fill(); ctx.stroke();
+      row(3);
       if (!l) {
         ctx.fillStyle = INK; ctx.font = "italic 22px system-ui, sans-serif"; ctx.textAlign = "center";
         ctx.fillText(lines.length ? "End of scene" : "No lines yet: write some above.", W / 2, py + 62);
@@ -206,13 +215,13 @@
         if (who) {
           ctx.font = "bold 20px system-ui, sans-serif"; ctx.fillStyle = GOLD; ctx.textBaseline = "alphabetic";
           ctx.textAlign = onRight ? "right" : "left";
-          ctx.fillText(who, onRight ? px + pw - 34 : px + 34, py + 32);
+          ctx.fillText(who, onRight ? px + pw - 24 : px + 24, py + 30);
         }
-        ctx.font = (l.speaker ? "" : "italic ") + "21px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+        ctx.font = (l.speaker ? "" : "italic ") + "20px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
         ctx.fillStyle = INK;
-        const rows = wrap(l.text.slice(0, Math.floor(shown)), pw - 70);
-        const y0 = who ? py + 62 : py + 44;
-        rows.slice(0, who ? 3 : 4).forEach((r, i) => ctx.fillText(r, px + 34, y0 + i * 25));
+        const rows = wrap(l.text.slice(0, Math.floor(shown)), pw - 48);
+        const y0 = who ? py + 58 : py + 40;
+        rows.slice(0, who ? 3 : 4).forEach((r, i) => ctx.fillText(r, px + 24, y0 + i * 24));
         if (!typing()) {
           ctx.fillStyle = LILAC; ctx.font = "15px system-ui, sans-serif"; ctx.textAlign = "right";
           ctx.fillText(index + 1 < lines.length ? "tap ›" : "end ›", px + pw - 20, py + ph - 14);
