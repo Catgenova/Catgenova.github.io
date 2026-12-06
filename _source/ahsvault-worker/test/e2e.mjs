@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
+import zlib from "node:zlib";
 import { createMockGoogle, memoryKV } from "./mock-google.mjs";
 
 const require = createRequire(import.meta.url);
@@ -254,6 +255,29 @@ await step("duplicate name refused", async () => {
   assert.equal(r.status, 409);
 });
 
+await step("the upload dialog warns about empty frames, small art and art cut off by its frame", async () => {
+  // Four 64×64 frames: 1 and 2 a 10×10 dot, 3 empty, 4 a bar along the frame's left edge.
+  const fw = 64, cols = 4, w = fw * cols, h = fw, px = Buffer.alloc(w * h * 4);
+  const dot = (f, x0, y0, dw, dh) => { for (let y = y0; y < y0 + dh; y++) for (let x = x0; x < x0 + dw; x++) px.writeUInt32BE(0xff3366ff, (y * w + f * fw + x) * 4); };
+  dot(0, 27, 27, 10, 10); dot(1, 27, 27, 10, 10); dot(3, 0, 20, 6, 20);
+  const raw = Buffer.alloc((w * 4 + 1) * h);
+  for (let y = 0; y < h; y++) px.copy(raw, y * (w * 4 + 1) + 1, y * w * 4, (y + 1) * w * 4);
+  const chunk = (type, data) => { const b = Buffer.alloc(12 + data.length); b.writeUInt32BE(data.length, 0); b.write(type, 4); data.copy(b, 8); b.writeUInt32BE(zlib.crc32(Buffer.concat([Buffer.from(type), data])) >>> 0, 8 + data.length); return b; };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6;
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+  await page.click("[data-upload='idle']");
+  await page.waitForSelector("dialog[open] >> text=Battle sheets face");
+  await page.setInputFiles("#sfile", { name: "bad.png", mimeType: "image/png", buffer: png });
+  await page.waitForSelector("#work:not([hidden])");
+  await page.fill("#cols", "4");
+  await page.waitForFunction(() => /empty/.test(document.querySelector("#notes").textContent));
+  const notes = await page.textContent("#notes");
+  assert.match(notes, /Frame 3 is empty/);
+  assert.match(notes, /Lots of empty space/);
+  assert.doesNotMatch(notes, /touches the left/); // one frame touching isn't enough to warn
+  await page.click("dialog[open] [data-close]");
+});
+
 if (sheetPath) {
   await step("upload a dialogue portrait spritesheet (portrait idle)", async () => {
     await page.click("[data-upload='portrait_idle']");
@@ -423,9 +447,19 @@ await step("lines said by a side or everyone, with emotes, and the preview plays
   await sp.nth(3).selectOption("ALL"); await page.locator("[data-text]").nth(3).fill("Hover through the fog and filthy air.");
   await em.nth(3).selectOption("RALL"); await mood.nth(3).selectOption("laugh");
   await mood.nth(1).selectOption("mad"); // no emoter: the speaker (Mira) is mad
+  // A line over the game's 160 characters is counted in red; a short one shows no count.
+  const t5 = page.locator("[data-text]").nth(4), len5 = page.locator("[data-len]").nth(4);
+  await t5.fill("x".repeat(170));
+  assert.equal(await len5.textContent(), "170/160");
+  assert.match(await len5.getAttribute("class"), /over/);
+  await t5.fill("short");
+  assert.equal(await len5.textContent(), "");
+  await t5.fill("");
+  await page.click("label:has([name=status][value=ready])");
   await page.click("#previewbtn");
   await page.waitForSelector("#scenepreview:not([hidden]) canvas");
   await page.waitForFunction(() => document.querySelector(".sp-count").textContent === "Line 1 of 4");
+  assert.equal(await page.inputValue("[data-size]"), "1"); // Normal text until changed, as in the game
   // Once the line has typed out, a click goes on.
   await page.waitForTimeout(1200);
   await page.click(".sp-canvas");
@@ -458,12 +492,22 @@ await step("lines said by a side or everyone, with emotes, and the preview plays
   const sceneRow = google.tab("Scenes").find((r) => r[0] === "1-1" && r[1] === "pre");
   assert.equal(sceneRow[11], "Snowfield");
   assert.equal(google.tab("Scenes")[0][11], "Background");
+  assert.equal(sceneRow[12], "ready");
+  assert.equal(google.tab("Scenes")[0][12], "Status");
   // Reopened, the dropdowns hold what was saved.
   await page.reload(); await page.waitForSelector("h1:has-text('Stage 1-1')");
   assert.equal(await page.locator("[data-speaker]").nth(3).inputValue(), "ALL");
   assert.equal(await page.locator("[data-emoter]").nth(3).inputValue(), "RALL");
   assert.equal(await page.locator("[data-emote]").nth(3).inputValue(), "laugh");
   assert.equal(await page.locator("#bgsel").inputValue(), "Snowfield");
+  assert.equal(await page.isChecked("[name=status][value=ready]"), true);
+  // The Narration list shows it waiting for review.
+  await page.goto("http://localhost:8080/ahsvault/#/scenes");
+  await page.waitForSelector("text=Battle narration");
+  assert.ok(await page.isVisible(".chip.st-ready"));
+  assert.match(await page.textContent("#app"), /Only approved scenes go to the game/);
+  await page.goto("http://localhost:8080/ahsvault/#/scene/1-1/pre");
+  await page.waitForSelector("h1:has-text('Stage 1-1')");
   // Put 1-1 back as the later steps expect it (two lines).
   for (const i of [2, 3]) { await page.locator("[data-text]").nth(i).fill(""); await page.locator("[data-speaker]").nth(i).selectOption(""); }
   await page.locator("[data-emote]").nth(1).selectOption("");

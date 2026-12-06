@@ -224,5 +224,32 @@
     return () => { stopped = true; cancelAnimationFrame(raf); };
   }
 
-  window.Sprite = { decode, guessGrid, layout, normalise, mirror, encodePNG, frames, canEncodeWebP, animatedWebP, play };
+  // What's painted in a sheet of equal cells, for the upload checks: the frames with nothing
+  // in them, the painted area across all frames (in cell coordinates), and how many frames'
+  // paint touches each cell edge (art cut off by its cell, or a wrong grid).
+  function inspect(sheet) {
+    const { width: W, rgba, frameWidth: fw, frameHeight: fh, columns, frameCount } = sheet;
+    const A = 16, empty = [];
+    let x0 = fw, y0 = fh, x1 = -1, y1 = -1;
+    const touch = { left: 0, right: 0, top: 0, bottom: 0 };
+    for (let f = 0; f < frameCount; f++) {
+      const cx = (f % columns) * fw, cy = Math.floor(f / columns) * fh;
+      let any = false, l = false, r = false, t = false, b = false;
+      for (let y = 0; y < fh; y++) {
+        const row = ((cy + y) * W + cx) * 4;
+        for (let x = 0; x < fw; x++) {
+          if (rgba[row + x * 4 + 3] < A) continue;
+          any = true;
+          if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+          if (x === 0) l = true; if (x === fw - 1) r = true; if (y === 0) t = true; if (y === fh - 1) b = true;
+        }
+      }
+      if (!any) empty.push(f + 1);
+      touch.left += l; touch.right += r; touch.top += t; touch.bottom += b;
+    }
+    const painted = x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+    return { empty, painted, touch, frames: frameCount };
+  }
+
+  window.Sprite = { decode, guessGrid, layout, normalise, mirror, encodePNG, frames, canEncodeWebP, animatedWebP, play, inspect };
 })();

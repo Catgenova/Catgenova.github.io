@@ -26,6 +26,9 @@
   const ROW = { 1: { bottom: H, scale: 1, z: 3 }, 2: { bottom: 418, scale: 0.84, z: 2 }, 3: { bottom: 366, scale: 0.7, z: 1 } };
   const POS = Object.fromEntries(["L", "R"].flatMap((s) => [1, 2, 3].map((n) => [s + n, ROW[n]])));
   const OVERLAP = 0.42;
+  // The game's Text size settings (MenuUI.TextSizes); the preview remembers the one picked.
+  const TEXT_SIZES = [["Small", 0.9], ["Normal", 1], ["Large", 1.12], ["Larger", 1.24]];
+  const SIZE_KEY = "ahsvault.previewTextSize";
   const SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
   const FACES = ["portrait_idle", "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
   const GROUP = { LALL: "left", RALL: "right", ALL: "all" };
@@ -67,11 +70,17 @@
         <button type="button" data-act="prev">◀ Back</button>
         <button type="button" data-act="next">Next ▶</button>
         <label class="sp-auto"><input type="checkbox" data-act="auto"> Auto-play</label>
+        <label class="sp-auto">Text <select data-size aria-label="Text size, as in the game's settings">${TEXT_SIZES.map(([n], i) => `<option value="${i}">${n}</option>`).join("")}</select></label>
         <span class="spacer"></span>
         <span class="small muted sp-hint">Click the scene or press Space to go on</span>
         <button type="button" data-act="close">Close</button></div>`;
     const canvas = box.querySelector("canvas"), ctx = canvas.getContext("2d");
-    const count = box.querySelector(".sp-count"), autoBox = box.querySelector("[data-act=auto]");
+    const count = box.querySelector(".sp-count"), autoBox = box.querySelector("[data-act=auto]"), sizeBox = box.querySelector("[data-size]");
+    let sizeIx = 1;
+    try { const v = localStorage.getItem(SIZE_KEY); if (v !== null && TEXT_SIZES[Number(v)]) sizeIx = Number(v); } catch (e) { /* private mode */ }
+    sizeBox.value = String(sizeIx);
+    sizeBox.onchange = () => { sizeIx = Number(sizeBox.value) || 0; try { localStorage.setItem(SIZE_KEY, String(sizeIx)); } catch (e) { /* ignore */ } };
+    let cut = false; // the current line doesn't fit the panel at this text size
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = W * dpr; canvas.height = H * dpr;
 
@@ -223,6 +232,7 @@
     }
 
     function draw(now) {
+      cut = false;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       // The backdrop: a dusk sky and a lit floor.
       const sky = ctx.createLinearGradient(0, 0, 0, H);
@@ -268,16 +278,25 @@
         // The speaker's name in gold along the panel's top, as in the game, on the speaker's side.
         const who = nameOf(l);
         const onRight = speak.size > 0 && [...speak].every((k) => k[0] === "R");
+        const k = TEXT_SIZES[sizeIx][1];
         if (who) {
-          ctx.font = "bold 20px system-ui, sans-serif"; ctx.fillStyle = GOLD; ctx.textBaseline = "alphabetic";
+          ctx.font = `bold ${Math.round(20 * k)}px system-ui, sans-serif`; ctx.fillStyle = GOLD; ctx.textBaseline = "alphabetic";
           ctx.textAlign = onRight ? "right" : "left";
           ctx.fillText(who, onRight ? tx1 : tx0, py + 30);
         }
-        ctx.font = (l.speaker ? "" : "italic ") + "20px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+        ctx.font = (l.speaker ? "" : "italic ") + `${Math.round(20 * k)}px system-ui, sans-serif`; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
         ctx.fillStyle = INK;
-        const rows = wrap(l.text.slice(0, Math.floor(shown)), tw);
-        const y0 = who ? py + 58 : py + 40;
-        rows.slice(0, who ? 3 : 4).forEach((r, i) => ctx.fillText(r, tx0, y0 + i * 24));
+        // As many rows as fit above the "tap" mark; a line needing more is cut off, and says so.
+        const rowH = Math.round(24 * k), y0 = py + (who ? Math.round(30 * k) + rowH + 4 : rowH + 16);
+        const fit = Math.max(1, Math.floor((py + ph - 30 - y0) / rowH) + 1);
+        cut = wrap(l.text, tw).length > fit;
+        wrap(l.text.slice(0, Math.floor(shown)), tw).slice(0, fit).forEach((r, i) => ctx.fillText(r, tx0, y0 + i * rowH));
+        if (cut) {
+          ctx.shadowColor = "transparent";
+          ctx.fillStyle = "#c0392b"; ctx.beginPath(); ctx.roundRect(tx0 - 4, py + ph - 30, 154, 22, 8); ctx.fill();
+          ctx.fillStyle = "#fff"; ctx.font = "bold 13px system-ui, sans-serif"; ctx.fillText("✂ Cut off: too long", tx0 + 6, py + ph - 14);
+          ctx.shadowColor = "rgba(0,0,0,0.9)";
+        }
         if (!typing()) {
           ctx.fillStyle = LILAC; ctx.font = "15px system-ui, sans-serif"; ctx.textAlign = "right";
           ctx.fillText(index + 1 < lines.length ? "tap ›" : "end ›", tx1, py + ph - 14);
@@ -295,7 +314,7 @@
         // Auto-play: a beat to read it, longer for long lines.
         if (autoBox.checked && now - doneAt > 900 + Math.min(2200, lines[index].text.length * 22)) begin(index + 1);
       }
-      count.textContent = lines.length ? `Line ${Math.min(index + 1, lines.length)} of ${lines.length}` : "";
+      count.textContent = lines.length ? `Line ${Math.min(index + 1, lines.length)} of ${lines.length}${cut && index < lines.length ? " · cut off" : ""}` : "";
       draw(now);
       raf = requestAnimationFrame(tick);
     }

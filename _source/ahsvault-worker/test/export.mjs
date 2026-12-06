@@ -58,6 +58,18 @@ const icon = m.body.assets.find((a) => a.slot === "icon_s1");
 assert.equal(icon.kind, "icon"); assert.equal(icon.char, "c001"); assert.match(icon.name, /^c001_aniani_icon_s1\.png$/);
 assert.ok(Array.isArray(m.body.scenes) && Array.isArray(m.body.lines));
 
+// Only approved scenes, and their lines, go to the game.
+const scene = (stage, status) => call("PUT", "/api/scenes", { token, body: { stage, phase: "pre", status, slots: { L1: "Aniani" }, lines: [{ speaker: "Aniani", text: "Line of " + stage }] } });
+assert.equal((await scene("1-1", "approved")).status, 200);
+assert.equal((await scene("1-2", "ready")).status, 200);
+assert.equal((await scene("1-3", undefined)).status, 200); // no status: a draft
+assert.equal((await scene("1-4", "published")).status, 200); // not a status: a draft
+const m2 = (await call("GET", "/export/manifest", { headers: { "X-Export-Key": KEY } })).body;
+assert.deepEqual(m2.scenes.map((s) => [s.stage, s.status]), [["1-1", "approved"]]);
+assert.deepEqual(m2.lines.map((l) => l.text), ["Line of 1-1"]);
+const all = (await call("GET", "/api/state", { token })).body;
+assert.deepEqual(all.scenes.map((s) => [s.stage, s.status]), [["1-1", "approved"], ["1-2", "ready"], ["1-3", "draft"], ["1-4", "draft"]]);
+
 const f = await call("GET", "/export/files/" + icon.id, { headers: { "X-Export-Key": KEY }, raw: true });
 assert.equal(f.status, 200); assert.equal(f.headers.get("Content-Type"), "image/png"); assert.ok(f.body.equals(png));
 assert.equal((await call("GET", "/export/files/" + icon.id, { headers: { "X-Export-Key": "nope-nope-nope-nope-nope-nope" }, raw: true })).status, 401);

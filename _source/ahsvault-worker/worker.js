@@ -49,7 +49,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-05 scene backgrounds";
+const BUILD = "2026-12-06 scene status";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -81,7 +81,10 @@ const CHAR_KEYS = ["id", "name", "element", "class", "stars", "sect", "createdBy
 // The columns Sheets made before that had between Sect and Created By (G–K).
 const OLD_SKILL_COLS = ["Skill 1", "Skill 2", "Skill 3", "Positional Passive", "Hero Passive"];
 export const LORE_MAX = 10000;
-export const SCENE_COLS = ["Stage", "Phase", ...SCENE_SLOTS, "Comments", "Submitted By", "Updated", "Background"];
+export const SCENE_COLS = ["Stage", "Phase", ...SCENE_SLOTS, "Comments", "Submitted By", "Updated", "Background", "Status"];
+// A scene's status: draft while it's written, ready for review, approved for the game. Only
+// approved scenes (and their lines) go into the Unity export. Blank (older rows) counts as draft.
+export const SCENE_STATUSES = ["draft", "ready", "approved"];
 // A scene's background: blank for its stage's own environment, one of the battle environments, or "none".
 export const BACKGROUNDS = ["Clearing", "Canyon", "Bonefield", "Meadow", "Valley", "Savanna", "Glade", "Snowfield", "Volcano", "none"];
 export const LINE_COLS = ["Stage", "Phase", "#", "Speaker", "Text", "Emoter", "Emote"];
@@ -640,13 +643,14 @@ async function dropSkillColumns(g) {
 async function readAll(g) {
   await g.setup();
   await dropSkillColumns(g);
-  const [chars, scenes, lines] = await g.sheetsGet(["Characters!A2:J", "Scenes!A2:L", "Lines!A2:G"]);
+  const [chars, scenes, lines] = await g.sheetsGet(["Characters!A2:J", "Scenes!A2:M", "Lines!A2:G"]);
   return {
     characters: chars.filter((r) => r[0]).map(rowToChar),
     scenes: scenes.filter((r) => r[0]).map((r) => ({
       stage: String(r[0]), phase: String(r[1] || "pre"),
       slots: Object.fromEntries(SCENE_SLOTS.map((s, i) => [s, String(cell(r[2 + i]))])),
       comments: String(cell(r[8])), submittedBy: String(cell(r[9])), updated: String(cell(r[10])), background: String(cell(r[11])),
+      status: SCENE_STATUSES.includes(String(cell(r[12]))) ? String(cell(r[12])) : "draft",
     })),
     lines: lines.filter((r) => r[0]).map((r) => ({
       stage: String(r[0]), phase: String(r[1] || "pre"), n: Number(r[2]) || 0, speaker: String(cell(r[3])), text: String(cell(r[4])),
@@ -874,16 +878,16 @@ function sortNarration(scenes, lines) {
 
 async function writeNarration(g, scenes, lines, before) {
   sortNarration(scenes, lines);
-  const sceneRows = scenes.map((s) => [s.stage, s.phase, ...SCENE_SLOTS.map((k) => s.slots[k] || ""), s.comments, s.submittedBy, s.updated, s.background || ""]);
+  const sceneRows = scenes.map((s) => [s.stage, s.phase, ...SCENE_SLOTS.map((k) => s.slots[k] || ""), s.comments, s.submittedBy, s.updated, s.background || "", s.status || "draft"]);
   const lineRows = lines.map((l) => [l.stage, l.phase, l.n, l.speaker, l.text, l.emoter || "", l.emote || ""]);
   // Clear only the rows that are going away, then write everything in one go.
   const clear = [];
-  if (before.scenes.length > scenes.length) clear.push(`Scenes!A${scenes.length + 2}:L${before.scenes.length + 1}`);
+  if (before.scenes.length > scenes.length) clear.push(`Scenes!A${scenes.length + 2}:M${before.scenes.length + 1}`);
   if (before.lines.length > lines.length) clear.push(`Lines!A${lines.length + 2}:G${before.lines.length + 1}`);
   if (clear.length) await g.sheetsClear(clear);
   // Sheets made before Emoter, Emote and Background existed get their headers the first time narration is written.
-  const data = [{ range: "Lines!F1:G1", values: [["Emoter", "Emote"]] }, { range: "Scenes!L1", values: [["Background"]] }];
-  if (sceneRows.length) data.push({ range: `Scenes!A2:L${sceneRows.length + 1}`, values: sceneRows });
+  const data = [{ range: "Lines!F1:G1", values: [["Emoter", "Emote"]] }, { range: "Scenes!L1:M1", values: [["Background", "Status"]] }];
+  if (sceneRows.length) data.push({ range: `Scenes!A2:M${sceneRows.length + 1}`, values: sceneRows });
   if (lineRows.length) data.push({ range: `Lines!A2:G${lineRows.length + 1}`, values: lineRows });
   await g.sheetsUpdate(data);
 }
@@ -905,6 +909,7 @@ async function saveScene(g, input, user) {
     slots: Object.fromEntries(SCENE_SLOTS.map((k) => [k, str(input.slots && input.slots[k], 60)])),
     comments: str(input.comments, 5000), submittedBy: user, updated: now(),
     background: BACKGROUNDS.includes(str(input.background, 20)) ? str(input.background, 20) : "",
+    status: SCENE_STATUSES.includes(str(input.status, 10)) ? str(input.status, 10) : "draft",
   };
   const newLines = (Array.isArray(input.lines) ? input.lines : [])
     .map((l) => {
@@ -1346,11 +1351,18 @@ async function exportRoute(request, env, path) {
   throw new HttpError(404, "not found");
 }
 
+function approvedNarration(data) {
+  const scenes = data.scenes.filter((s) => s.status === "approved");
+  const ok = new Set(scenes.map((s) => s.stage + "|" + s.phase));
+  return { scenes, lines: data.lines.filter((l) => ok.has(l.stage + "|" + l.phase)) };
+}
+
 async function exportManifest(g) {
   const [data, assets, kits] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits)]);
   return {
     format: "ahsvault-export", version: 1, build: BUILD, exportedAt: now(),
-    characters: data.characters, kits, scenes: data.scenes, lines: data.lines,
+    // Only approved scenes go to the game; drafts and scenes waiting for review stay in the vault.
+    characters: data.characters, kits, ...approvedNarration(data),
     // Every vault file: spritesheet PNGs (kind "sheet", with frame meta), their
     // Unity meta JSON ("meta"), WebP previews ("preview"), icons ("icon").
     assets: assets.map((a) => ({ id: a.id, char: a.char, slot: a.slot, kind: a.kind, name: a.name, mimeType: a.mimeType,

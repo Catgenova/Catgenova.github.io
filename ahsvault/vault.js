@@ -18,6 +18,12 @@
   // A line can be said (or emoted) by a whole side or the whole room, as well as by one character.
   const LINE_GROUPS = [["LALL", "Left · all (LALL)"], ["RALL", "Right · all (RALL)"], ["ALL", "Everyone (ALL)"]];
   const EMOTES = [["laugh", "Laugh"], ["react", "React"], ["mad", "Mad"]];
+  // The most characters a dialogue line holds in the game (DialogueScene.MaxLine); the counter shows from 3/4 of it.
+  const MAX_LINE = 160;
+  // A scene's status, as the Worker keeps it: only approved scenes go to the game.
+  const SCENE_STATUS = [["draft", "Draft"], ["ready", "Ready for review"], ["approved", "Approved"]];
+  const statusChip = (s) => { const st = s.status || "draft"; return `<span class="chip st-${st}" title="${st === "approved" ? "Goes to the game" : "Stays in the vault until approved"}">${(SCENE_STATUS.find(([v]) => v === st) || SCENE_STATUS[0])[1]}</span>`; };
+  const lenText = (n) => (n >= MAX_LINE * 0.75 ? `${n}/${MAX_LINE}` : "");
   // The battle environments, as the web game (same site) serves them; chapter n is fought in location n-1.
   const LOCATIONS = ["Clearing", "Canyon", "Bonefield", "Meadow", "Valley", "Savanna", "Glade", "Snowfield", "Volcano"];
   const locationURL = (name) => `/ahsummoners/assets/battle_bg_${name.toLowerCase()}.png`;
@@ -750,12 +756,42 @@
 
   // ------------------------------------------------------------ spritesheet upload
 
+  // Warnings about a sheet before it's saved: empty frames, a still where an animation goes, art
+  // cut off by its cell, a lot of empty margin, and a frame size that differs from the hero's other
+  // sheets of the same kind (portraits with portraits, battle with battle). Nothing here blocks a save.
+  function artChecks(c, slot, sheet) {
+    const out = [], info = Sprite.inspect(sheet);
+    const portrait = slot.startsWith("portrait");
+    if (!info.painted) return ["Every frame is empty: nothing would show in the game."];
+    if (info.empty.length) out.push(`Frame${info.empty.length > 1 ? "s" : ""} ${info.empty.join(", ")} ${info.empty.length > 1 ? "are" : "is"} empty: the hero blinks out there.`);
+    if (info.frames === 1 && slot !== "portrait") out.push("Only one frame: it won't move in the game. Check Frames across.");
+    // A bust is cut off at the bottom on purpose; any other edge means cut-off art or a wrong grid.
+    // (One frame touching, like a skill's flourish, is fine; several mean trouble.)
+    const many = Math.max(2, Math.ceil(info.frames / 4));
+    const edges = ["left", "right", "top", ...(portrait ? [] : ["bottom"])].filter((e) => info.touch[e] >= many);
+    if (edges.length) out.push(`The art touches the ${edges.join(", ")} edge of its frame (in ${Math.max(...edges.map((e) => info.touch[e]))} of ${info.frames} frames): it may be cut off, or Frames across may be wrong.`);
+    const fill = (info.painted.w * info.painted.h) / (sheet.frameWidth * sheet.frameHeight);
+    if (fill < 0.35) out.push(`Lots of empty space: the art fills only ${info.painted.w}×${info.painted.h} of each ${sheet.frameWidth}×${sheet.frameHeight} frame (${Math.round(fill * 100)}%). The game sizes the whole frame, so this will look small next to other heroes.`);
+    const a = assetsOf(c.id), sizes = new Map();
+    for (const [s, v] of Object.entries(a)) {
+      const m = v && v.sheet && v.sheet.meta;
+      if (s === slot || !m || !m.frameWidth || s.startsWith("portrait") !== portrait || s === "portrait") continue;
+      const k = `${m.frameWidth}×${m.frameHeight}`; sizes.set(k, [...(sizes.get(k) || []), ANIM_LABEL[s] || s]);
+    }
+    const mine = `${sheet.frameWidth}×${sheet.frameHeight}`;
+    if (sizes.size && !sizes.has(mine) && slot !== "portrait") {
+      out.push(`${esc(c.name)}'s other ${portrait ? "portrait" : "battle"} sheets are ${[...sizes].map(([k, v]) => `${k} (${v.join(", ")})`).join("; ")}, this one is ${mine}: the hero will change size between them.`);
+    }
+    return out;
+  }
+
   function uploadDialog(c, slot) {
     const here = location.hash;
     const defaultLoop = slot.startsWith("idle") || slot === "portrait_idle" || slot === "portrait_talk";
     dlg.innerHTML = `<div class="dlg-body">
       <div class="row"><h2 style="margin:0">${esc(c.name)} · ${ANIM_LABEL[slot]}</h2><span class="spacer"></span><button class="link" data-close>✕</button></div>
-      <p class="muted small" style="margin:.2rem 0 .8rem">Saved to Drive as <code>${esc(c.id)}_…_${slot}.png</code> with a <code>.json</code> for Unity and a WebP preview.</p>
+      <p class="muted small" style="margin:.2rem 0 .8rem">Saved to Drive as <code>${esc(c.id)}_…_${slot}.png</code> with a <code>.json</code> for Unity and a WebP preview.
+        ${slot.startsWith("portrait") ? "Portraits face <b>left</b>." : "Battle sheets face <b>right</b>."}</p>
       <div class="drop" id="drop"><b>Drop a spritesheet here</b><br><span class="small">or click to choose · PNG preferred</span>
         <input type="file" id="sfile" accept="image/png,image/webp,image/gif,image/jpeg" hidden></div>
       <div id="work" hidden>
@@ -826,6 +862,7 @@
         notes.push(`<div class="note warn">${img.width}×${img.height} doesn't split evenly into ${cols}×${rows}, so the frames are repacked into equal cells (${sheet.width}×${sheet.height}). Each frame keeps its position, so Unity can slice it on a grid.</div>`);
       }
       if (!img.isPNG) notes.push(`<div class="note">Converted to PNG for Drive.</div>`);
+      notes.push(...artChecks(c, slot, sheet).map((t) => `<div class="note warn">${t}</div>`));
       $("#notes").innerHTML = notes.join("");
 
       // Live preview from the (repacked) sheet.
@@ -956,7 +993,7 @@
     const count = (stage, phase) => state.lines.filter((l) => l.stage === stage && l.phase === phase).length;
     const cellHTML = (stage, phase) => {
       const s = find(stage, phase);
-      return s ? `<a class="btn" href="#/scene/${encodeURIComponent(stage)}/${phase}">Edit · ${count(stage, phase)} line${count(stage, phase) === 1 ? "" : "s"}</a>`
+      return s ? `<a class="btn" href="#/scene/${encodeURIComponent(stage)}/${phase}">Edit · ${count(stage, phase)} line${count(stage, phase) === 1 ? "" : "s"}</a> ${statusChip(s)}`
         : `<a class="btn" href="#/scene/new/${phase}" data-newstage="${esc(stage)}" data-phase="${phase}">+ Add</a>`;
     };
     app.innerHTML = `
@@ -964,6 +1001,7 @@
         <a class="btn" href="${esc(state.links.sheet)}" target="_blank" rel="noopener">Open Sheet</a>
         <a class="btn" href="#/map">Storymap</a>
         <a class="btn primary" href="#/scene/new">+ New scene</a></div>
+      ${state.scenes.length ? `<p class="muted small">${SCENE_STATUS.map(([v, t]) => `${state.scenes.filter((s) => (s.status || "draft") === v).length} ${t.toLowerCase()}`).join(" · ")}. Only approved scenes go to the game.</p>` : ""}
       ${stages.length ? `<div class="panel tablewrap"><table>
         <thead><tr><th>Stage</th><th>Pre-battle</th><th>Post-battle</th><th>Cast</th></tr></thead>
         <tbody>${stages.map((st) => {
@@ -991,7 +1029,7 @@
     const emoteOpts = (cur) => `<option value="">No emote</option>` + EMOTES.map(([v, t]) => `<option value="${v}"${v === cur ? " selected" : ""}>${t}</option>`).join("");
     const lineRow = (i, l) => `<div class="line"><span class="n">${i + 1}</span>
       <select data-speaker aria-label="Line ${i + 1} character" data-cur="${esc(l && l.speaker)}"></select>
-      <input data-text aria-label="Line ${i + 1} dialogue" placeholder="Dialogue" value="${esc(l && l.text)}" maxlength="2000">
+      <div class="textcell"><input data-text aria-label="Line ${i + 1} dialogue" placeholder="Dialogue" value="${esc(l && l.text)}" maxlength="2000"><span class="len${l && l.text && l.text.length > MAX_LINE ? " over" : ""}" data-len title="The game shows up to ${MAX_LINE} characters a line">${lenText((l && l.text || "").length)}</span></div>
       <select data-emoter aria-label="Line ${i + 1} who emotes" title="Who emotes during the line (Speaker: whoever says it)" data-cur="${esc(l && l.emoter)}"></select>
       <select data-emote aria-label="Line ${i + 1} emote">${emoteOpts(l && l.emote)}</select></div>`;
 
@@ -1006,6 +1044,7 @@
             <label><input type="radio" name="phase" value="post" ${sc.phase === "post" ? "checked" : ""}>Post-battle</label></div></div>
           <div class="field"><label for="bgsel">Background</label><select id="bgsel" title="The environment the scene plays over">
             <option value="">Stage's own</option>${[...LOCATIONS, "none"].map((n) => `<option value="${n}"${(sc.background || "") === n ? " selected" : ""}>${n === "none" ? "None" : n}</option>`).join("")}</select></div>
+          <div class="field"><label>Status</label><div class="seg" title="Only approved scenes go to the game">${SCENE_STATUS.map(([v, t]) => `<label><input type="radio" name="status" value="${v}" ${(sc.status || "draft") === v ? "checked" : ""}>${t}</label>`).join("")}</div></div>
         </div>
         <h2 class="section">Dialogue slots</h2>
         <div class="formation">
@@ -1044,6 +1083,12 @@
     };
     speakers();
     for (const s of $$("[data-slot]")) s.onchange = speakers;
+    // Each line's length against the game's limit, as it's typed.
+    $("#lines").addEventListener("input", (e) => {
+      if (!e.target.matches("[data-text]")) return;
+      const n = e.target.value.trim().length, tag = e.target.parentElement.querySelector("[data-len]");
+      tag.textContent = lenText(n); tag.classList.toggle("over", n > MAX_LINE);
+    });
     $("#addline").onclick = () => {
       const n = $$(".line").length;
       $("#lines").insertAdjacentHTML("beforeend", lineRow(n, null));
@@ -1091,6 +1136,7 @@
         lines: $$(".line").map((r) => ({ speaker: $("[data-speaker]", r).value, text: $("[data-text]", r).value, emoter: $("[data-emoter]", r).value, emote: $("[data-emote]", r).value })),
         comments: $("#comments").value,
         background: $("#bgsel").value,
+        status: $("[name=status]:checked").value,
         was: existing ? { stage: existing.stage, phase: existing.phase } : null,
       };
       try {
