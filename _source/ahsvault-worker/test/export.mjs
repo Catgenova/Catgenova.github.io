@@ -103,4 +103,17 @@ const m4 = (await call("GET", "/export/manifest", { headers: { "X-Export-Key": K
 assert.deepEqual(m4.characters.map((c) => [c.id, c.name]), [["c001", "Aniani"], ["c003", "Tanner"]]);
 assert.deepEqual(m4.kits.map((k) => k.char), ["c001"]);
 assert.equal((await call("DELETE", "/api/characters/c002?name=Coral", { token })).status, 404);
+
+// Renumbering a hero: the name must match and the number be free; the row, kit and Drive files follow.
+assert.equal((await call("POST", "/api/characters/c001/renumber", { token, body: { to: "c201", name: "Tanner" } })).status, 400, "wrong name refused");
+assert.equal((await call("POST", "/api/characters/c001/renumber", { token, body: { to: "c003", name: "Aniani" } })).status, 409, "taken");
+assert.equal((await call("POST", "/api/characters/c001/renumber", { token, body: { to: "201", name: "Aniani" } })).status, 400, "bad number");
+const ren = await call("POST", "/api/characters/c001/renumber", { token, body: { to: "c201", name: "Aniani" } });
+assert.equal(ren.status, 200); assert.equal(ren.body.kit, true); assert.ok(ren.body.files > 0, "Drive files re-tagged");
+const m5 = (await call("GET", "/export/manifest", { headers: { "X-Export-Key": KEY } })).body;
+assert.deepEqual(m5.characters.map((c) => [c.id, c.name]), [["c201", "Aniani"], ["c003", "Tanner"]]);
+assert.deepEqual(m5.kits.map((k) => k.char), ["c201"]);
+assert.ok(m5.assets.length && m5.assets.every((a) => a.char === "c201"), "assets follow");
+const st2 = (await call("GET", "/api/state", { token })).body;
+assert.ok(st2.assets.every((a) => a.char === "c201" && !a.name.startsWith("c001_")), "files renamed");
 console.log("all passed");

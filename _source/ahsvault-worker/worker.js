@@ -35,6 +35,7 @@
 //        Both need the header X-Export-Key: <UNITY_EXPORT_KEY>, and are off (404) until
 //        that secret is set.
 //   DELETE /api/characters/<id>?name=<name>  delete a hero's Characters and Kits rows (art in Drive stays)
+//   POST /api/characters/<id>/renumber  { to: "c201", name } give a hero a new vault number (rows, kit, tasks, Drive)
 //   PUT  /api/kits/<charId>         { kit, power, powerMax, rubric } -> save that hero's kit
 //   GET  /api/storymap              the Storymap board (storymap.json in Drive)
 //   POST /api/storymap              { items: [...], comments: [...] } merged item by item
@@ -54,7 +55,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-06 delete hero";
+const BUILD = "2026-12-06 renumber hero";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -182,6 +183,9 @@ async function route(request, env, url) {
   }
   if (parts[0] === "characters" && parts.length === 2 && method === "PUT") {
     return json(await updateCharacter(g, parts[1], await request.json()));
+  }
+  if (parts[0] === "characters" && parts.length === 3 && parts[2] === "renumber" && method === "POST") {
+    return json(await renumberCharacter(g, parts[1], await request.json()));
   }
   if (parts[0] === "characters" && parts.length === 2 && method === "DELETE") {
     return json(await deleteCharacter(g, parts[1], url.searchParams.get("name")));
@@ -734,6 +738,35 @@ async function deleteCharacter(g, id, name) {
   await logChange(g, { area: "Characters", action: "deleted", target: id,
     summary: `Deleted ${c.name} (${id}, ${c.stars}★ ${c.element}${c.sect ? ", " + c.sect : ""})${kit ? " and its kit" : ""}; art in Drive kept`, link: "#/" });
   return { ok: true, deleted: id, kit: !!kit };
+}
+
+// Gives a hero a new vault number. The name must be sent too, so a stale id can't move the wrong hero. Its Characters
+// row keeps its place; the Kits row and task cards follow; its Drive folder and files are renamed and re-tagged.
+async function renumberCharacter(g, id, body) {
+  const to = String((body || {}).to || "").trim();
+  if (!/^c\d{3,6}$/.test(to)) throw new HttpError(400, "the new number must look like c201");
+  const [data, kits, tasks] = await Promise.all([readAll(g), readKits(g), readTasks(g)]);
+  const idx = data.characters.findIndex((c) => c.id === id);
+  if (idx < 0) throw new HttpError(404, "no character " + id);
+  const old = data.characters[idx];
+  if (String(body.name || "").toLowerCase() !== old.name.toLowerCase()) throw new HttpError(400, "send the hero's name to confirm");
+  if (data.characters.some((c) => c.id === to)) throw new HttpError(409, to + " is already taken");
+  const c = { ...old, id: to, updated: now() };
+  const writes = [{ range: `Characters!A${idx + 2}:J${idx + 2}`, values: [charToRow(c)] }];
+  const kit = kits.find((k) => k.char === id);
+  if (kit) writes.push({ range: `Kits!A${kit.row}`, values: [[to]] });
+  for (const t of tasks.filter((t) => t.char === id)) writes.push({ range: `Tasks!B${t.row}`, values: [[to]] });
+  await g.sheetsUpdate(writes);
+  const oldBase = fileBase(old), newBase = fileBase(c);
+  const files = await g.listFiles(`appProperties has { key='char' and value='${id}' } and trashed=false`);
+  for (const f of files) {
+    const meta = { appProperties: { ...(f.appProperties || {}), char: to } };
+    if (f.name.startsWith(oldBase)) meta.name = newBase + f.name.slice(oldBase.length);
+    await g.patchFile(f.id, meta);
+  }
+  await logChange(g, { area: "Characters", action: "edited", target: to,
+    summary: `Renumbered ${old.name}: ${id} → ${to}${kit ? " (with its kit)" : ""}`, link: `#/c/${to}` });
+  return { character: c, files: files.length, kit: !!kit };
 }
 
 async function updateCharacter(g, id, input) {
