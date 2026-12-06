@@ -69,6 +69,7 @@
     hitsTaken: 1.2,      // hits a hero takes per turn of its own
     critRate: 0.2,       // typical crit chance (what +crit damage multiplies)
     critMult: 0.5,       // a crit adds +50% damage
+    setupOdds: 0.35,     // how often a target is already frozen or DEF-down when a payoff (pressure) checks
     statusPressure: 30,  // PP of buffs/debuffs thrown at one hero per turn (what accuracy and resistance move)
     horizon: 6,          // own turns left in a fight, on average (for permanent effects)
     maxGoal: 2,          // a fully levelled kit's target is this × its level-1 target (5★: 130 → 260)
@@ -97,6 +98,7 @@
     "all-allies": { label: "All allies", side: "ally", n: 7, w: () => aoe(7) },
     "dead-ally": { label: "A fallen ally", side: "ally", n: 1, w: () => 1 },
     enemy: { label: "One enemy", side: "enemy", n: 1, w: () => 1 },
+    "biggest-enemy": { label: "Enemy with the most max HP", side: "enemy", n: 1, w: () => 1 },
     "front-enemies": { label: "Enemy front row", side: "enemy", n: 3, w: () => aoe(3) },
     "back-enemies": { label: "Enemy back row", side: "enemy", n: 2, w: () => aoe(2) + 0.1 },
     "enemy-row": { label: "One enemy row", side: "enemy", n: 3, w: () => aoe(3) },
@@ -455,6 +457,14 @@
       params: [P("slot", "skill 1–3", 1, 1, 3)],
       value: () => 0, // priced in rawKit: that skill's one-ally effects, again at the AoE decay
       text: (p) => `skill ${p.slot}'s one-ally effects also reach the lowest-HP ally` },
+    { id: "pressure", cat: "stat", game: "pressure (Unity: Tide)", label: "Stat: more max-HP damage to a frozen or DEF-down target",
+      params: [P("amt", "% more", 50, 5, 200, 5)],
+      value: () => 0, // priced in rawKit: the kit's max-HP damage × amt × how often a target is set up
+      text: (p) => `+${p.amt}% max-HP damage to a frozen or DEF-down target` },
+    { id: "hpLeech", cat: "stat", game: "hpLeech (Unity: Tide)", label: "Stat: heal a share of max-HP damage dealt",
+      params: [P("amt", "% healed", 20, 5, 100, 5)],
+      value: () => 0, // priced in rawKit: the kit's max-HP damage × amt, at the assist rate
+      text: (p) => `heals ${p.amt}% of the max-HP damage it deals` },
     { id: "statHealTaken", cat: "stat", game: "healTakenAdd", label: "Stat: +healing received", params: [P("amt", "% more healing", 30, 1, 100)],
       value: (p) => pct(p.amt) * 30, text: (p) => `+${p.amt}% healing received` },
 
@@ -721,6 +731,15 @@
       if (!sk || !sks) return;
       const ally = (sk.effects || []).reduce((n, ef, j) => n + (ef.target === "ally" && sks.effects[j] ? sks.effects[j].pp : 0), 0);
       sc.effects[i].pp = ally * sks.share * K.aoeDecay;
+    });
+    // pressure and hpLeech: priced off the kit's max-HP damage per turn (damageTargetHp across its skills).
+    const hpDmg = slots.reduce((n, s) => { const sk = kit.skills && kit.skills[s], sks = skills[s]; if (!sk || !sks) return n;
+      return n + (sk.effects || []).reduce((m, ef, j) => m + (ef.attr === "damageTargetHp" && !ef.locked && sks.effects[j] ? sks.effects[j].pp : 0), 0) * sks.share; }, 0);
+    for (const [part, sc] of [[kit.passive, passive], [kit.positional, positional]]) ((part && part.effects) || []).forEach((e, i) => {
+      if (e.locked || !sc.effects[i]) return;
+      const amt = pct(Number((e.params || {}).amt) || 0);
+      if (e.attr === "pressure") sc.effects[i].pp = hpDmg * amt * K.setupOdds;
+      if (e.attr === "hpLeech") sc.effects[i].pp = hpDmg * amt * K.assist;
     });
     // Per turn: each effect at the part's rate, or at its own event's rate.
     const perTurnOf = (sc, rate, occ) => sc.effects.reduce((n, x) => n + x.pp * (x.event !== undefined ? x.event * occ : rate), 0);
