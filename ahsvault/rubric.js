@@ -172,6 +172,8 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
+  // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
+  const condOf = (c) => (typeof c === "string" && c.startsWith("ally:") ? { label: "Named ally in the party", up: CONDITIONS["ally-in-party"].up } : CONDITIONS[c]);
 
   // ------------------------------------------------------------------ attributes
   // value(p) → PP per cast on ONE target, before targeting, condition and chance.
@@ -457,6 +459,10 @@
       params: [P("slot", "skill 1–3", 1, 1, 3)],
       value: () => 0, // priced in rawKit: that skill's one-ally effects, again at the AoE decay
       text: (p) => `skill ${p.slot}'s one-ally effects also reach the lowest-HP ally` },
+    { id: "defDownChance", cat: "stat", game: "defDownChance (Unity: Andrew)", label: "Stat: more chance on its skills' DEF-downs",
+      params: [P("amt", "points more chance", 20, 5, 100, 5)],
+      value: () => 0, // priced in rawKit: each skill DEF-down's value at the extra chance, × its usage, × the condition
+      text: (p) => `+${p.amt}% chance on its skills' DEF-downs` },
     { id: "pressure", cat: "stat", game: "pressure (Unity: Tide)", label: "Stat: more max-HP damage to a frozen or DEF-down target",
       params: [P("amt", "% more", 50, 5, 200, 5)],
       value: () => 0, // priced in rawKit: the kit's max-HP damage × amt × how often a target is set up
@@ -539,7 +545,7 @@
     const tgt = TARGETS[e.target] || TARGETS[attr.cat === "damage" || attr.cat === "debuff" || attr.cat === "control" ? "enemy" : "self"];
     let w = tgt.w();
     if ((attr.multiOverheal || (attr.counts && (SCALES[e.scale] || {}).heal)) && tgt.n > 1) w *= K.overheal;
-    const cdef = CONDITIONS[e.condition] || CONDITIONS.always;
+    const cdef = condOf(e.condition) || CONDITIONS.always;
     const cond = cdef.up, event = cdef.event ? TRIGGERS[cdef.event].rate : undefined;
     const chance = attr.chance ? (e.chance === undefined || e.chance === "" ? 100 : Number(e.chance)) / 100 * K.accuracy : 1;
     if (e.locked) return { pp: 0, base, w, cond, chance, event, plain: attr.text(p), text: `${attr.text(p)} (unlocks at level ${e.locked})`, cat: attr.cat, locked: e.locked };
@@ -699,7 +705,7 @@
       const r = list.find((x) => x.id === e.res);
       if (!r) continue;
       const amt = Number(paramsOf(a, e.params).amt) || 0;
-      const c = CONDITIONS[e.condition] || CONDITIONS.always;
+      const c = condOf(e.condition) || CONDITIONS.always;
       // An event fires at its own rate (passives and positionals only).
       r.fromEffects[a.resource] += amt * (c.event ? TRIGGERS[c.event].rate * evOcc : rate * c.up);
     }
@@ -740,6 +746,15 @@
       const amt = pct(Number((e.params || {}).amt) || 0);
       if (e.attr === "pressure") sc.effects[i].pp = hpDmg * amt * K.setupOdds;
       if (e.attr === "hpLeech") sc.effects[i].pp = hpDmg * amt * K.assist;
+    });
+    // defDownChance: every skill DEF-down gains the extra chance (to 100%), × the skill's usage, × the part's condition.
+    for (const [part, sc] of [[kit.passive, passive], [kit.positional, positional]]) ((part && part.effects) || []).forEach((e, i) => {
+      if (e.attr !== "defDownChance" || e.locked || !sc.effects[i]) return;
+      const add = Number((e.params || {}).amt) || 0, up = (condOf(e.condition) || CONDITIONS.always).up;
+      sc.effects[i].pp = slots.reduce((n, s) => { const sk = kit.skills && kit.skills[s], sks = skills[s]; if (!sk || !sks) return n;
+        return n + (sk.effects || []).reduce((m, ef, j) => { const ch = chanceOf(ef);
+          if (ef.attr !== "debuffDef" || ef.locked || !sks.effects[j] || ch <= 0) return m;
+          return m + sks.effects[j].pp * (Math.min(100, ch + add) - ch) / ch; }, 0) * sks.share; }, 0) * up;
     });
     // Per turn: each effect at the part's rate, or at its own event's rate.
     const perTurnOf = (sc, rate, occ) => sc.effects.reduce((n, x) => n + x.pp * (x.event !== undefined ? x.event * occ : rate), 0);
@@ -853,7 +868,7 @@
     const a = ATTR[e.attr];
     if (!a) return "";
     const sc = scoreEffect({ ...e, locked: undefined }, ctx);
-    const c = CONDITIONS[e.condition] || CONDITIONS.always;
+    const c = condOf(e.condition) || CONDITIONS.always;
     const t = TARGETS[e.target];
     const who = !t || a.resource ? "" : t.side === "ally" && t.n === 1 && e.target === "self" ? " (self)" : ` (${t.label.toLowerCase()})`;
     const chance = a.chance ? ` · ${Math.round(chanceOf(e))}% chance` : "";
