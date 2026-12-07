@@ -182,7 +182,7 @@ select { background-color: var(--well); }
 /* Every sect as a row of its heroes, largest first, each at its in-game size on one baseline (vault.js sectRows). */
 .ab-sect { flex: 1 1 820px; max-width: 980px; min-width: 0; background: var(--side); border-left: 1px solid var(--line); display: flex; flex-direction: column; }
 .lu-sect + .lu-sect { border-top: 1px solid var(--line); }
-.lineup { display: flex; align-items: stretch; justify-content: center; gap: 10px; padding: 14px 14px 8px; overflow: hidden; place-items: initial; }
+.lineup { display: flex; align-items: stretch; justify-content: flex-start; gap: 10px; padding: 14px 14px 8px; overflow: hidden; place-items: initial; }
 .lineup::before { display: none; }
 .lu { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 4px; border: 0; background: none; padding: 4px 0; border-radius: 3px; color: var(--ink); }
 .lu:hover { background: rgba(255, 255, 255, .05); }
