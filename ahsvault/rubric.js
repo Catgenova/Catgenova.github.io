@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-11-30.9";
+  const VERSION = "2026-12-06.1";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -56,6 +56,7 @@
     overheal: 0.8,       // heals on several allies partly overheal
     shieldDecay: 0.85,   // shields can expire unused
     aoeDecay: 0.5,       // each extra body hit is worth half the first
+    oiledShare: 0.6,     // the share of an oilJump's rolls that find an Oilslicked enemy to jump to (Firetroupe oils a lot)
     occupancy: 0.9,      // a positional only works in its position
     offRow: 0.5,         // …and half as often when that isn't the hero's own row
     band: 0.06,          // ± around the star target
@@ -221,6 +222,10 @@
     { id: "bounce", cat: "damage", game: "bounce, chain", label: "Bouncing hit", params: [P("mult", "% ATK per hit", 140, 10, 400, 10), P("hop", "% chance to hop again", 75, 10, 90, 5)],
       value: (p) => { const hits = 1 / (1 - pct(p.hop)); return K.hit * pct(p.mult) * aoe(hits); },
       text: (p) => `${p.mult}% ATK, then ${p.hop}% to hop to another enemy (≈${n1(1 / (1 - pct(p.hop)))} hits)` },
+    // Unity (Lucian): jumps only to Oilslicked enemies, so about half the hops find a target.
+    { id: "oilJump", cat: "damage", game: "oilJump (Unity: Lucian)", label: "Hit that jumps between Oilslicked enemies", params: [P("mult", "% ATK per hit", 120, 10, 400, 10), P("hop", "% chance to jump again", 25, 5, 90, 5)],
+      value: (p) => { const h = pct(p.hop) * K.oiledShare; return K.hit * pct(p.mult) * aoe(1 / (1 - h)); },
+      text: (p) => `${p.mult}% ATK, then ${p.hop}% to jump to another Oilslicked enemy, again and again` },
     { id: "spendBank", cat: "damage", game: "spendPouch", label: "Release a stored bank of damage", params: [P("cap", "% caster max HP banked (cap)", 12.5, 1, 40, 0.5), P("fill", "% full when spent", 80, 10, 100, 5)],
       value: (p) => K.hit * pct(p.cap * p.fill / 100) * K.hpPerAtk, text: (p) => `spend a bank of up to ${p.cap}% max HP (≈${p.fill}% full) as one hit` },
     // A hit that scales with a counter the hero keeps (mirrors, notes, stacks).
