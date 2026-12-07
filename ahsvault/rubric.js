@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.9";
+  const VERSION = "2026-12-07.10";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -154,6 +154,8 @@
     "target-bleeding": { label: "Target is Bleeding", up: 0.4 },
     "target-marked": { label: "Target is marked", up: 0.4 },
     "self-hunter": { label: "Caster is hunting (has Hunter)", up: 0.5 },
+    "target-has-behind": { label: "An enemy stands behind the target", up: 0.5 },
+    "target-def-down": { label: "Target has DEF down", up: 0.4 },
     "target-ablaze": { label: "Target has 3+ burns", up: 0.3 },
     "target-front": { label: "Target stands in the front row", up: 0.65 },
     "target-center": { label: "Target stands on the center hex", up: 0.17 },
@@ -211,6 +213,8 @@
     "ally-pack-strike": { label: "When any ally joins a Pack Strike", rate: 1.2 },
     "prey-falls": { label: "When its prey (the enemy it marked) falls", rate: 0.12 },
     "marked-dies": { label: "When a marked enemy falls", rate: 0.15 },
+    "gores": { label: "When it gores through", rate: 0.5 },
+    "ally-gores": { label: "When any ally gores through", rate: 1.0 },
     "fire-spreads": { label: "When it spreads the fire", rate: 0.7 },
   };
 
@@ -225,7 +229,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls",
+    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -313,6 +317,10 @@
     { id: "missingHp", cat: "rider", game: "Franz, Shrike, Ike (missing-HP scaling)", label: "Rider: × damage by missing HP",
       params: [P("k", "% more at 0 HP", 30, 5, 200, 5), P("missing", "% HP missing on average", 40, 5, 90, 5), P("hit", "% ATK of the hit it rides", 100, 10, 1000, 10)],
       value: (p) => K.hit * pct(p.hit) * pct(p.k) * pct(p.missing), text: (p) => `up to +${p.k}% damage as HP runs out (≈${p.missing}% missing) on a ${p.hit}% ATK hit` },
+    // Gore Through (Unity: Fellhorn): share% of the hit's damage carries into the enemy behind the target (all of it on a kill);
+    // about half of single targets have someone behind them.
+    { id: "goreThrough", cat: "rider", game: "goreThrough (Unity: Fellhorn)", label: "Rider: gores through into the enemy behind", params: [P("share", "% of the damage carried", 50, 10, 100, 5), P("hit", "% ATK of the hit it rides", 100, 10, 1000, 10)],
+      value: (p) => K.hit * pct(p.hit) * pct(p.share) * 0.5, text: (p) => `gores through: ${p.share}% of a ${p.hit}% ATK hit into the enemy behind (all of it on a kill)` },
     { id: "shatter", cat: "rider", game: "shatter (Unity: Chiseldrake)", label: "Rider: Shatter (+% per Crack, spends them)",
       params: [P("per", "% damage per Crack", 20, 5, 60, 5), P("hit", "% ATK of the hit it rides", 100, 10, 1000, 10)],
       value: (p) => K.hit * pct(p.hit) * pct(p.per) * K.shatterCracks * 0.8, // the Cracks it spends were still worth something
