@@ -137,6 +137,8 @@ await step("validation: bad element / class / stars / stage rejected", async () 
   assert.equal((await post({ name: "" })).status, 400);
   const sc = await fetch(W + "/api/scenes", { method: "PUT", headers: h, body: JSON.stringify({ stage: "1/1", phase: "pre" }) });
   assert.equal(sc.status, 400);
+  const sc2 = await fetch(W + "/api/scenes", { method: "PUT", headers: h, body: JSON.stringify({ stage: "abcd1-1", phase: "pre" }) });
+  assert.equal(sc2.status, 400, "at most 3 letters before the number");
 });
 
 // ---------------------------------------------------------------- in the page
@@ -572,6 +574,30 @@ await step("delete a scene", async () => {
   await page.click("#confirm button[value=ok]");
   await page.waitForSelector("h1:has-text('Battle narration')");
   assert.deepEqual(google.tab("Scenes").slice(1).filter((r) => r[0]).map((r) => r[0] + r[1]), ["1-1pre", "1-1post", "10-1pre"]);
+});
+
+await step("a character story: the Character picker fills in its c#, and it sorts after the campaign", async () => {
+  await page.goto("http://localhost:8080/ahsvault/#/scene/new");
+  assert.equal(await page.isHidden("#storycharfield"), true, "Campaign: no character picker");
+  await page.selectOption("#storykind", "character");
+  assert.equal(await page.isHidden("#storycharfield"), false);
+  await page.selectOption("#storychar", { label: "Mira (c2)" });
+  assert.equal(await page.inputValue("#stage"), "c2-1", "the hero's c# and chapter 1");
+  await page.fill("#stage", "C1-3");
+  await page.dispatchEvent("#stage", "input");
+  assert.equal(await page.inputValue("#storychar"), "1", "typing a c# picks its hero");
+  await page.selectOption("#storychar", { label: "Mira (c2)" });
+  assert.equal(await page.inputValue("#stage"), "c2-3", "switching hero keeps the chapter");
+  await page.selectOption("[data-slot='L1']", "Mira");
+  await page.locator("[data-speaker]").nth(0).selectOption("Mira");
+  await page.locator("[data-text]").nth(0).fill("Before the tide, there was a girl.");
+  await page.click("button:has-text('Save to Sheet')");
+  await page.waitForSelector("h1:has-text('Stage c2-3')");
+  assert.equal(await page.inputValue("#storykind"), "character", "it opens as a character story");
+  assert.equal(await page.inputValue("#storychar"), "2");
+  assert.deepEqual(google.tab("Scenes").slice(1).filter((r) => r[0]).map((r) => r[0] + r[1]), ["1-1pre", "1-1post", "10-1pre", "c2-3pre"]);
+  await page.click("nav >> text=Narration");
+  await page.waitForSelector("td:has-text(\"Mira's story\")");
 });
 
 await step("character list", async () => {

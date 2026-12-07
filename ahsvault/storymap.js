@@ -68,7 +68,12 @@
   const esc = (s) => String(s === undefined || s === null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const slug = (s) => String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 40) || "x";
   const rid = (p) => p + ":" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  const stageKey = (s) => String(s).split("-").map((p) => String(Number(p) || 0).padStart(4, "0")).join("-");
+  const stageKey = (stage) => {
+    // Campaign stages (1-1) first, then character stories (c1-1: hero c001's first) by prefix, hero and chapter.
+    const m = String(stage).match(/^([a-z]*)(\d+)-(\d+)$/i);
+    if (!m) return "9" + String(stage);
+    return (m[1] ? "1" + m[1].toLowerCase() : "0") + "-" + m[2].padStart(4, "0") + "-" + m[3].padStart(4, "0");
+  };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const short = (email) => String(email || "").split("@")[0];
   function on(target, ev, fn, opts) { target.addEventListener(ev, fn, opts); cleanups.push(() => target.removeEventListener(ev, fn, opts)); }

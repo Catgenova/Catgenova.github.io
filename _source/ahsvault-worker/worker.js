@@ -930,7 +930,10 @@ async function getFile(g, fileId) {
 }
 
 function stageKey(stage) {
-  return String(stage).split("-").map((p) => String(Number(p) || 0).padStart(4, "0")).join("-");
+  // Campaign stages (1-1) first, then character stories (c1-1: hero c001's first) by prefix, hero and chapter.
+  const m = String(stage).match(/^([a-z]*)(\d+)-(\d+)$/i);
+  if (!m) return "9" + String(stage);
+  return (m[1] ? "1" + m[1].toLowerCase() : "0") + "-" + m[2].padStart(4, "0") + "-" + m[3].padStart(4, "0");
 }
 
 function sortNarration(scenes, lines) {
@@ -956,8 +959,9 @@ async function writeNarration(g, scenes, lines, before) {
 }
 
 function cleanStage(stage) {
-  const s = String(stage || "").trim();
-  if (!/^\d{1,3}-\d{1,3}$/.test(s)) throw new HttpError(400, "stage looks like 1-1 or 3-2");
+  // A campaign stage (1-1), or a story with a letter prefix: c1-1 is hero c001's first chapter.
+  const s = String(stage || "").trim().toLowerCase();
+  if (!/^[a-z]{0,3}\d{1,3}-\d{1,3}$/.test(s)) throw new HttpError(400, "stage looks like 1-1 or 3-2, or c1-1 for a character story");
   return s;
 }
 

@@ -996,7 +996,17 @@
 
   // ------------------------------------------------------------ narration
 
-  function stageKey(s) { return String(s).split("-").map((p) => String(Number(p) || 0).padStart(4, "0")).join("-"); }
+  function stageKey(stage) {
+    // Campaign stages (1-1) first, then character stories (c1-1: hero c001's first) by prefix, hero and chapter.
+    const m = String(stage).match(/^([a-z]*)(\d+)-(\d+)$/i);
+    if (!m) return "9" + String(stage);
+    return (m[1] ? "1" + m[1].toLowerCase() : "0") + "-" + m[2].padStart(4, "0") + "-" + m[3].padStart(4, "0");
+  }
+  // A character story's hero: "c1-1" is hero c001's. Null for a campaign stage.
+  const storyHero = (stage) => {
+    const m = String(stage || "").match(/^c(\d+)-/i);
+    return m ? state.characters.find((c) => idNum(c.id) === Number(m[1])) || null : null;
+  };
 
   function scenesView() {
     const stages = [...new Set(state.scenes.map((s) => s.stage))].sort((a, b) => (stageKey(a) < stageKey(b) ? -1 : 1));
@@ -1017,7 +1027,8 @@
         <thead><tr><th>Stage</th><th>Pre-battle</th><th>Post-battle</th><th>Cast</th></tr></thead>
         <tbody>${stages.map((st) => {
           const cast = [...new Set(state.scenes.filter((s) => s.stage === st).flatMap((s) => Object.values(s.slots)).filter(Boolean))];
-          return `<tr><td><b>${esc(st)}</b></td><td>${cellHTML(st, "pre")}</td><td>${cellHTML(st, "post")}</td><td class="small muted">${esc(cast.join(", "))}</td></tr>`;
+          const hero = storyHero(st);
+          return `<tr><td><b>${esc(st)}</b>${hero ? ` <span class="small muted">${esc(hero.name)}'s story</span>` : ""}</td><td>${cellHTML(st, "pre")}</td><td>${cellHTML(st, "post")}</td><td class="small muted">${esc(cast.join(", "))}</td></tr>`;
         }).join("")}</tbody></table></div>` :
         `<div class="panel center pad muted">No scenes yet. Each stage can have a pre-battle and a post-battle scene; neither is required.</div>`}`;
     for (const a of $$("[data-newstage]")) a.onclick = (e) => { e.preventDefault(); pendingStage = a.dataset.newstage; location.hash = `#/scene/new/${a.dataset.phase}`; };
@@ -1049,7 +1060,12 @@
         ${existing ? `<span class="spacer"></span><a class="btn" href="#/map/stage/${encodeURIComponent(sc.stage)}">On Storymap</a>` : ""}</div>
       <form class="panel" id="sform" style="max-width:860px">
         <div class="row" style="align-items:flex-end">
-          <div class="field" style="width:140px"><label for="stage">Stage</label><input id="stage" required placeholder="1-1" pattern="\\d{1,3}-\\d{1,3}" value="${esc(sc.stage)}" autocomplete="off"></div>
+          <div class="field"><label for="storykind">Story</label><select id="storykind" title="A campaign stage, or a hero's own story">
+            <option value="campaign">Campaign</option><option value="character"${/^[a-z]/i.test(sc.stage || "") ? " selected" : ""}>Character</option></select></div>
+          <div class="field" id="storycharfield" hidden><label for="storychar">Character</label><select id="storychar" title="Fills in the stage's c# for this hero">
+            <option value="">Choose…</option>${[...state.characters].sort((a, b) => a.name.localeCompare(b.name))
+              .map((c) => `<option value="${idNum(c.id)}"${storyHero(sc.stage) === c ? " selected" : ""}>${esc(c.name)} (c${idNum(c.id)})</option>`).join("")}</select></div>
+          <div class="field" style="width:140px"><label for="stage">Stage</label><input id="stage" required placeholder="1-1" pattern="[A-Za-z]{0,3}\\d{1,3}-\\d{1,3}" title="1-1 for a campaign stage, c1-1 for a character story" value="${esc(sc.stage)}" autocomplete="off"></div>
           <div class="field"><label>When</label><div class="seg">
             <label><input type="radio" name="phase" value="pre" ${sc.phase === "pre" ? "checked" : ""}>Pre-battle</label>
             <label><input type="radio" name="phase" value="post" ${sc.phase === "post" ? "checked" : ""}>Post-battle</label></div></div>
@@ -1108,9 +1124,41 @@
     };
     if (!existing && !sc.stage) $("#stage").focus();
 
+    // Campaign or Character: a character story's stage is c<hero number>-<chapter>; picking the hero fills in its c#.
+    const storyKind = () => {
+      const hero = $("#storykind").value === "character";
+      $("#storycharfield").hidden = !hero;
+      $("#stage").placeholder = hero ? "c1-1" : "1-1";
+    };
+    storyKind();
+    $("#storykind").onchange = () => {
+      storyKind();
+      if ($("#storykind").value === "campaign" && /^[a-z]/i.test($("#stage").value)) { $("#stage").value = ""; $("#storychar").value = ""; }
+      ($("#storykind").value === "character" ? $("#storychar") : $("#stage")).focus();
+      $("#stage").dispatchEvent(new Event("input"));
+    };
+    $("#storychar").onchange = () => {
+      const n = $("#storychar").value;
+      if (!n) return;
+      const box = $("#stage");
+      const chapter = (box.value.match(/-(\d+)$/) || [])[1] || "1";
+      box.value = `c${n}-${chapter}`;
+      box.dispatchEvent(new Event("input"));
+      box.focus();
+      box.setSelectionRange(box.value.indexOf("-") + 1, box.value.length);
+    };
+    // Typing a c# code picks its hero (and the Character story) the other way round.
+    $("#stage").addEventListener("input", () => {
+      const v = $("#stage").value.trim();
+      if (!/^[a-z]/i.test(v)) return;
+      if ($("#storykind").value !== "character") { $("#storykind").value = "character"; storyKind(); }
+      const hero = storyHero(v);
+      if (hero) $("#storychar").value = String(idNum(hero.id));
+    });
+
     // The scene as the form holds it now, saved or not: what Preview plays.
     const current = () => ({
-      stage: $("#stage").value.trim(), phase: $("[name=phase]:checked").value,
+      stage: $("#stage").value.trim().toLowerCase(), phase: $("[name=phase]:checked").value,
       slots: Object.fromEntries(SCENE_SLOTS.map((k) => [k, $(`[data-slot="${k}"]`).value])),
       lines: $$(".line").map((r) => ({ speaker: $("[data-speaker]", r).value, text: $("[data-text]", r).value.trim(), emoter: $("[data-emoter]", r).value, emote: $("[data-emote]", r).value }))
         .filter((l) => l.text),
@@ -1141,7 +1189,7 @@
       e.preventDefault();
       const btn = e.submitter; btn.disabled = true;
       const body = {
-        stage: $("#stage").value.trim(),
+        stage: $("#stage").value.trim().toLowerCase(),
         phase: $("[name=phase]:checked").value,
         slots: Object.fromEntries(SCENE_SLOTS.map((k) => [k, $(`[data-slot="${k}"]`).value])),
         lines: $$(".line").map((r) => ({ speaker: $("[data-speaker]", r).value, text: $("[data-text]", r).value, emoter: $("[data-emoter]", r).value, emote: $("[data-emote]", r).value })),
