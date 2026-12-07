@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.12";
+  const VERSION = "2026-12-07.13";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -69,6 +69,9 @@
     crackDef: 5,         // % DEF one Crack takes (Chiseldrake), for 3 turns, up to 5
     crackTurns: 3,
     shatterCracks: 2.5,  // Cracks a Shatter typically finds on its target
+    hexLands: 1.0,       // other debuffs landing on a Hexed enemy per turn, each a bite (Nightbane)
+    hexHaunt: 0.2,       // the share of a hex that lives again by haunting the next enemy
+    curseTurnPP: 7,      // one more turn on every debuff a hero lands (Vex)
     raiseOdds: 0.6,      // how often a raise finds an enemy corpse (Hollowbone); none in boss fights
     sleepHold: 0.6,      // a sleep is worth this share of a stun: any direct hit ends it early
     dozeCost: 0.5,       // a turn the hero sleeps through itself, as a share of a turn (it's often woken early, and Darksleep pays for it)     // the share of an oilJump's rolls that find an Oilslicked enemy to jump to (Firetroupe oils a lot)
@@ -113,6 +116,8 @@
     "front-allies": { label: "Front-row allies", side: "ally", n: 3, w: () => aoe(3) },
     "all-allies": { label: "All allies", side: "ally", n: 7, w: () => aoe(7) },
     "dead-ally": { label: "A fallen ally", side: "ally", n: 1, w: () => 1 },
+    "readiest-ally": { label: "The readiest other ally (most turn meter)", side: "ally", n: 1, w: () => 1 },
+    "most-debuffed-enemy": { label: "The most-debuffed enemy", side: "enemy", n: 1, w: () => 1.1 },
     "raised-dead": { label: "Its raised dead (Hollowbone)", side: "ally", n: 1, w: () => 0.5 },
     enemy: { label: "One enemy", side: "enemy", n: 1, w: () => 1 },
     "biggest-enemy": { label: "Enemy with the most max HP", side: "enemy", n: 1, w: () => 1 },
@@ -152,6 +157,9 @@
     "shattered-3": { label: "This skill's Shatter spent 3+ Cracks", up: 0.35 },
     "flood-high": { label: "The side's Flood is 50 or more", up: 0.4 },
     "target-tithed": { label: "Target is Tithed", up: 0.45 },
+    "target-hexed": { label: "Target is Hexed", up: 0.4 },
+    "target-stunned": { label: "Target is stunned", up: 0.25 },
+    "target-debuffs-2": { label: "Target has 2+ debuffs", up: 0.4 },
     "hunger-full": { label: "Its Hunger is full (5)", up: 0.3 },
     "target-bleeding": { label: "Target is Bleeding", up: 0.4 },
     "target-marked": { label: "Target is marked", up: 0.4 },
@@ -213,6 +221,8 @@
     "crit": { label: "When it lands a crit", rate: 0.3 },
     "inundation": { label: "When its side's Inundation hits", rate: 0.15 },
     "tithed-dies": { label: "When a Tithed enemy falls", rate: 0.12 },
+    "hex-bites": { label: "When its hex bites", rate: 0.5 },
+    "hex-haunts": { label: "When its hex haunts a new enemy", rate: 0.1 },
     "devours": { label: "When it Devours", rate: 0.15 },
     "ally-devours": { label: "When any ally Devours", rate: 0.4 },
     "pack-strike": { label: "When it joins a Pack Strike", rate: 0.4 },
@@ -235,7 +245,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
+    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "hex-bites": "Caster's hex bites", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -422,6 +432,11 @@
       value: (p) => p.amt * K.floodPP, text: (p) => `+${p.amt} Flood` },
     { id: "inundate", cat: "heal", game: "inundate (Unity: Nymara)", label: "The Inundation now (stronger per 10 Flood)", params: [],
       value: () => K.inundation * (1 + K.floodTypical / 100) - K.floodTypical * K.floodPP, text: () => "the Inundation now, ×(1 + Flood/100), emptying the Flood" },
+    // Hexed (Unity: Nightbane): each other debuff that lands on it bites for a share of the hexer's ATK (no DEF, no crit);
+    // when it falls, the hex haunts the most-debuffed enemy left.
+    { id: "hex", cat: "debuff", game: "hex (Unity: Nightbane)", label: "Hexed (bites when other debuffs land; haunts on death)", params: [P("bite", "% of the hexer's ATK a bite", 20, 5, 60, 5), TURNS(2, 4)],
+      chance: true, value: (p) => p.turns * K.hexLands * K.hit * pct(p.bite) * (1 + K.hexHaunt),
+      text: (p) => `Hexed ${turnsTxt(p.turns)} (each debuff after it bites for ${p.bite}% ATK; it haunts the next enemy when it falls)` },
     // Tithed (Unity: Tithegnaw): 10% of the damage it takes heals the attacker's most hurt ally; its death pays the attacker's side 10% meter.
     { id: "tithed", cat: "debuff", game: "tithed (Unity: Tithegnaw)", label: "Tithed (its damage heals your side, its death pays meter)", params: [TURNS(2, 4)],
       chance: true, value: (p) => p.turns * (healPP(K.titheShare * K.focus * K.allyTurn * K.hpPerAtk / 100 * 0.6) + K.titheKill / 2 * 7 * 10 * K.tempoCap),
@@ -587,6 +602,10 @@
       value: (p) => pct(p.amt) * K.statusPressure, text: (p) => `+${p.amt}% accuracy` },
     { id: "statResist", cat: "stat", game: "resistanceAdd", label: "Stat: +resistance", params: [P("amt", "% resistance", 20, 1, 85)],
       value: (p) => pct(p.amt) * K.statusPressure, text: (p) => `+${p.amt}% resistance` },
+    { id: "statBonusVs", cat: "stat", game: "statBonusVs (Unity)", label: "Stat: +% damage while a condition holds (set it)", params: [P("amt", "% more damage", 15, 1, 60)],
+      value: (p) => pct(p.amt) * K.allyTurn, text: (p) => `+${p.amt}% damage` },
+    { id: "longerCurses", cat: "stat", game: "longerCurses (Unity: Vex)", label: "Its debuffs on enemies last longer", params: [P("amt", "turns longer", 1, 1, 3)],
+      value: (p) => p.amt * K.curseTurnPP, text: (p) => `its debuffs on enemies last ${plural(p.amt, "turn")} longer` },
     { id: "statIgnoreDef", cat: "stat", game: "defIgnoreAdd", label: "Stat: ignore % DEF", params: [P("amt", "% DEF ignored", 20, 1, 90)],
       value: (p) => pct(p.amt) * K.defBreak * K.allyTurn, text: (p) => `ignores ${p.amt}% DEF` },
     { id: "sleepwalk", cat: "stat", game: "sleepwalk (Unity: Catcher)", label: "Stat: acts while Asleep", params: [P("amt", "on", 1, 1, 1)],
@@ -657,6 +676,7 @@
     "cracked-enemies": { label: "Cracked enemies", per: "Cracked enemy", typical: 2 },
     "flood": { label: "The side's Flood, in tens", per: "10 Flood", typical: 4 },
     "tithed-enemies": { label: "Tithed enemies", per: "Tithed enemy", typical: 2 },
+    "hexed-enemies": { label: "Hexed enemies", per: "Hexed enemy", typical: 2 },
     "hunger": { label: "Its own Hunger", per: "Hunger", typical: 2.5 },
     "bleeding-enemies": { label: "Bleeding enemies", per: "Bleeding enemy", typical: 1.5 },
     "target-burns": { label: "Burns on the target", per: "burn on the target", typical: 1.5 },
