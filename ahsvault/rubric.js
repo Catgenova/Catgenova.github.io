@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.13";
+  const VERSION = "2026-12-07.14";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -69,6 +69,7 @@
     crackDef: 5,         // % DEF one Crack takes (Chiseldrake), for 3 turns, up to 5
     crackTurns: 3,
     shatterCracks: 2.5,  // Cracks a Shatter typically finds on its target
+    rekindleRise: 0.35,  // how often a Rekindle is spent on a lethal blow before it runs out (Phoenix Court)
     hexLands: 1.0,       // other debuffs landing on a Hexed enemy per turn, each a bite (Nightbane)
     hexHaunt: 0.2,       // the share of a hex that lives again by haunting the next enemy
     curseTurnPP: 7,      // one more turn on every debuff a hero lands (Vex)
@@ -158,6 +159,8 @@
     "flood-high": { label: "The side's Flood is 50 or more", up: 0.4 },
     "target-tithed": { label: "Target is Tithed", up: 0.45 },
     "target-hexed": { label: "Target is Hexed", up: 0.4 },
+    "target-rekindled": { label: "Target is Rekindled", up: 0.3 },
+    "caster-rekindled": { label: "Caster is Rekindled", up: 0.3 },
     "target-stunned": { label: "Target is stunned", up: 0.25 },
     "target-debuffs-2": { label: "Target has 2+ debuffs", up: 0.4 },
     "hunger-full": { label: "Its Hunger is full (5)", up: 0.3 },
@@ -222,6 +225,9 @@
     "inundation": { label: "When its side's Inundation hits", rate: 0.15 },
     "tithed-dies": { label: "When a Tithed enemy falls", rate: 0.12 },
     "hex-bites": { label: "When its hex bites", rate: 0.5 },
+    "rekindled": { label: "When it rises from a Rekindle", rate: 0.06 },
+    "ally-rekindled": { label: "When an ally rises from a Rekindle", rate: 0.15 },
+    "rekindle-fades": { label: "When its Rekindle runs out unused", rate: 0.15 },
     "hex-haunts": { label: "When its hex haunts a new enemy", rate: 0.1 },
     "devours": { label: "When it Devours", rate: 0.15 },
     "ally-devours": { label: "When any ally Devours", rate: 0.4 },
@@ -245,7 +251,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "hex-bites": "Caster's hex bites", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
+    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -373,6 +379,10 @@
       value: (p) => K.incomingTurn * 1.5 * (1 - Math.pow(0.4, p.turns)), text: (p) => `bubble: the next hit is swallowed whole, ${turnsTxt(p.turns)}` },
     { id: "revive", cat: "heal", game: "revive, eggBearer", label: "Revive", params: [P("pct", "% max HP restored", 30, 1, 100)],
       value: (p) => 150 + healPP(p.pct) * 0.5, text: (p) => `revive with ${p.pct}% HP` },
+    // Rekindle (Unity: Phoenix Court): a lethal blow while it holds raises the hero at pct% HP instead (twice a fight at most).
+    { id: "rekindle", cat: "heal", game: "rekindle (Unity: Phoenix Court)", label: "Rekindle (a lethal blow raises it instead)", params: [P("pct", "% max HP it rises with", 30, 5, 100, 5), TURNS(2, 4)],
+      value: (p) => (150 + healPP(p.pct) * 0.5) * K.rekindleRise * Math.min(1, p.turns / 3),
+      text: (p) => `Rekindled ${turnsTxt(p.turns)} (a lethal blow raises it at ${p.pct}% HP instead)` },
     { id: "cheatDeath", cat: "heal", game: "lastEmber (Stella), Nemeris", label: "Cheat death (once a battle)", params: [P("pct", "% max HP left standing", 1, 1, 60)],
       value: (p) => 90 + healPP(p.pct) * 0.5, text: (p) => `the first lethal blow each battle leaves it at ${p.pct}% HP instead` },
     { id: "eatCorpses", cat: "heal", game: "eatCorpses", label: "Consume corpses (heal per body)", params: [P("pct", "% caster max HP per corpse", 12, 1, 40), P("bodies", "expected corpses", 2, 0, 8)],
@@ -677,6 +687,7 @@
     "flood": { label: "The side's Flood, in tens", per: "10 Flood", typical: 4 },
     "tithed-enemies": { label: "Tithed enemies", per: "Tithed enemy", typical: 2 },
     "hexed-enemies": { label: "Hexed enemies", per: "Hexed enemy", typical: 2 },
+    "rekindled-allies": { label: "Rekindled allies", per: "Rekindled ally", typical: 1 },
     "hunger": { label: "Its own Hunger", per: "Hunger", typical: 2.5 },
     "bleeding-enemies": { label: "Bleeding enemies", per: "Bleeding enemy", typical: 1.5 },
     "target-burns": { label: "Burns on the target", per: "burn on the target", typical: 1.5 },
