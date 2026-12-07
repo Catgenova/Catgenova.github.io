@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.16";
+  const VERSION = "2026-12-07.17";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -71,6 +71,8 @@
     shatterCracks: 2.5,  // Cracks a Shatter typically finds on its target
     diveAloft: 0.5,      // how often a Dive comes from Aloft (Razorwings), getting its bonus
     aloftDodge: 0.5,     // the share of incoming damage Aloft dodges (single-target attacks), per enemy round it lasts
+    momentumTypical: 2.5, // Momentum an Unleash typically spends (Zephyrclaw: +1 per meter gain, up to 5)
+    momentumPP: 12,      // one Momentum: the Unleash it feeds, and the sect tiers that read it
     gustEdge: 0.3,       // a Gust's typical bonus: +1% per point of speed over the target, with Whisperchime's speed buffs and slows
     rekindleRise: 0.35,  // how often a Rekindle is spent on a lethal blow before it runs out (Phoenix Court)
     hexLands: 1.0,       // other debuffs landing on a Hexed enemy per turn, each a bite (Nightbane)
@@ -178,6 +180,7 @@
     "target-back": { label: "Target stands in the back row", up: 0.17 },
     "target-high": { label: "Target above 50% HP", up: 0.6 },
     "target-off-hex": { label: "Target off its positional hex", up: 0.3 },
+    "momentum-3": { label: "Caster has 3+ Momentum", up: 0.4 },
     "target-aloft": { label: "Target is Aloft", up: 0.15 },
     "caster-aloft": { label: "Caster is Aloft", up: 0.35 },
     "target-out-of-place": { label: "Target's positional is off", up: 0.35 },
@@ -237,6 +240,8 @@
     "rekindle-fades": { label: "When its Rekindle runs out unused", rate: 0.15 },
     "moved-enemy": { label: "When it moves an enemy", rate: 0.3 },
     "takes-off": { label: "When it takes off", rate: 0.25 },
+    "momentum-full": { label: "When its Momentum fills (5)", rate: 0.15 },
+    "unleashes": { label: "When it Unleashes", rate: 0.3 },
     "dives": { label: "When it dives from Aloft", rate: 0.2 },
     "ally-dives": { label: "When an ally dives from Aloft", rate: 0.4 },
     "hex-haunts": { label: "When its hex haunts a new enemy", rate: 0.1 },
@@ -262,7 +267,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
+    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -298,6 +303,9 @@
     { id: "dive", cat: "damage", game: "dive (Unity: Razorwings)", label: "Dive (% ATK, more from Aloft)", params: [P("mult", "% ATK", 130, 5, 1000, 5), P("bonus", "% more from Aloft", 60, 0, 200, 5)],
       value: (p) => K.hit * pct(p.mult) * (1 + pct(p.bonus) * K.diveAloft), text: (p) => `Dive: ${p.mult}% ATK damage, +${p.bonus}% from Aloft (it lands)` },
     // Unity's own (Whisperchime): ×(1 + the caster's speed over the target's / 100), nothing when slower, no cap.
+    // Unity's own (Zephyrclaw): the first Unleash in a skill spends all the caster's Momentum for +per% each.
+    { id: "unleash", cat: "damage", game: "unleash (Unity: Zephyrclaw)", label: "Unleash (% ATK, +% per Momentum, spends it)", params: [P("mult", "% ATK", 120, 5, 1000, 5), P("per", "% per Momentum", 20, 0, 100, 5)],
+      value: (p) => K.hit * pct(p.mult) * (1 + pct(p.per) * K.momentumTypical), text: (p) => `Unleash: ${p.mult}% ATK damage, +${p.per}% per Momentum (spends it all)` },
     { id: "gust", cat: "damage", game: "gust (Unity: Whisperchime)", label: "Gust (% ATK, +1% per point of speed over the target)", params: [P("mult", "% ATK", 100, 5, 1000, 5)],
       value: (p) => K.hit * pct(p.mult) * (1 + K.gustEdge), text: (p) => `${p.mult}% ATK damage, +1% for every point of speed over the target` },
     { id: "damageTargetHp", cat: "damage", game: "targetHpPct", label: "Damage (% target max HP)", params: [P("mult", "% target max HP", 8, 1, 50)],
@@ -458,6 +466,8 @@
     // The Flood (Unity: Rivercrown): a side's gauge to 100; full, the Inundation heals every ally 10% and takes 15% meter from every enemy.
     { id: "hunger", cat: "tempo", game: "hunger (Unity: Voidscale)", label: "Gain Hunger (+4% speed each, up to 5)", params: [P("amt", "Hunger", 1, 1, 5)],
       value: (p) => p.amt * K.hungerPP, text: (p) => `+${p.amt} Hunger` },
+    { id: "momentum", cat: "tempo", game: "momentum (Unity: Zephyrclaw)", label: "Gain Momentum (up to 5; Unleash spends it)", params: [P("amt", "Momentum", 1, 1, 5)],
+      value: (p) => p.amt * K.momentumPP, text: (p) => `+${p.amt} Momentum` },
     { id: "flood", cat: "tempo", game: "flood (Unity: Rivercrown)", label: "Raise the Flood", params: [P("amt", "Flood", 5, 1, 50)],
       value: (p) => p.amt * K.floodPP, text: (p) => `+${p.amt} Flood` },
     { id: "inundate", cat: "heal", game: "inundate (Unity: Nymara)", label: "The Inundation now (stronger per 10 Flood)", params: [],
@@ -713,6 +723,7 @@
     "tithed-enemies": { label: "Tithed enemies", per: "Tithed enemy", typical: 2 },
     "hexed-enemies": { label: "Hexed enemies", per: "Hexed enemy", typical: 2 },
     "rekindled-allies": { label: "Rekindled allies", per: "Rekindled ally", typical: 1 },
+    "momentum": { label: "Momentum", per: "Momentum", typical: 2.5 },
     "aloft-allies": { label: "Aloft allies", per: "Aloft ally", typical: 1 },
     "out-of-place-enemies": { label: "Enemies out of place", per: "enemy out of place", typical: 1.5 },
     "hunger": { label: "Its own Hunger", per: "Hunger", typical: 2.5 },
