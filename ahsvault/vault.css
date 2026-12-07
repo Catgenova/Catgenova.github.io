@@ -179,8 +179,18 @@ select { background-color: var(--well); }
 .sheets .st-ok { color: var(--ok); } .sheets .st-miss { color: var(--warn); }
 .sheets .meta { font-family: var(--mono); color: var(--dim); text-align: right; }
 .insp-acts { display: flex; gap: 8px; padding: 12px 14px; flex-wrap: wrap; }
+/* The selected hero's sect in a row, largest first, each at its in-game size (vault.js sectRow). */
+.ab-sect { flex: 1 1 520px; max-width: 760px; min-width: 0; background: var(--side); border-left: 1px solid var(--line); display: flex; flex-direction: column; }
+.lineup { display: flex; align-items: flex-end; gap: 2px; padding: 16px 10px 10px; overflow-x: auto; place-items: initial; }
+.lineup::before { display: none; }
+.lu { flex: 1 0 64px; display: flex; flex-direction: column; align-items: center; gap: 4px; border: 0; background: none; padding: 4px 2px; border-radius: 3px; color: var(--ink); }
+.lu:hover { background: rgba(255, 255, 255, .05); }
+.lu.on { background: rgba(255, 255, 255, .09); box-shadow: inset 0 -2px 0 var(--sel); }
+.lu-hero { display: flex; align-items: flex-end; justify-content: center; width: 100%; }
+.lu-hero > img, .lu-hero > canvas { height: 100%; width: auto; max-width: none; image-rendering: pixelated; }
+.lu-nm { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
-@media (max-width: 1100px) { .ab-insp { max-width: none; flex-basis: 100%; border-left: 0; border-top: 1px solid var(--line); } }
+@media (max-width: 1100px) { .ab-insp, .ab-sect { max-width: none; flex-basis: 100%; border-left: 0; border-top: 1px solid var(--line); } }
 @media (max-width: 700px) {
   .ab-side { flex-basis: 100%; border-right: 0; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
   .ab-side .facets { display: flex; overflow-x: auto; }

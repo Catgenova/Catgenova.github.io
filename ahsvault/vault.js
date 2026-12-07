@@ -44,7 +44,7 @@
   let state = null;
   let loading = null;
   // Characters browser: facets, sort, the selected hero and which of its sheets the inspector plays.
-  const filter = { q: "", els: new Set(), stars: new Set(), status: "any", sect: "", sort: "id" };
+  const filter = { q: "", els: new Set(), stars: new Set(), status: "any", sect: "", sort: "sect" };
   let selectedId = "", previewSlot = "", lastOrder = [];
   let kitLevel = "1"; // the character page's kit view: "1" or "max"
   let facetsOpen = false; // the Characters filters, folded away on phones
@@ -324,8 +324,15 @@
     name: (x, y) => x.name.localeCompare(y.name),
     stars: (x, y) => (Number(y.stars) || 0) - (Number(x.stars) || 0) || idNum(x.id) - idNum(y.id),
     element: (x, y) => ELEMENTS.indexOf(x.element) - ELEMENTS.indexOf(y.element) || idNum(x.id) - idNum(y.id),
-    sect: (x, y) => String(x.sect || "~").localeCompare(String(y.sect || "~")) || (Number(y.stars) || 0) - (Number(x.stars) || 0),
+    // Sects in roster order (where each sect's first hero sits), then by ID within the sect; no sect last.
+    sect: (x, y) => sectRank(x.sect) - sectRank(y.sect) || idNum(x.id) - idNum(y.id),
   };
+  function sectRank(sect) {
+    if (!sect) return Infinity;
+    let best = Infinity;
+    for (const c of state.characters) if (c.sect === sect) best = Math.min(best, idNum(c.id));
+    return best;
+  }
   // A hero's positional icon: its own upload, else its role's default (shipped
   // with the site), else one uploaded by another hero with the same role.
   // -> { asset } (a Drive file) | { url } (a site file) | null, plus `own`.
@@ -421,6 +428,7 @@
             : `<div class="none-msg">${all.length ? "Nothing matches these filters." : "No characters yet. Create the first one."}</div>`}
         </section>
         <aside class="ab-insp" id="insp" aria-label="Selected character"></aside>
+        <aside class="ab-sect" id="sectrow" aria-label="The selected character's sect"></aside>
       </div>`;
 
     let t = 0;
@@ -450,6 +458,29 @@
     hydrate();
   }
 
+  // The selected hero's whole sect side by side in their idle battle poses, largest first: each stands
+  // LINEUP_H × its sprite scale tall, as in the game. A tap selects that hero.
+  const LINEUP_H = 120;
+  function sectRow() {
+    const box = $("#sectrow");
+    if (!box) return;
+    const c = state.characters.find((x) => x.id === selectedId);
+    if (!c || !c.sect) { box.innerHTML = c ? `<div class="none-msg">${esc(c.name)} has no sect.</div>` : ""; return; }
+    const scaleOf = (x) => Number(x.scale) || 1;
+    const mates = state.characters.filter((x) => x.sect === c.sect)
+      .sort((x, y) => scaleOf(y) - scaleOf(x) || (Number(y.stars) || 0) - (Number(x.stars) || 0) || idNum(x.id) - idNum(y.id));
+    box.innerHTML = `
+      <div class="insp-h"><b>${esc(c.sect)}</b><span class="id">${mates.length} heroes · by size</span></div>
+      <div class="lineup ${floorCls(c.element)}">${mates.map((x) => {
+        const a = idleOf(x.id);
+        return `<button class="lu${x.id === selectedId ? " on" : ""}" data-id="${esc(x.id)}" title="${esc(x.name)} · ${scaleOf(x).toFixed(2)}×">
+          <span class="lu-hero" style="height:${Math.round(LINEUP_H * scaleOf(x))}px">${a ? artInner(a) : ""}</span>
+          <span class="lu-nm">${esc(x.name)}</span></button>`;
+      }).join("")}</div>`;
+    for (const b of $(".lu", box)) b.onclick = () => select(b.dataset.id);
+    hydrate(box);
+  }
+
   function tileHTML(c, i) {
     const sheetOf = (s) => (a[s] && a[s].sheet ? { preview: a[s].preview, sheet: a[s].sheet } : null);
     const a = i.a, bust = sheetOf("portrait_idle");
@@ -473,20 +504,15 @@
     const box = $("#insp");
     if (!box) return;
     const c = state.characters.find((x) => x.id === selectedId);
+    sectRow();
     if (!c) { box.innerHTML = `<div class="none-msg">Select a character.</div>`; return; }
     const i = artInfo(c.id), a = i.a;
     if (!previewSlot || !i.has[previewSlot]) previewSlot = i.has.portrait_idle ? "portrait_idle" : SLOT_ORDER.find((s) => i.has[s]) || "idle";
     const cur = a[previewSlot];
-    const m = cur && cur.sheet && cur.sheet.meta;
-    const prev = cur && cur.sheet ? artInner({ preview: cur.preview, sheet: cur.sheet }) : "";
     const file = cur && cur.sheet;
     box.innerHTML = `
       <div class="insp-h"><span class="sq el-${esc(c.element || "none")}"></span><b>${esc(c.name)}</b><span class="id">${esc(c.id)}</span>
         <span class="spacer"></span>${c.stars ? `<span class="stars">${"★".repeat(c.stars)}</span>` : ""}</div>
-      <div class="insp-prev">
-        <div class="${floorCls(c.element)}${previewSlot.startsWith("portrait") ? " bust" : ""}">${prev || '<span class="muted small" style="align-self:center">No art yet</span>'}</div>
-        <div class="player"><span>${SLOT_SHORT[previewSlot] || previewSlot}</span>${m ? `<span>${m.frames}f · ${m.fps} fps</span><span class="spacer"></span><span>${m.loop ? "loop" : "once"}</span>` : ""}</div>
-      </div>
       <dl class="facts">
         <dt>Element</dt><dd class="${c.element ? "el-" + esc(c.element) : ""}">${esc(c.element || "—")}</dd>
         <dt>Rarity</dt><dd>${c.stars ? c.stars + "★" : "—"}</dd>
