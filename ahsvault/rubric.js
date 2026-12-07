@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.5";
+  const VERSION = "2026-12-07.6";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -62,6 +62,8 @@
     inundation: 200,     // PP of one Inundation (Rivercrown): every ally heals 10% max HP, every enemy loses 15% meter
     floodPP: 1.6,        // PP of one point of Flood (an Inundation is 100, some of it wasted at the end of a fight)
     floodTypical: 40,    // the Flood a payoff typically finds
+    hungerPP: 5,         // PP of one Hunger (Voidscale: +4% speed until spent, up to 5; some wasted at the cap)
+    hungerTypical: 2.5,  // the Hunger a Devour typically spends
     crackDef: 5,         // % DEF one Crack takes (Chiseldrake), for 3 turns, up to 5
     crackTurns: 3,
     shatterCracks: 2.5,  // Cracks a Shatter typically finds on its target
@@ -145,6 +147,7 @@
     "shattered-3": { label: "This skill's Shatter spent 3+ Cracks", up: 0.35 },
     "flood-high": { label: "The side's Flood is 50 or more", up: 0.4 },
     "target-tithed": { label: "Target is Tithed", up: 0.45 },
+    "hunger-full": { label: "Its Hunger is full (5)", up: 0.3 },
     "target-front": { label: "Target stands in the front row", up: 0.65 },
     "target-center": { label: "Target stands on the center hex", up: 0.17 },
     "target-back": { label: "Target stands in the back row", up: 0.17 },
@@ -195,6 +198,8 @@
     "crit": { label: "When it lands a crit", rate: 0.3 },
     "inundation": { label: "When its side's Inundation hits", rate: 0.15 },
     "tithed-dies": { label: "When a Tithed enemy falls", rate: 0.12 },
+    "devours": { label: "When it Devours", rate: 0.15 },
+    "ally-devours": { label: "When any ally Devours", rate: 0.4 },
   };
 
   // Events: a passive or positional effect with one of these as its "When"
@@ -208,7 +213,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls",
+    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "devours": "Caster Devours", "ally-devours": "An ally Devours",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -300,6 +305,10 @@
       params: [P("per", "% damage per Crack", 20, 5, 60, 5), P("hit", "% ATK of the hit it rides", 100, 10, 1000, 10)],
       value: (p) => K.hit * pct(p.hit) * pct(p.per) * K.shatterCracks * 0.8, // the Cracks it spends were still worth something
       text: (p) => `Shatter: +${p.per}% damage per Crack on a ${p.hit}% ATK hit, spending them` },
+    { id: "devour", cat: "rider", game: "devour (Unity: Voidscale)", label: "Rider: Devour (spend all Hunger for damage and a heal)",
+      params: [P("per", "% damage per Hunger", 15, 2, 60, 1), P("hit", "% ATK of the hit it rides", 100, 10, 1000, 10)],
+      value: (p) => K.hit * pct(p.hit) * pct(p.per) * K.hungerTypical + healPP(3 * K.hungerTypical) * 0.5 - K.hungerTypical * K.hungerPP * 0.5,
+      text: (p) => `Devour: spends all Hunger, +${p.per}% damage each on a ${p.hit}% ATK hit, and heals 3% max HP each` },
     { id: "spendFlood", cat: "rider", game: "spendFlood (Unity: Khamun)", label: "Rider: drain the Flood for damage",
       params: [P("per", "% damage per 10 Flood", 10, 2, 40, 1), P("hit", "% ATK of the hit it rides", 100, 10, 1000, 10)],
       value: (p) => K.hit * pct(p.hit) * pct(p.per) * (K.floodTypical / 10) - K.floodTypical * K.floodPP * 0.5,
@@ -381,6 +390,8 @@
       chance: true, value: (p) => p.count * pct(K.crackDef) * K.defBreak * K.allyTurn * K.focus * K.crackTurns * K.assist,
       text: (p) => `add ${plural(p.count, "Crack")} (−5% DEF each, up to 5, 3 turns)` },
     // The Flood (Unity: Rivercrown): a side's gauge to 100; full, the Inundation heals every ally 10% and takes 15% meter from every enemy.
+    { id: "hunger", cat: "tempo", game: "hunger (Unity: Voidscale)", label: "Gain Hunger (+4% speed each, up to 5)", params: [P("amt", "Hunger", 1, 1, 5)],
+      value: (p) => p.amt * K.hungerPP, text: (p) => `+${p.amt} Hunger` },
     { id: "flood", cat: "tempo", game: "flood (Unity: Rivercrown)", label: "Raise the Flood", params: [P("amt", "Flood", 5, 1, 50)],
       value: (p) => p.amt * K.floodPP, text: (p) => `+${p.amt} Flood` },
     { id: "inundate", cat: "heal", game: "inundate (Unity: Nymara)", label: "The Inundation now (stronger per 10 Flood)", params: [],
@@ -592,6 +603,7 @@
     "cracked-enemies": { label: "Cracked enemies", per: "Cracked enemy", typical: 2 },
     "flood": { label: "The side's Flood, in tens", per: "10 Flood", typical: 4 },
     "tithed-enemies": { label: "Tithed enemies", per: "Tithed enemy", typical: 2 },
+    "hunger": { label: "Its own Hunger", per: "Hunger", typical: 2.5 },
     "custom": { label: "Something else (set the count)", per: "counted thing", typical: 2 },
   };
   // What a "per counted thing" rider adds, as PP per 1% (one target).
