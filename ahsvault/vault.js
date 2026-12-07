@@ -460,7 +460,7 @@
   // Every sect, in roster order, as a row of its heroes in their idle battle poses, largest first. Each
   // frame stands LINEUP_H × its sprite scale tall (as in the game), all on one baseline: the bottom of the
   // frames. Always shown, whoever is selected; the selected hero is marked, a tap selects, a double tap opens.
-  const LINEUP_H = 100;
+  const LINEUP_H = 100, LINEUP_BODY = 0.62; // the share of a 256px idle frame a hero's body fills, side to side
   function sectRows() {
     const box = $("#sectrow");
     if (!box) return;
@@ -473,9 +473,11 @@
       const el = (mates.find((x) => x.element) || {}).element;
       return `<section class="lu-sect">
         <div class="insp-h"><b>${esc(sect)}</b><span class="id">${mates.length} heroes · by size</span></div>
-        <div class="lineup ${floorCls(el)}" style="grid-template-columns:repeat(${mates.length}, minmax(0, 1fr))">${mates.map((x) => {
+        <div class="lineup ${floorCls(el)}">${mates.map((x) => {
           const a = idleOf(x.id);
-          return `<button class="lu${x.id === selectedId ? " on" : ""}" data-id="${esc(x.id)}" title="${esc(x.name)} · ${esc(x.id)} · ${scaleOf(x).toFixed(2)}×">
+          // Each slot is as wide as the hero's body (the square frame less its empty sides), so the gap between
+          // heroes is the same whatever their size.
+          return `<button class="lu${x.id === selectedId ? " on" : ""}" data-id="${esc(x.id)}" title="${esc(x.name)} · ${esc(x.id)} · ${scaleOf(x).toFixed(2)}×" style="width:${Math.round(LINEUP_H * scaleOf(x) * LINEUP_BODY)}px">
             <span class="lu-hero" style="height:${tall}px"><span class="lu-fig" style="height:${Math.round(LINEUP_H * scaleOf(x))}px">${a ? artInner(a) : ""}</span></span>
             <span class="lu-nm">${esc(x.name)}</span></button>`;
         }).join("")}</div></section>`;
