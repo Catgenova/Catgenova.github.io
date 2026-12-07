@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.3";
+  const VERSION = "2026-12-07.4";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -57,6 +57,9 @@
     shieldDecay: 0.85,   // shields can expire unused
     aoeDecay: 0.5,       // each extra body hit is worth half the first
     oiledShare: 0.6,
+    inundation: 200,     // PP of one Inundation (Rivercrown): every ally heals 10% max HP, every enemy loses 15% meter
+    floodPP: 1.6,        // PP of one point of Flood (an Inundation is 100, some of it wasted at the end of a fight)
+    floodTypical: 40,    // the Flood a payoff typically finds
     crackDef: 5,         // % DEF one Crack takes (Chiseldrake), for 3 turns, up to 5
     crackTurns: 3,
     shatterCracks: 2.5,  // Cracks a Shatter typically finds on its target
@@ -138,6 +141,7 @@
     "target-cracked": { label: "Target is Cracked", up: 0.55 },
     "target-cracked-5": { label: "Target has 5 Cracks", up: 0.15 },
     "shattered-3": { label: "This skill's Shatter spent 3+ Cracks", up: 0.35 },
+    "flood-high": { label: "The side's Flood is 50 or more", up: 0.4 },
     "target-front": { label: "Target stands in the front row", up: 0.65 },
     "target-center": { label: "Target stands on the center hex", up: 0.17 },
     "target-back": { label: "Target stands in the back row", up: 0.17 },
@@ -186,6 +190,7 @@
     "shatters": { label: "When it Shatters an enemy", rate: 0.25 },
     "enemy-shattered": { label: "When any ally Shatters an enemy", rate: 0.6 },
     "crit": { label: "When it lands a crit", rate: 0.3 },
+    "inundation": { label: "When its side's Inundation hits", rate: 0.15 },
   };
 
   // Events: a passive or positional effect with one of these as its "When"
@@ -199,7 +204,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit",
+    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -291,6 +296,10 @@
       params: [P("per", "% damage per Crack", 20, 5, 60, 5), P("hit", "% ATK of the hit it rides", 100, 10, 1000, 10)],
       value: (p) => K.hit * pct(p.hit) * pct(p.per) * K.shatterCracks * 0.8, // the Cracks it spends were still worth something
       text: (p) => `Shatter: +${p.per}% damage per Crack on a ${p.hit}% ATK hit, spending them` },
+    { id: "spendFlood", cat: "rider", game: "spendFlood (Unity: Khamun)", label: "Rider: drain the Flood for damage",
+      params: [P("per", "% damage per 10 Flood", 10, 2, 40, 1), P("hit", "% ATK of the hit it rides", 100, 10, 1000, 10)],
+      value: (p) => K.hit * pct(p.hit) * pct(p.per) * (K.floodTypical / 10) - K.floodTypical * K.floodPP * 0.5,
+      text: (p) => `drains the Flood: +${p.per}% damage per 10 on a ${p.hit}% ATK hit` },
     { id: "gentle", cat: "rider", game: "gentle (Unity: Elder)", label: "Rider: its hits don't wake a sleeper", params: [],
       value: () => 5, text: () => `its hits don't wake an Asleep target` },
     { id: "resetOnKill", cat: "rider", game: "resetOnKill", label: "Rider: cooldown resets on a kill", params: [P("pp", "PP of this skill", 200, 20, 800, 10)],
@@ -367,6 +376,11 @@
     { id: "crack", cat: "debuff", game: "crack (Unity: Chiseldrake)", label: "Crack (−5% DEF each, stacks to 5)", params: [P("count", "Cracks", 1, 1, 5)],
       chance: true, value: (p) => p.count * pct(K.crackDef) * K.defBreak * K.allyTurn * K.focus * K.crackTurns * K.assist,
       text: (p) => `add ${plural(p.count, "Crack")} (−5% DEF each, up to 5, 3 turns)` },
+    // The Flood (Unity: Rivercrown): a side's gauge to 100; full, the Inundation heals every ally 10% and takes 15% meter from every enemy.
+    { id: "flood", cat: "tempo", game: "flood (Unity: Rivercrown)", label: "Raise the Flood", params: [P("amt", "Flood", 5, 1, 50)],
+      value: (p) => p.amt * K.floodPP, text: (p) => `+${p.amt} Flood` },
+    { id: "inundate", cat: "heal", game: "inundate (Unity: Nymara)", label: "The Inundation now (stronger per 10 Flood)", params: [],
+      value: () => K.inundation * (1 + K.floodTypical / 100) - K.floodTypical * K.floodPP, text: () => "the Inundation now, ×(1 + Flood/100), emptying the Flood" },
     { id: "debuffVuln", cat: "debuff", game: "debuff damageTaken (vulnerable)", label: "Debuff: vulnerable (+% damage taken)", params: [P("amt", "% more damage", 20, 5, 80, 5), TURNS()],
       chance: true, value: (p) => pct(p.amt) * K.allyTurn * K.focus * p.turns * K.assist, text: (p) => `vulnerable: +${p.amt}% damage taken ${turnsTxt(p.turns)}` },
     { id: "debuffAtk", cat: "debuff", game: "debuff atk", label: "Debuff: −ATK", params: [P("amt", "% ATK down", 25, 5, 80, 5), TURNS()],
@@ -511,6 +525,8 @@
       value: () => 25, text: () => "acts while Asleep" },
     { id: "crackBane", cat: "stat", game: "crackBane (Unity: Helena)", label: "Stat: allies do +% damage to a Cracked enemy", params: [P("amt", "% damage", 10, 1, 40)],
       value: (p) => pct(p.amt) * K.allyTurn * 2, text: (p) => `allies do +${p.amt}% damage to a Cracked enemy` },
+    { id: "floodWard", cat: "stat", game: "floodWard (Unity: Nymara)", label: "Stat: while the Flood is 50+, allies take less damage", params: [P("amt", "% less damage", 10, 1, 40)],
+      value: (p) => pct(p.amt) * K.incomingTurn * K.hitsTaken * 5 * 0.4, text: (p) => `while the Flood is 50+, allies take ${p.amt}% less damage` },
     { id: "freezeWard", cat: "stat", game: "freezeWard (Unity: Tanner)", label: "Stat: the team can't be frozen", params: [P("amt", "on", 1, 1, 1)],
       value: () => 5, text: () => "the whole team can't be frozen" },
     { id: "alsoLowest", cat: "stat", game: "alsoLowest (Unity: Tanner)", label: "Stat: a skill's one-ally effects also reach the lowest-HP ally",
@@ -562,6 +578,7 @@
     "asleep-allies": { label: "Allies Asleep", per: "ally Asleep", typical: 0.8 },
     "target-cracks": { label: "Cracks on the target", per: "Crack on the target", typical: 2 },
     "cracked-enemies": { label: "Cracked enemies", per: "Cracked enemy", typical: 2 },
+    "flood": { label: "The side's Flood, in tens", per: "10 Flood", typical: 4 },
     "custom": { label: "Something else (set the count)", per: "counted thing", typical: 2 },
   };
   // What a "per counted thing" rider adds, as PP per 1% (one target).
