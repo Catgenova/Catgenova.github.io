@@ -43,9 +43,9 @@
   let session = readSession();
   let state = null;
   let loading = null;
-  // Characters browser: facets, sort, the selected hero and which of its sheets the inspector plays.
+  // Characters browser: facets, sort and the selected hero.
   const filter = { q: "", els: new Set(), stars: new Set(), status: "any", sect: "", sort: "sect" };
-  let selectedId = "", previewSlot = "", lastOrder = [];
+  let selectedId = "", lastOrder = [];
   let kitLevel = "1"; // the character page's kit view: "1" or "max"
   let facetsOpen = false; // the Characters filters, folded away on phones
   // The phone account menu closes when you tap anywhere else.
@@ -427,8 +427,7 @@
           ${list.length ? `<div class="tiles" id="tiles">${list.map((c) => tileHTML(c, info.get(c.id))).join("")}</div>`
             : `<div class="none-msg">${all.length ? "Nothing matches these filters." : "No characters yet. Create the first one."}</div>`}
         </section>
-        <aside class="ab-insp" id="insp" aria-label="Selected character"></aside>
-        <aside class="ab-sect" id="sectrow" aria-label="The selected character's sect"></aside>
+        <aside class="ab-sect" id="sectrow" aria-label="Every sect, by size"></aside>
       </div>`;
 
     let t = 0;
@@ -454,30 +453,35 @@
       tiles.onclick = (e) => { const b = e.target.closest(".tile"); if (!b) return; if (phone()) location.hash = "#/c/" + b.dataset.id; else select(b.dataset.id); };
       tiles.ondblclick = (e) => { const b = e.target.closest(".tile"); if (b) location.hash = "#/c/" + b.dataset.id; };
     }
-    inspector();
+    sectRows();
     hydrate();
   }
 
-  // The selected hero's whole sect side by side in their idle battle poses, largest first: each stands
-  // LINEUP_H × its sprite scale tall, as in the game. A tap selects that hero.
-  const LINEUP_H = 120;
-  function sectRow() {
+  // Every sect, in roster order, as a row of its heroes in their idle battle poses, largest first. Each
+  // frame stands LINEUP_H × its sprite scale tall (as in the game), all on one baseline: the bottom of the
+  // frames. Always shown, whoever is selected; the selected hero is marked, a tap selects, a double tap opens.
+  const LINEUP_H = 100;
+  function sectRows() {
     const box = $("#sectrow");
     if (!box) return;
-    const c = state.characters.find((x) => x.id === selectedId);
-    if (!c || !c.sect) { box.innerHTML = c ? `<div class="none-msg">${esc(c.name)} has no sect.</div>` : ""; return; }
     const scaleOf = (x) => Number(x.scale) || 1;
-    const mates = state.characters.filter((x) => x.sect === c.sect)
-      .sort((x, y) => scaleOf(y) - scaleOf(x) || (Number(y.stars) || 0) - (Number(x.stars) || 0) || idNum(x.id) - idNum(y.id));
-    box.innerHTML = `
-      <div class="insp-h"><b>${esc(c.sect)}</b><span class="id">${mates.length} heroes · by size</span></div>
-      <div class="lineup ${floorCls(c.element)}">${mates.map((x) => {
-        const a = idleOf(x.id);
-        return `<button class="lu${x.id === selectedId ? " on" : ""}" data-id="${esc(x.id)}" title="${esc(x.name)} · ${scaleOf(x).toFixed(2)}×">
-          <span class="lu-hero" style="height:${Math.round(LINEUP_H * scaleOf(x))}px">${a ? artInner(a) : ""}</span>
-          <span class="lu-nm">${esc(x.name)}</span></button>`;
-      }).join("")}</div>`;
-    for (const b of $$(".lu", box)) b.onclick = () => select(b.dataset.id);
+    const sects = [...new Set(state.characters.map((x) => x.sect).filter(Boolean))].sort((x, y) => sectRank(x) - sectRank(y));
+    box.innerHTML = sects.map((sect) => {
+      const mates = state.characters.filter((x) => x.sect === sect)
+        .sort((x, y) => scaleOf(y) - scaleOf(x) || (Number(y.stars) || 0) - (Number(x.stars) || 0) || idNum(x.id) - idNum(y.id));
+      const tall = Math.round(LINEUP_H * Math.max(...mates.map(scaleOf)));
+      const el = (mates.find((x) => x.element) || {}).element;
+      return `<section class="lu-sect">
+        <div class="insp-h"><b>${esc(sect)}</b><span class="id">${mates.length} heroes · by size</span></div>
+        <div class="lineup ${floorCls(el)}" style="grid-template-columns:repeat(${mates.length}, minmax(0, 1fr))">${mates.map((x) => {
+          const a = idleOf(x.id);
+          return `<button class="lu${x.id === selectedId ? " on" : ""}" data-id="${esc(x.id)}" title="${esc(x.name)} · ${esc(x.id)} · ${scaleOf(x).toFixed(2)}×">
+            <span class="lu-hero" style="height:${tall}px"><span class="lu-fig" style="height:${Math.round(LINEUP_H * scaleOf(x))}px">${a ? artInner(a) : ""}</span></span>
+            <span class="lu-nm">${esc(x.name)}</span></button>`;
+        }).join("")}</div></section>`;
+    }).join("") || `<div class="none-msg">No sects yet.</div>`;
+    box.onclick = (e) => { const b = e.target.closest(".lu"); if (!b) return; if (phone()) location.hash = "#/c/" + b.dataset.id; else select(b.dataset.id); };
+    box.ondblclick = (e) => { const b = e.target.closest(".lu"); if (b) location.hash = "#/c/" + b.dataset.id; };
     hydrate(box);
   }
 
@@ -495,44 +499,8 @@
   function select(id) {
     if (id === selectedId) return;
     selectedId = id;
-    previewSlot = ""; // pick the default for the new hero
     for (const b of $$(".tile")) { const on = b.dataset.id === id; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }
-    inspector();
-  }
-
-  function inspector() {
-    const box = $("#insp");
-    if (!box) return;
-    const c = state.characters.find((x) => x.id === selectedId);
-    sectRow();
-    if (!c) { box.innerHTML = `<div class="none-msg">Select a character.</div>`; return; }
-    const i = artInfo(c.id), a = i.a;
-    if (!previewSlot || !i.has[previewSlot]) previewSlot = i.has.portrait_idle ? "portrait_idle" : SLOT_ORDER.find((s) => i.has[s]) || "idle";
-    const cur = a[previewSlot];
-    const file = cur && cur.sheet;
-    box.innerHTML = `
-      <div class="insp-h"><span class="sq el-${esc(c.element || "none")}"></span><b>${esc(c.name)}</b><span class="id">${esc(c.id)}</span>
-        <span class="spacer"></span>${c.stars ? `<span class="stars">${"★".repeat(c.stars)}</span>` : ""}</div>
-      <dl class="facts">
-        <dt>Element</dt><dd class="${c.element ? "el-" + esc(c.element) : ""}">${esc(c.element || "—")}</dd>
-        <dt>Rarity</dt><dd>${c.stars ? c.stars + "★" : "—"}</dd>
-        <dt>Class</dt><dd>${esc(c.class || "—")}</dd>
-        <dt>Sect</dt><dd style="text-transform:none">${esc(c.sect || "—")}</dd>
-        <dt>Scale</dt><dd>${(Number(c.scale) || 1).toFixed(2)}×</dd>
-      </dl>
-      <div class="insp-sec">Sheets · ${i.anims + i.busts} / ${SLOT_ORDER.length}</div>
-      <table class="sheets"><tbody>${SLOT_ORDER.map((s) => {
-        const sm = a[s] && a[s].sheet && a[s].sheet.meta;
-        return `<tr><td><button data-slot="${s}" class="${s === previewSlot ? "on" : ""}" ${i.has[s] ? "" : "disabled"}>
-          <span>${SLOT_SHORT[s]}</span><span class="${i.has[s] ? "st-ok" : "st-miss"}">${i.has[s] ? "ok" : "missing"}</span>
-          <span class="meta">${sm ? `${sm.frames}f · ${sm.frameWidth}×${sm.frameHeight}` : i.has[s] ? "image" : "–"}</span></button></td></tr>`;
-      }).join("")}</tbody></table>
-      <div class="insp-acts">
-        <a class="btn primary" href="#/c/${esc(c.id)}">Open character</a>
-        ${file ? `<a class="btn" target="_blank" rel="noopener" href="https://drive.google.com/file/d/${esc(file.id)}/view">Open in Drive</a>` : ""}
-      </div>`;
-    for (const b of $$(".sheets button", box)) b.onclick = () => { previewSlot = b.dataset.slot; inspector(); };
-    hydrate(box);
+    for (const b of $$(".lu")) b.classList.toggle("on", b.dataset.id === id);
   }
 
   function fieldsHTML(c) {
