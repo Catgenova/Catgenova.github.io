@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.15";
+  const VERSION = "2026-12-07.16";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -69,6 +69,8 @@
     crackDef: 5,         // % DEF one Crack takes (Chiseldrake), for 3 turns, up to 5
     crackTurns: 3,
     shatterCracks: 2.5,  // Cracks a Shatter typically finds on its target
+    diveAloft: 0.5,      // how often a Dive comes from Aloft (Razorwings), getting its bonus
+    aloftDodge: 0.5,     // the share of incoming damage Aloft dodges (single-target attacks), per enemy round it lasts
     gustEdge: 0.3,       // a Gust's typical bonus: +1% per point of speed over the target, with Whisperchime's speed buffs and slows
     rekindleRise: 0.35,  // how often a Rekindle is spent on a lethal blow before it runs out (Phoenix Court)
     hexLands: 1.0,       // other debuffs landing on a Hexed enemy per turn, each a bite (Nightbane)
@@ -176,6 +178,8 @@
     "target-back": { label: "Target stands in the back row", up: 0.17 },
     "target-high": { label: "Target above 50% HP", up: 0.6 },
     "target-off-hex": { label: "Target off its positional hex", up: 0.3 },
+    "target-aloft": { label: "Target is Aloft", up: 0.15 },
+    "caster-aloft": { label: "Caster is Aloft", up: 0.35 },
     "target-out-of-place": { label: "Target's positional is off", up: 0.35 },
     "target-slower": { label: "Target is slower than the caster", up: 0.6 },
     "target-weak-element": { label: "Target is an element it beats", up: 0.2 },
@@ -232,6 +236,9 @@
     "ally-rekindled": { label: "When an ally rises from a Rekindle", rate: 0.15 },
     "rekindle-fades": { label: "When its Rekindle runs out unused", rate: 0.15 },
     "moved-enemy": { label: "When it moves an enemy", rate: 0.3 },
+    "takes-off": { label: "When it takes off", rate: 0.25 },
+    "dives": { label: "When it dives from Aloft", rate: 0.2 },
+    "ally-dives": { label: "When an ally dives from Aloft", rate: 0.4 },
     "hex-haunts": { label: "When its hex haunts a new enemy", rate: 0.1 },
     "devours": { label: "When it Devours", rate: 0.15 },
     "ally-devours": { label: "When any ally Devours", rate: 0.4 },
@@ -255,7 +262,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
+    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -287,6 +294,9 @@
       value: (p) => K.hit * pct(p.mult) * K.defPerAtk, text: (p) => `${p.mult}% DEF damage` },
     { id: "damageHp", cat: "damage", game: "damageHp, damageHpPct", label: "Damage (% caster max HP)", params: [P("mult", "% max HP", 10, 1, 100)],
       value: (p) => K.hit * pct(p.mult) * K.hpPerAtk, text: (p) => `${p.mult}% max-HP damage` },
+    // Unity's own (Razorwings): its bonus only from Aloft, and diving lands the hero.
+    { id: "dive", cat: "damage", game: "dive (Unity: Razorwings)", label: "Dive (% ATK, more from Aloft)", params: [P("mult", "% ATK", 130, 5, 1000, 5), P("bonus", "% more from Aloft", 60, 0, 200, 5)],
+      value: (p) => K.hit * pct(p.mult) * (1 + pct(p.bonus) * K.diveAloft), text: (p) => `Dive: ${p.mult}% ATK damage, +${p.bonus}% from Aloft (it lands)` },
     // Unity's own (Whisperchime): ×(1 + the caster's speed over the target's / 100), nothing when slower, no cap.
     { id: "gust", cat: "damage", game: "gust (Unity: Whisperchime)", label: "Gust (% ATK, +1% per point of speed over the target)", params: [P("mult", "% ATK", 100, 5, 1000, 5)],
       value: (p) => K.hit * pct(p.mult) * (1 + K.gustEdge), text: (p) => `${p.mult}% ATK damage, +1% for every point of speed over the target` },
@@ -400,6 +410,9 @@
       value: (p) => 30 * p.count * 0.7 * 0.6, text: (p) => `pull ${plural(p.count, "debuff")} off allies onto the caster` },
 
     // ---------------------------------------------------------- buffs (credited a share of what they enable)
+    // Unity's own (Razorwings): single-target attacks can't pick it until it dives; it lasts its own turns.
+    { id: "takeOff", cat: "buff", game: "takeOff (Unity: Razorwings)", label: "Take off (Aloft: out of single-target reach)", params: [TURNS(2, 3)],
+      value: (p) => K.incomingTurn * K.aloftDodge * (Math.max(2, p.turns) - 0.5), text: (p) => `takes off: Aloft for ${Math.max(2, p.turns)} of its turns (single-target attacks can't reach it until it dives)` },
     { id: "buffAtk", cat: "buff", game: "buff atk", label: "Buff: +ATK", params: [P("amt", "% ATK", 30, 5, 100, 5), TURNS()],
       value: (p) => pct(p.amt) * K.allyTurn * p.turns * K.assist, text: (p) => `+${p.amt}% ATK ${turnsTxt(p.turns)}` },
     { id: "buffCrit", cat: "buff", game: "buff critChance", label: "Buff: +crit chance", params: [P("amt", "% crit chance", 20, 5, 100, 5), TURNS()],
@@ -700,6 +713,7 @@
     "tithed-enemies": { label: "Tithed enemies", per: "Tithed enemy", typical: 2 },
     "hexed-enemies": { label: "Hexed enemies", per: "Hexed enemy", typical: 2 },
     "rekindled-allies": { label: "Rekindled allies", per: "Rekindled ally", typical: 1 },
+    "aloft-allies": { label: "Aloft allies", per: "Aloft ally", typical: 1 },
     "out-of-place-enemies": { label: "Enemies out of place", per: "enemy out of place", typical: 1.5 },
     "hunger": { label: "Its own Hunger", per: "Hunger", typical: 2.5 },
     "bleeding-enemies": { label: "Bleeding enemies", per: "Bleeding enemy", typical: 1.5 },
