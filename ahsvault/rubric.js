@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.10";
+  const VERSION = "2026-12-07.11";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -190,6 +190,8 @@
     "debuff-landed": { label: "When its debuff lands", rate: 0.6 },
     "on-dodge": { label: "When it dodges", rate: 0.2 },
     "enemy-frozen": { label: "When an enemy is frozen", rate: 0.12 },
+    "enemy-overboard": { label: "When an enemy goes overboard", rate: 0.15 },
+    "enemy-aboard": { label: "When an enemy climbs back aboard", rate: 0.12 },
     "enemy-def-down": { label: "When an enemy's DEF is lowered (Unity)", rate: 0.25 },
     "ally-crit": { label: "When an ally lands a crit (once a skill; Unity)", rate: 1.2 },
     "burn-tick": { label: "When an enemy burn ticks", rate: 1.5 },
@@ -225,7 +227,7 @@
     "when-hit": "Caster is hit", "ally-hit": "An ally is hit", "deal-damage": "Caster deals damage", "on-skill": "Caster uses a skill",
     "turn-start": "Caster's turn starts", "on-dodge": "Caster dodges", "ally-dies": "An ally falls", "enemy-dies": "An enemy falls",
     "battle-start": "Battle starts", "ally-healed": "An ally is healed", "ally-overheal": "A heal overflows", "spill-kill": "Its overheal kills an enemy", "ally-buffed": "An ally is buffed",
-    "ally-debuffed": "An ally is debuffed", "debuff-landed": "Caster's debuff lands", "enemy-frozen": "An enemy is frozen", "enemy-def-down": "An enemy's DEF is lowered", "ally-crit": "An ally lands a crit",
+    "ally-debuffed": "An ally is debuffed", "debuff-landed": "Caster's debuff lands", "enemy-frozen": "An enemy is frozen", "enemy-overboard": "An enemy goes overboard", "enemy-aboard": "An enemy climbs back aboard", "enemy-def-down": "An enemy's DEF is lowered", "ally-crit": "An ally lands a crit",
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
@@ -510,6 +512,11 @@
     { id: "freeze", cat: "control", game: "freeze", label: "Freeze (skip turns)", params: [TURNS(1, 3)],
       chance: true, value: (p) => K.allyTurn * p.turns * 1.1, text: (p) => `freeze ${turnsTxt(p.turns)}` },
 
+    // Overboard (Unity: Gulldigger): off the deck for its turns: it loses them, can't be hit or aimed at, and its taunt
+    // protects no one; it climbs back where it stood. Not bosses, nor the last enemy on deck.
+    { id: "overboard", cat: "control", game: "overboard (Unity: Gulldigger)", label: "Throw overboard (skip turns, untargetable)", params: [TURNS(1, 2)],
+      chance: true, value: (p) => K.allyTurn * p.turns * 1.2, text: (p) => `throw overboard ${turnsTxt(p.turns)} (it can't act or be hit; not bosses or the last one on deck)` },
+
     { id: "deepFreeze", cat: "control", game: "deepFreeze (Unity: Angelica)", label: "Keep a frozen target frozen longer", params: [TURNS(1, 2)],
       chance: false, value: (p) => K.allyTurn * p.turns * 1.1, text: (p) => `a frozen target stays frozen ${turnsTxt(p.turns)} longer` },
 
@@ -626,6 +633,7 @@
     "living-allies": { label: "Living allies (counting itself)", per: "living ally", typical: 5.5 },
     "living-enemies": { label: "Living enemies", per: "living enemy", typical: 5 },
     "burning-enemies": { label: "Burning enemies", per: "burning enemy", typical: 1.5 },
+    "enemies-overboard": { label: "Enemies overboard", per: "enemy overboard", typical: 0.5 },
     "debuffed-enemies": { label: "Debuffed enemies", per: "debuffed enemy", typical: 2.5 },
     "slow-enemies": { label: "Enemies under 50% action bar", per: "enemy under 50% action bar", typical: 2.5 },
     "asleep-heroes": { label: "Heroes Asleep (both sides)", per: "hero Asleep", typical: 1.5 },
