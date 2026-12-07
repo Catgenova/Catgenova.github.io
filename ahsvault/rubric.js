@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.18";
+  const VERSION = "2026-12-07.19";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -73,6 +73,8 @@
     aloftDodge: 0.5,     // the share of incoming damage Aloft dodges (single-target attacks), per enemy round it lasts
     momentumTypical: 2.5, // Momentum an Unleash typically spends (Zephyrclaw: +1 per meter gain, up to 5)
     momentumPP: 12,      // one Momentum: the Unleash it feeds, and the sect tiers that read it
+    eggWarmthPP: 20,     // a hatching's shared Warmth (Sunbrood: 30% of the heals its carrier took, to every ally)
+    eggRevivePP: 20,     // a hatching's revive at 10% HP, weighed by how often someone has fallen
     flareSwell: 0.2,     // a Flare's typical bonus: +1% per 1% max HP over base (Sunpulse's Swells and Sunrise)
     gustEdge: 0.3,       // a Gust's typical bonus: +1% per point of speed over the target, with Whisperchime's speed buffs and slows
     rekindleRise: 0.35,  // how often a Rekindle is spent on a lethal blow before it runs out (Phoenix Court)
@@ -181,6 +183,8 @@
     "target-back": { label: "Target stands in the back row", up: 0.17 },
     "target-high": { label: "Target above 50% HP", up: 0.6 },
     "target-off-hex": { label: "Target off its positional hex", up: 0.3 },
+    "target-carrying": { label: "Target carries a Sun Egg", up: 0.4 },
+    "caster-carrying": { label: "Caster carries a Sun Egg", up: 0.4 },
     "target-scorched": { label: "Target is Scorched", up: 0.35 },
     "caster-swollen": { label: "Caster is Swollen", up: 0.4 },
     "momentum-3": { label: "Caster has 3+ Momentum", up: 0.4 },
@@ -245,6 +249,8 @@
     "takes-off": { label: "When it takes off", rate: 0.25 },
     "momentum-full": { label: "When its Momentum fills (5)", rate: 0.15 },
     "unleashes": { label: "When it Unleashes", rate: 0.3 },
+    "hatches": { label: "When an egg it laid hatches", rate: 0.3 },
+    "ally-hatches": { label: "When an ally's egg hatches", rate: 0.5 },
     "swells": { label: "When it Swells someone", rate: 0.4 },
     "scorches": { label: "When it Scorches an enemy", rate: 0.4 },
     "ally-swell-ends": { label: "When an ally's Swell runs out", rate: 0.3 },
@@ -273,7 +279,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "swells": "Caster Swells someone", "scorches": "Caster Scorches an enemy", "ally-swell-ends": "An ally's Swell runs out", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
+    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "swells": "Caster Swells someone", "hatches": "An egg the caster laid hatches", "ally-hatches": "An ally's egg hatches", "scorches": "Caster Scorches an enemy", "ally-swell-ends": "An ally's Swell runs out", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -410,6 +416,9 @@
     // Unity's own (Sunpulse): +max HP and the HP with it; when it runs out HP fits the old max.
     { id: "swell", cat: "heal", game: "swell (Unity: Sunpulse)", label: "Swell (+% max HP and the HP, for turns)", params: [P("amt", "% max HP", 20, 5, 60, 5), TURNS(3)],
       value: (p) => healPP(p.amt) * (0.6 + 0.05 * p.turns), multiOverheal: true, text: (p) => `Swell: +${p.amt}% max HP ${turnsTxt(p.turns)}` },
+    // Unity's own (Sunbrood): heals warm it; hatching heals the carrier, shares 30% of the Warmth and revives the newest fallen at 10%.
+    { id: "egg", cat: "heal", game: "egg (Unity: Sunbrood)", label: "Sun Egg (hatches: heal, shared Warmth, a revive)", params: [P("pct", "% max HP when it hatches", 15, 5, 60, 5), TURNS(3)],
+      value: (p) => healPP(p.pct) * 0.8 + K.eggWarmthPP + K.eggRevivePP, multiOverheal: true, text: (p) => `lays a Sun Egg (hatches in ${p.turns} turns: heals ${p.pct}% max HP, shares its Warmth, revives the newest fallen at 10%)` },
     { id: "shield", cat: "heal", game: "shield", label: "Shield (% target max HP)", params: [P("pct", "% max HP", 20, 1, 100)],
       value: (p) => healPP(p.pct) * K.shieldDecay, multiOverheal: true, text: (p) => `shield for ${p.pct}% max HP` },
     { id: "bubble", cat: "heal", game: "bubble", label: "Bubble (swallows the next hit)", params: [TURNS(2, 4)],
@@ -480,6 +489,8 @@
       value: (p) => p.amt * K.hungerPP, text: (p) => `+${p.amt} Hunger` },
     { id: "momentum", cat: "tempo", game: "momentum (Unity: Zephyrclaw)", label: "Gain Momentum (up to 5; Unleash spends it)", params: [P("amt", "Momentum", 1, 1, 5)],
       value: (p) => p.amt * K.momentumPP, text: (p) => `+${p.amt} Momentum` },
+    { id: "hatch", cat: "tempo", game: "hatch (Unity: Sunbrood)", label: "Hatch the target's Sun Egg now", params: [],
+      value: () => 0.5 * (healPP(15) * 0.8 + K.eggWarmthPP + K.eggRevivePP), text: () => `its Sun Egg hatches now` },
     { id: "flood", cat: "tempo", game: "flood (Unity: Rivercrown)", label: "Raise the Flood", params: [P("amt", "Flood", 5, 1, 50)],
       value: (p) => p.amt * K.floodPP, text: (p) => `+${p.amt} Flood` },
     { id: "inundate", cat: "heal", game: "inundate (Unity: Nymara)", label: "The Inundation now (stronger per 10 Flood)", params: [],
@@ -739,6 +750,7 @@
     "hexed-enemies": { label: "Hexed enemies", per: "Hexed enemy", typical: 2 },
     "rekindled-allies": { label: "Rekindled allies", per: "Rekindled ally", typical: 1 },
     "momentum": { label: "Momentum", per: "Momentum", typical: 2.5 },
+    "eggs": { label: "Allies carrying Sun Eggs", per: "ally carrying an egg", typical: 1.5 },
     "scorched-enemies": { label: "Scorched enemies", per: "Scorched enemy", typical: 1.5 },
     "aloft-allies": { label: "Aloft allies", per: "Aloft ally", typical: 1 },
     "out-of-place-enemies": { label: "Enemies out of place", per: "enemy out of place", typical: 1.5 },
