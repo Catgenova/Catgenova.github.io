@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.1";
+  const VERSION = "2026-12-07.2";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -56,7 +56,9 @@
     overheal: 0.8,       // heals on several allies partly overheal
     shieldDecay: 0.85,   // shields can expire unused
     aoeDecay: 0.5,       // each extra body hit is worth half the first
-    oiledShare: 0.6,     // the share of an oilJump's rolls that find an Oilslicked enemy to jump to (Firetroupe oils a lot)
+    oiledShare: 0.6,
+    sleepHold: 0.6,      // a sleep is worth this share of a stun: any direct hit ends it early
+    dozeCost: 0.5,       // a turn the hero sleeps through itself, as a share of a turn (it's often woken early, and Darksleep pays for it)     // the share of an oilJump's rolls that find an Oilslicked enemy to jump to (Firetroupe oils a lot)
     occupancy: 0.9,      // a positional only works in its position
     offRow: 0.5,         // …and half as often when that isn't the hero's own row
     band: 0.06,          // ± around the star target
@@ -127,6 +129,9 @@
     "target-not-frozen": { label: "Target is not frozen", up: 0.88 },
     "target-oiled": { label: "Target is oilslicked", up: 0.3 },
     "attacker-burning": { label: "The one who hit is burning (when hit)", up: 0.35 },
+    "target-asleep": { label: "Target is Asleep", up: 0.25 },
+    "target-awake": { label: "Target is awake", up: 0.75 },
+    "caster-asleep": { label: "Caster is Asleep", up: 0.25 },
     "target-front": { label: "Target stands in the front row", up: 0.65 },
     "target-center": { label: "Target stands on the center hex", up: 0.17 },
     "target-back": { label: "Target stands in the back row", up: 0.17 },
@@ -164,6 +169,13 @@
     "ally-crit": { label: "When an ally lands a crit (once a skill; Unity)", rate: 1.2 },
     "burn-tick": { label: "When an enemy burn ticks", rate: 1.5 },
     "buff-stripped": { label: "When it strips a buff", rate: 0.2 },
+    "turn-end": { label: "At the end of each of its turns", rate: 1 },
+    "fall-asleep": { label: "When it falls Asleep", rate: 0.3 },
+    "wakes": { label: "When it wakes (a hit, the timer or a wake effect)", rate: 0.3 },
+    "woken-by-hit": { label: "When an enemy's hit wakes it", rate: 0.2 },
+    "ally-wakes": { label: "When an ally wakes", rate: 0.8 },
+    "enemy-falls-asleep": { label: "When an enemy falls Asleep", rate: 0.4 },
+    "asleep-turn": { label: "Each turn it sleeps through", rate: 0.3 },
   };
 
   // Events: a passive or positional effect with one of these as its "When"
@@ -175,6 +187,8 @@
     "battle-start": "Battle starts", "ally-healed": "An ally is healed", "ally-overheal": "A heal overflows", "spill-kill": "Its overheal kills an enemy", "ally-buffed": "An ally is buffed",
     "ally-debuffed": "An ally is debuffed", "debuff-landed": "Caster's debuff lands", "enemy-frozen": "An enemy is frozen", "enemy-def-down": "An enemy's DEF is lowered", "ally-crit": "An ally lands a crit",
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
+    "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
+    "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -262,6 +276,8 @@
     { id: "missingHp", cat: "rider", game: "Franz, Shrike, Ike (missing-HP scaling)", label: "Rider: × damage by missing HP",
       params: [P("k", "% more at 0 HP", 30, 5, 200, 5), P("missing", "% HP missing on average", 40, 5, 90, 5), P("hit", "% ATK of the hit it rides", 100, 10, 1000, 10)],
       value: (p) => K.hit * pct(p.hit) * pct(p.k) * pct(p.missing), text: (p) => `up to +${p.k}% damage as HP runs out (≈${p.missing}% missing) on a ${p.hit}% ATK hit` },
+    { id: "gentle", cat: "rider", game: "gentle (Unity: Elder)", label: "Rider: its hits don't wake a sleeper", params: [],
+      value: () => 5, text: () => `its hits don't wake an Asleep target` },
     { id: "resetOnKill", cat: "rider", game: "resetOnKill", label: "Rider: cooldown resets on a kill", params: [P("pp", "PP of this skill", 200, 20, 800, 10)],
       value: (p) => p.pp * 0.3 * 0.5, text: (p) => `a kill hands this skill straight back (skill worth ≈${p.pp} PP)` },
 
@@ -415,6 +431,13 @@
     { id: "deepFreeze", cat: "control", game: "deepFreeze (Unity: Angelica)", label: "Keep a frozen target frozen longer", params: [TURNS(1, 2)],
       chance: false, value: (p) => K.allyTurn * p.turns * 1.1, text: (p) => `a frozen target stays frozen ${turnsTxt(p.turns)} longer` },
 
+    // Asleep (Unity: Darksleep): skips turns like a stun until the timer ends or a direct hit (not a DoT) wakes it.
+    { id: "asleep", cat: "control", game: "asleep (Unity: Darksleep)", label: "Asleep (skip turns until hit)", params: [TURNS(1, 3)],
+      chance: true, value: (p) => K.allyTurn * p.turns * K.sleepHold, text: (p) => `put to sleep ${turnsTxt(p.turns)} (a direct hit wakes it)` },
+    { id: "doze", cat: "combo", game: "doze (Unity: Darksleep)", label: "Cost: the caster falls Asleep", params: [TURNS(1, 2)],
+      value: (p) => -K.allyTurn * p.turns * K.dozeCost, text: (p) => `falls Asleep ${turnsTxt(p.turns)}` },
+    { id: "wake", cat: "tempo", game: "wake (Unity: Darksleep)", label: "Wake (end Asleep)", params: [],
+      value: () => K.allyTurn * 0.1, text: () => `wakes them` },
     { id: "thaw", cat: "control", game: "thaw (Unity)", label: "Break a freeze (after the hit)", params: [],
       chance: false, value: () => 0, text: () => `break the target's freeze` },
 
@@ -465,6 +488,8 @@
       value: (p) => pct(p.amt) * K.statusPressure, text: (p) => `+${p.amt}% resistance` },
     { id: "statIgnoreDef", cat: "stat", game: "defIgnoreAdd", label: "Stat: ignore % DEF", params: [P("amt", "% DEF ignored", 20, 1, 90)],
       value: (p) => pct(p.amt) * K.defBreak * K.allyTurn, text: (p) => `ignores ${p.amt}% DEF` },
+    { id: "sleepwalk", cat: "stat", game: "sleepwalk (Unity: Catcher)", label: "Stat: acts while Asleep", params: [P("amt", "on", 1, 1, 1)],
+      value: () => 25, text: () => "acts while Asleep" },
     { id: "freezeWard", cat: "stat", game: "freezeWard (Unity: Tanner)", label: "Stat: the team can't be frozen", params: [P("amt", "on", 1, 1, 1)],
       value: () => 5, text: () => "the whole team can't be frozen" },
     { id: "alsoLowest", cat: "stat", game: "alsoLowest (Unity: Tanner)", label: "Stat: a skill's one-ally effects also reach the lowest-HP ally",
@@ -511,6 +536,9 @@
     "burning-enemies": { label: "Burning enemies", per: "burning enemy", typical: 1.5 },
     "debuffed-enemies": { label: "Debuffed enemies", per: "debuffed enemy", typical: 2.5 },
     "slow-enemies": { label: "Enemies under 50% action bar", per: "enemy under 50% action bar", typical: 2.5 },
+    "asleep-heroes": { label: "Heroes Asleep (both sides)", per: "hero Asleep", typical: 1.5 },
+    "asleep-enemies": { label: "Enemies Asleep", per: "enemy Asleep", typical: 1 },
+    "asleep-allies": { label: "Allies Asleep", per: "ally Asleep", typical: 0.8 },
     "custom": { label: "Something else (set the count)", per: "counted thing", typical: 2 },
   };
   // What a "per counted thing" rider adds, as PP per 1% (one target).
@@ -522,6 +550,7 @@
     heal: { def: 3, label: "Heal (% max HP)", adds: "max HP healed", unit: () => healPP(1), heal: true },
     healAtk: { def: 10, label: "Heal (% ATK)", adds: "ATK healed", unit: () => atkHeal(1), heal: true },
     shield: { def: 3, label: "Shield (% max HP)", adds: "max HP shield", unit: () => healPP(1) * K.shieldDecay, heal: true },
+    meter: { def: 5, label: "Action bar (% of a turn)", adds: "action bar", unit: () => (K.allyTurn * K.tempoCap) / 100 },
   };
   function paramsOf(attr, given) {
     const p = {};
