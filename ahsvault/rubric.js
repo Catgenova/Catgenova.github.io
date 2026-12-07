@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.7";
+  const VERSION = "2026-12-07.8";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -151,6 +151,7 @@
     "target-tithed": { label: "Target is Tithed", up: 0.45 },
     "hunger-full": { label: "Its Hunger is full (5)", up: 0.3 },
     "target-bleeding": { label: "Target is Bleeding", up: 0.4 },
+    "target-ablaze": { label: "Target has 3+ burns", up: 0.3 },
     "target-front": { label: "Target stands in the front row", up: 0.65 },
     "target-center": { label: "Target stands on the center hex", up: 0.17 },
     "target-back": { label: "Target stands in the back row", up: 0.17 },
@@ -205,6 +206,7 @@
     "ally-devours": { label: "When any ally Devours", rate: 0.4 },
     "pack-strike": { label: "When it joins a Pack Strike", rate: 0.4 },
     "ally-pack-strike": { label: "When any ally joins a Pack Strike", rate: 1.2 },
+    "fire-spreads": { label: "When it spreads the fire", rate: 0.7 },
   };
 
   // Events: a passive or positional effect with one of these as its "When"
@@ -218,7 +220,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike",
+    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -409,6 +411,11 @@
     { id: "bleeding", cat: "debuff", game: "bleeding (Unity: Foamfang)", label: "Bleeding (ticks % of its own ATK, calls Pack Strikes)", params: [P("pct", "% of its own ATK a turn", 20, 5, 60, 5), TURNS(2, 4)],
       chance: true, value: (p) => p.turns * (K.hit * pct(p.pct) * K.dotDelay + K.hit * K.packStrike * K.packHits),
       text: (p) => `Bleeding ${turnsTxt(p.turns)} (${p.pct}% of its own ATK a turn; skill hits on it call a Pack Strike)` },
+    // Spread (Unity: Embermaw): the target's burns (up to {stacks}) leap to each other enemy on its row, fresh turns (2).
+    // Priced as ~1.5 burns on the target, ~1.2 row-mates, at the typical 3% burn.
+    { id: "spread", cat: "debuff", game: "spread (Unity: Embermaw)", label: "Spread (target's burns leap to its row-mates)", params: [P("stacks", "burns at most, to each", 2, 1, 5)],
+      value: (p) => tgtHp(3) * Math.min(p.stacks, 1.5) * 2 * K.dotDelay * 1.2,
+      text: (p) => `its burns spread to its row-mates (up to ${plural(p.stacks, "stack")} each)` },
     { id: "debuffVuln", cat: "debuff", game: "debuff damageTaken (vulnerable)", label: "Debuff: vulnerable (+% damage taken)", params: [P("amt", "% more damage", 20, 5, 80, 5), TURNS()],
       chance: true, value: (p) => pct(p.amt) * K.allyTurn * K.focus * p.turns * K.assist, text: (p) => `vulnerable: +${p.amt}% damage taken ${turnsTxt(p.turns)}` },
     { id: "debuffAtk", cat: "debuff", game: "debuff atk", label: "Debuff: −ATK", params: [P("amt", "% ATK down", 25, 5, 80, 5), TURNS()],
@@ -616,6 +623,7 @@
     "tithed-enemies": { label: "Tithed enemies", per: "Tithed enemy", typical: 2 },
     "hunger": { label: "Its own Hunger", per: "Hunger", typical: 2.5 },
     "bleeding-enemies": { label: "Bleeding enemies", per: "Bleeding enemy", typical: 1.5 },
+    "target-burns": { label: "Burns on the target", per: "burn on the target", typical: 1.5 },
     "custom": { label: "Something else (set the count)", per: "counted thing", typical: 2 },
   };
   // What a "per counted thing" rider adds, as PP per 1% (one target).
