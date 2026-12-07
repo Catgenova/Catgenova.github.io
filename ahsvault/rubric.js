@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.11";
+  const VERSION = "2026-12-07.12";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -69,6 +69,7 @@
     crackDef: 5,         // % DEF one Crack takes (Chiseldrake), for 3 turns, up to 5
     crackTurns: 3,
     shatterCracks: 2.5,  // Cracks a Shatter typically finds on its target
+    raiseOdds: 0.6,      // how often a raise finds an enemy corpse (Hollowbone); none in boss fights
     sleepHold: 0.6,      // a sleep is worth this share of a stun: any direct hit ends it early
     dozeCost: 0.5,       // a turn the hero sleeps through itself, as a share of a turn (it's often woken early, and Darksleep pays for it)     // the share of an oilJump's rolls that find an Oilslicked enemy to jump to (Firetroupe oils a lot)
     occupancy: 0.9,      // a positional only works in its position
@@ -112,6 +113,7 @@
     "front-allies": { label: "Front-row allies", side: "ally", n: 3, w: () => aoe(3) },
     "all-allies": { label: "All allies", side: "ally", n: 7, w: () => aoe(7) },
     "dead-ally": { label: "A fallen ally", side: "ally", n: 1, w: () => 1 },
+    "raised-dead": { label: "Its raised dead (Hollowbone)", side: "ally", n: 1, w: () => 0.5 },
     enemy: { label: "One enemy", side: "enemy", n: 1, w: () => 1 },
     "biggest-enemy": { label: "Enemy with the most max HP", side: "enemy", n: 1, w: () => 1 },
     "marked-enemy": { label: "The marked enemy (else the chosen one)", side: "enemy", n: 1, w: () => 1 },
@@ -179,6 +181,8 @@
     "ally-hit": { label: "When an ally is hit", rate: 2.5 },
     "on-skill": { label: "After using a skill", rate: 1 },
     "ally-dies": { label: "When an ally falls", rate: 0.15 },
+    "ally-raised": { label: "When an ally is raised from the dead", rate: 0.15 },
+    "raised-dies": { label: "When one of its raised dead falls", rate: 0.1 },
     "enemy-dies": { label: "When an enemy falls", rate: 0.2 },
     "battle-start": { label: "Once, when battle starts", rate: 0.12 },
     "deal-damage": { label: "When it deals damage", rate: 1 },
@@ -225,7 +229,7 @@
   // is. (Aniani's passive: gain a mirror each turn, lose one when hit.)
   const EVENT_LABEL = {
     "when-hit": "Caster is hit", "ally-hit": "An ally is hit", "deal-damage": "Caster deals damage", "on-skill": "Caster uses a skill",
-    "turn-start": "Caster's turn starts", "on-dodge": "Caster dodges", "ally-dies": "An ally falls", "enemy-dies": "An enemy falls",
+    "turn-start": "Caster's turn starts", "on-dodge": "Caster dodges", "ally-dies": "An ally falls", "ally-raised": "An ally is raised", "raised-dies": "One of its raised dead falls", "enemy-dies": "An enemy falls",
     "battle-start": "Battle starts", "ally-healed": "An ally is healed", "ally-overheal": "A heal overflows", "spill-kill": "Its overheal kills an enemy", "ally-buffed": "An ally is buffed",
     "ally-debuffed": "An ally is debuffed", "debuff-landed": "Caster's debuff lands", "enemy-frozen": "An enemy is frozen", "enemy-overboard": "An enemy goes overboard", "enemy-aboard": "An enemy climbs back aboard", "enemy-def-down": "An enemy's DEF is lowered", "ally-crit": "An ally lands a crit",
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
@@ -547,6 +551,14 @@
     // ---------------------------------------------------------- board and bodies
     { id: "summon", cat: "board", game: "summon", label: "Summon a body", params: [P("share", "% of caster's stats", 60, 20, 100, 5)],
       value: (p) => pct(p.share) * (K.allyTurn * 0.9 + K.incomingTurn) * (K.horizon / 2), text: (p) => `summon a body with ≈${p.share}% of the caster's stats` },
+    // Raise Dead (Unity: Hollowbone): a 2★ body raised onto an enemy corpse's hex (none in boss fights). Priced as summon,
+    // times the odds a corpse is there; otherwise the fallback (a hard ATK buff for a price).
+    { id: "raiseCassowary", cat: "board", game: "raiseCassowary (Unity: Hollowbone)", label: "Raise a Bone Cassowary on an enemy corpse", params: [P("hp", "% of the raiser's HP", 60, 10, 100, 5), P("atk", "% of the raiser's ATK", 55, 10, 100, 5), P("def", "% of the raiser's DEF", 60, 10, 100, 5), P("speed", "% of the raiser's speed", 90, 50, 150, 5)],
+      value: (p) => (pct(p.hp) + pct(p.atk)) / 2 * (K.allyTurn * 0.9 + K.incomingTurn) * (K.horizon / 2) * K.raiseOdds + (1 - K.raiseOdds) * 40,
+      text: (p) => `raise a Bone Cassowary on an enemy corpse (${p.hp}% HP, ${p.atk}% ATK, ${p.def}% DEF, ${p.speed}% speed of the raiser's; the corpse can't be revived; with none, the strongest ally takes +40% ATK, −30% DEF and loses 30% HP)` },
+    { id: "raiseHeron", cat: "board", game: "raiseHeron (Unity: Hollowbone)", label: "Raise a Bone Heron on an enemy corpse", params: [P("hp", "% of the raiser's HP", 40, 10, 100, 5), P("atk", "% of the raiser's ATK", 70, 10, 100, 5), P("def", "% of the raiser's DEF", 40, 10, 100, 5), P("speed", "% of the raiser's speed", 105, 50, 150, 5)],
+      value: (p) => (pct(p.hp) + pct(p.atk)) / 2 * (K.allyTurn * 0.9 + K.incomingTurn) * (K.horizon / 2) * K.raiseOdds + (1 - K.raiseOdds) * 40,
+      text: (p) => `raise a Bone Heron on an enemy corpse (${p.hp}% HP, ${p.atk}% ATK, ${p.def}% DEF, ${p.speed}% speed of the raiser's; the corpse can't be revived; with none, the strongest ally takes +40% ATK, −30% DEF and loses 30% HP)` },
     { id: "reposition", cat: "board", game: "swapRank, rotateFormation", label: "Move enemies off their hex", params: [P("turns", "turns it takes them to recover", 2, 1, 5)],
       value: (p) => (8 + 10) * p.turns, text: (p) => `knock the target out of its hex (loses its positional, exposes the back row)` },
     // Unity's own (Rules/Combat/BattleEffects.cs SwapBack): for good, onto a free back hex or trading places with a back-row ally.
@@ -631,6 +643,8 @@
     "charges": { label: "Charges it holds (mirrors, notes, stacks)", per: "charge held", typical: 3 },
     "deaths": { label: "Deaths this battle (both sides)", per: "death this battle", typical: 2 },
     "living-allies": { label: "Living allies (counting itself)", per: "living ally", typical: 5.5 },
+    "raised-allies": { label: "Raised dead on its side", per: "raised body", typical: 0.8 },
+    "enemy-corpses": { label: "Enemy corpses to raise on", per: "enemy corpse", typical: 1 },
     "living-enemies": { label: "Living enemies", per: "living enemy", typical: 5 },
     "burning-enemies": { label: "Burning enemies", per: "burning enemy", typical: 1.5 },
     "enemies-overboard": { label: "Enemies overboard", per: "enemy overboard", typical: 0.5 },
