@@ -145,14 +145,12 @@ select { background-color: var(--well); }
 .ab-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
 .ab-bar .count { font-family: var(--mono); font-size: 12px; color: var(--dim); }
 .ab-bar select { width: auto; padding: 3px 6px; background: var(--panel-2); }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 10px; padding: 14px; align-content: start; }
-/* A wide screen (a desktop, zoom included) gets nine heroes a row, bigger tiles rather than more of them. */
-@media (min-width: 1400px) { .tiles { grid-template-columns: repeat(9, minmax(0, 1fr)); } }
+.tiles { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 10px; padding: 14px; align-content: start; }
+/* Nine heroes a row at every width (a sect is nine): the cards grow or shrink rather than wrap. */
 /* Sorted by sect: one row of cards per sect, each level with its sect's lineup (vault.js alignRows). */
 .tiles.grouped { display: block; padding: 0 14px; }
-.tile-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 10px; padding: 10px 0; align-content: center; box-sizing: border-box; }
+.tile-row { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 10px; padding: 10px 0; align-content: center; box-sizing: border-box; }
 .tile-row + .tile-row { border-top: 1px solid var(--line); }
-@media (min-width: 1100px) { .tile-row { grid-template-columns: repeat(9, minmax(0, 1fr)); } }
 .tile { display: block; text-align: left; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px; color: inherit; cursor: pointer; font: inherit; }
 .tile:hover { border-color: #4a4e57; }
 .tile.on { border-color: var(--sel); box-shadow: 0 0 0 1px var(--sel); }
@@ -205,7 +203,7 @@ select { background-color: var(--well); }
   .ab-side .facets { display: flex; overflow-x: auto; }
   .facet { border-top: 0; min-width: 180px; }
   .facet .more { max-height: 140px; }
-  .tiles { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); padding: 10px; gap: 8px; }
+  .tiles { padding: 10px; gap: 6px; } .tile-row { gap: 6px; }
 }
 
 /* ---------------------------------------------------------------- character page */
