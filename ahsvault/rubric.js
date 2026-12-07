@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.19";
+  const VERSION = "2026-12-07.20";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -73,6 +73,8 @@
     aloftDodge: 0.5,     // the share of incoming damage Aloft dodges (single-target attacks), per enemy round it lasts
     momentumTypical: 2.5, // Momentum an Unleash typically spends (Zephyrclaw: +1 per meter gain, up to 5)
     momentumPP: 12,      // one Momentum: the Unleash it feeds, and the sect tiers that read it
+    flowSaved: 0.15,     // what a Flow adds over plain meter: the AP past a full bar flows on instead of being lost (Stillwater)
+    pourGain: 0.35,      // a Pour's net worth per share of a turn: the giver waits, its allies (usually stronger) go sooner
     eggWarmthPP: 20,     // a hatching's shared Warmth (Sunbrood: 30% of the heals its carrier took, to every ally)
     eggRevivePP: 20,     // a hatching's revive at 10% HP, weighed by how often someone has fallen
     flareSwell: 0.2,     // a Flare's typical bonus: +1% per 1% max HP over base (Sunpulse's Swells and Sunrise)
@@ -183,6 +185,7 @@
     "target-back": { label: "Target stands in the back row", up: 0.17 },
     "target-high": { label: "Target above 50% HP", up: 0.6 },
     "target-off-hex": { label: "Target off its positional hex", up: 0.3 },
+    "caster-overflowed": { label: "Its turn began over a full bar", up: 0.25 },
     "target-carrying": { label: "Target carries a Sun Egg", up: 0.4 },
     "caster-carrying": { label: "Caster carries a Sun Egg", up: 0.4 },
     "target-scorched": { label: "Target is Scorched", up: 0.35 },
@@ -249,6 +252,8 @@
     "takes-off": { label: "When it takes off", rate: 0.25 },
     "momentum-full": { label: "When its Momentum fills (5)", rate: 0.15 },
     "unleashes": { label: "When it Unleashes", rate: 0.3 },
+    "flows": { label: "When AP it gives flows on", rate: 0.4 },
+    "overflows": { label: "When its turn starts over a full bar", rate: 0.25 },
     "hatches": { label: "When an egg it laid hatches", rate: 0.3 },
     "ally-hatches": { label: "When an ally's egg hatches", rate: 0.5 },
     "swells": { label: "When it Swells someone", rate: 0.4 },
@@ -279,7 +284,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "swells": "Caster Swells someone", "hatches": "An egg the caster laid hatches", "ally-hatches": "An ally's egg hatches", "scorches": "Caster Scorches an enemy", "ally-swell-ends": "An ally's Swell runs out", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
+    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "swells": "Caster Swells someone", "hatches": "An egg the caster laid hatches", "flows": "AP the caster gave flows on", "overflows": "Caster's turn starts over a full bar", "ally-hatches": "An ally's egg hatches", "scorches": "Caster Scorches an enemy", "ally-swell-ends": "An ally's Swell runs out", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -489,6 +494,11 @@
       value: (p) => p.amt * K.hungerPP, text: (p) => `+${p.amt} Hunger` },
     { id: "momentum", cat: "tempo", game: "momentum (Unity: Zephyrclaw)", label: "Gain Momentum (up to 5; Unleash spends it)", params: [P("amt", "Momentum", 1, 1, 5)],
       value: (p) => p.amt * K.momentumPP, text: (p) => `+${p.amt} Momentum` },
+    // Unity's own (Stillwater): AP past a full bar flows on to the allies with the least, never lost.
+    { id: "flow", cat: "tempo", game: "flow (Unity: Stillwater)", label: "Flow: +% AP (the extra flows on to allies)", params: [P("pct", "% of a turn", 25, 5, 100, 5)],
+      value: (p) => pct(p.pct) * K.allyTurn * K.tempoCap * (1 + K.flowSaved), text: (p) => `+${p.pct}% AP (past a full bar it flows on to the allies with the least)` },
+    { id: "pour", cat: "tempo", game: "pour (Unity: Stillwater)", label: "Pour: give its own AP to its allies", params: [P("pct", "% of a turn", 20, 5, 100, 5)],
+      value: (p) => pct(p.pct) * K.allyTurn * K.tempoCap * K.pourGain, text: (p) => `pours ${p.pct}% of a turn of its own AP out to its allies` },
     { id: "hatch", cat: "tempo", game: "hatch (Unity: Sunbrood)", label: "Hatch the target's Sun Egg now", params: [],
       value: () => 0.5 * (healPP(15) * 0.8 + K.eggWarmthPP + K.eggRevivePP), text: () => `its Sun Egg hatches now` },
     { id: "flood", cat: "tempo", game: "flood (Unity: Rivercrown)", label: "Raise the Flood", params: [P("amt", "Flood", 5, 1, 50)],
