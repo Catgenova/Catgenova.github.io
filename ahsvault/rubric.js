@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.6";
+  const VERSION = "2026-12-07.7";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -64,6 +64,8 @@
     floodTypical: 40,    // the Flood a payoff typically finds
     hungerPP: 5,         // PP of one Hunger (Voidscale: +4% speed until spent, up to 5; some wasted at the cap)
     hungerTypical: 2.5,  // the Hunger a Devour typically spends
+    packStrike: 0.4,     // a Pack Strike (Foamfang): 40% of the joining ally's ATK
+    packHits: 0.5,       // Pack Strikes a Bleeding enemy draws per turn (one per skill, the first Bleeding enemy it hit)
     crackDef: 5,         // % DEF one Crack takes (Chiseldrake), for 3 turns, up to 5
     crackTurns: 3,
     shatterCracks: 2.5,  // Cracks a Shatter typically finds on its target
@@ -148,6 +150,7 @@
     "flood-high": { label: "The side's Flood is 50 or more", up: 0.4 },
     "target-tithed": { label: "Target is Tithed", up: 0.45 },
     "hunger-full": { label: "Its Hunger is full (5)", up: 0.3 },
+    "target-bleeding": { label: "Target is Bleeding", up: 0.4 },
     "target-front": { label: "Target stands in the front row", up: 0.65 },
     "target-center": { label: "Target stands on the center hex", up: 0.17 },
     "target-back": { label: "Target stands in the back row", up: 0.17 },
@@ -200,6 +203,8 @@
     "tithed-dies": { label: "When a Tithed enemy falls", rate: 0.12 },
     "devours": { label: "When it Devours", rate: 0.15 },
     "ally-devours": { label: "When any ally Devours", rate: 0.4 },
+    "pack-strike": { label: "When it joins a Pack Strike", rate: 0.4 },
+    "ally-pack-strike": { label: "When any ally joins a Pack Strike", rate: 1.2 },
   };
 
   // Events: a passive or positional effect with one of these as its "When"
@@ -213,7 +218,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "devours": "Caster Devours", "ally-devours": "An ally Devours",
+    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -400,6 +405,10 @@
     { id: "tithed", cat: "debuff", game: "tithed (Unity: Tithegnaw)", label: "Tithed (its damage heals your side, its death pays meter)", params: [TURNS(2, 4)],
       chance: true, value: (p) => p.turns * (healPP(K.titheShare * K.focus * K.allyTurn * K.hpPerAtk / 100 * 0.6) + K.titheKill / 2 * 7 * 10 * K.tempoCap),
       text: (p) => `Tithed ${turnsTxt(p.turns)} (its damage heals your side, its death pays meter)` },
+    // Bleeding (Unity: Foamfang): ticks for a share of the bleeder's OWN ATK; a skill hit on it calls a 40% ATK Pack Strike from an ally.
+    { id: "bleeding", cat: "debuff", game: "bleeding (Unity: Foamfang)", label: "Bleeding (ticks % of its own ATK, calls Pack Strikes)", params: [P("pct", "% of its own ATK a turn", 20, 5, 60, 5), TURNS(2, 4)],
+      chance: true, value: (p) => p.turns * (K.hit * pct(p.pct) * K.dotDelay + K.hit * K.packStrike * K.packHits),
+      text: (p) => `Bleeding ${turnsTxt(p.turns)} (${p.pct}% of its own ATK a turn; skill hits on it call a Pack Strike)` },
     { id: "debuffVuln", cat: "debuff", game: "debuff damageTaken (vulnerable)", label: "Debuff: vulnerable (+% damage taken)", params: [P("amt", "% more damage", 20, 5, 80, 5), TURNS()],
       chance: true, value: (p) => pct(p.amt) * K.allyTurn * K.focus * p.turns * K.assist, text: (p) => `vulnerable: +${p.amt}% damage taken ${turnsTxt(p.turns)}` },
     { id: "debuffAtk", cat: "debuff", game: "debuff atk", label: "Debuff: −ATK", params: [P("amt", "% ATK down", 25, 5, 80, 5), TURNS()],
@@ -546,6 +555,8 @@
       value: (p) => pct(p.amt) * K.allyTurn * 2, text: (p) => `allies do +${p.amt}% damage to a Cracked enemy` },
     { id: "floodWard", cat: "stat", game: "floodWard (Unity: Nymara)", label: "Stat: while the Flood is 50+, allies take less damage", params: [P("amt", "% less damage", 10, 1, 40)],
       value: (p) => pct(p.amt) * K.incomingTurn * K.hitsTaken * 5 * 0.4, text: (p) => `while the Flood is 50+, allies take ${p.amt}% less damage` },
+    { id: "packBite", cat: "stat", game: "packBite (Unity: Foamfang)", label: "Stat: its own Pack Strikes hit harder", params: [P("amt", "% Pack Strike damage", 20, 5, 100, 5)],
+      value: (p) => pct(p.amt) * K.hit * K.packStrike * 1.2, text: (p) => `+${p.amt}% damage to its Pack Strikes` },
     { id: "titheBane", cat: "stat", game: "titheBane (Unity: Mortimer)", label: "Stat: allies do +% damage to a Tithed enemy", params: [P("amt", "% damage", 10, 1, 40)],
       value: (p) => pct(p.amt) * K.allyTurn * 1.8, text: (p) => `allies do +${p.amt}% damage to a Tithed enemy` },
     { id: "titheShare", cat: "stat", game: "titheShare (Unity: Obol)", label: "Stat: the side's Tithe collection is bigger", params: [P("amt", "% of the damage", 10, 1, 40)],
@@ -604,6 +615,7 @@
     "flood": { label: "The side's Flood, in tens", per: "10 Flood", typical: 4 },
     "tithed-enemies": { label: "Tithed enemies", per: "Tithed enemy", typical: 2 },
     "hunger": { label: "Its own Hunger", per: "Hunger", typical: 2.5 },
+    "bleeding-enemies": { label: "Bleeding enemies", per: "Bleeding enemy", typical: 1.5 },
     "custom": { label: "Something else (set the count)", per: "counted thing", typical: 2 },
   };
   // What a "per counted thing" rider adds, as PP per 1% (one target).
