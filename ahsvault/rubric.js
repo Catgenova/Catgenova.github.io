@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.8";
+  const VERSION = "2026-12-07.9";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -114,6 +114,7 @@
     "dead-ally": { label: "A fallen ally", side: "ally", n: 1, w: () => 1 },
     enemy: { label: "One enemy", side: "enemy", n: 1, w: () => 1 },
     "biggest-enemy": { label: "Enemy with the most max HP", side: "enemy", n: 1, w: () => 1 },
+    "marked-enemy": { label: "The marked enemy (else the chosen one)", side: "enemy", n: 1, w: () => 1 },
     "front-enemies": { label: "Enemy front row", side: "enemy", n: 3, w: () => aoe(3) },
     "back-enemies": { label: "Enemy back row", side: "enemy", n: 2, w: () => aoe(2) + 0.1 },
     "enemy-row": { label: "One enemy row", side: "enemy", n: 3, w: () => aoe(3) },
@@ -151,6 +152,8 @@
     "target-tithed": { label: "Target is Tithed", up: 0.45 },
     "hunger-full": { label: "Its Hunger is full (5)", up: 0.3 },
     "target-bleeding": { label: "Target is Bleeding", up: 0.4 },
+    "target-marked": { label: "Target is marked", up: 0.4 },
+    "self-hunter": { label: "Caster is hunting (has Hunter)", up: 0.5 },
     "target-ablaze": { label: "Target has 3+ burns", up: 0.3 },
     "target-front": { label: "Target stands in the front row", up: 0.65 },
     "target-center": { label: "Target stands on the center hex", up: 0.17 },
@@ -206,6 +209,8 @@
     "ally-devours": { label: "When any ally Devours", rate: 0.4 },
     "pack-strike": { label: "When it joins a Pack Strike", rate: 0.4 },
     "ally-pack-strike": { label: "When any ally joins a Pack Strike", rate: 1.2 },
+    "prey-falls": { label: "When its prey (the enemy it marked) falls", rate: 0.12 },
+    "marked-dies": { label: "When a marked enemy falls", rate: 0.15 },
     "fire-spreads": { label: "When it spreads the fire", rate: 0.7 },
   };
 
@@ -220,7 +225,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire",
+    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -449,8 +454,9 @@
       text: (p) => `oilslicked ${turnsTxt(p.turns)}: burns tick twice (≈${p.burn}% max HP of burn a turn doubled)` },
     { id: "mark", cat: "combo", game: "methane (boss), bonusVs targets", label: "Mark (certain attacks deal × to it)",
       params: [P("mult", "damage ×, as %", 200, 110, 400, 10), P("pp", "PP of matching hits per turn", 60, 5, 400, 5), TURNS(2, 4)],
-      chance: true, value: (p) => p.pp * (pct(p.mult) - 1) * p.turns * 0.8,
-      text: (p) => `marked ${turnsTxt(p.turns)}: matching attacks (≈${p.pp} PP a turn) deal ×${n1(pct(p.mult))}` },
+      // Marking also makes the caster its Hunter (Unity: Moonbane): +15% speed while the Mark lasts.
+      chance: true, value: (p) => p.pp * (pct(p.mult) - 1) * p.turns * 0.8 + pct(15) * K.allyTurn * p.turns * K.tempoCap,
+      text: (p) => `marked ${turnsTxt(p.turns)}: the caster hunts it (+15% speed) and its hits (≈${p.pp} PP a turn) deal ×${n1(pct(p.mult))}` },
     { id: "boostKind", cat: "combo", game: "healBoostAdd, buffPowerAdd, dotBoostAdd, shieldPowerAdd, meterGiftAdd, overhealBoost, debuffSpread",
       label: "Boost: +% to one kind of output", params: [P("amt", "% more", 20, 5, 100, 5), P("pp", "PP per turn of that kind", 40, 5, 300, 5)],
       value: (p) => pct(p.amt) * p.pp, text: (p) => `+${p.amt}% to one kind of output (healing, buffs, DoTs, shields, meter gifts…) worth ≈${p.pp} PP a turn` },
