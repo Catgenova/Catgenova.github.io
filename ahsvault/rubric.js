@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.2";
+  const VERSION = "2026-12-07.3";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -57,6 +57,9 @@
     shieldDecay: 0.85,   // shields can expire unused
     aoeDecay: 0.5,       // each extra body hit is worth half the first
     oiledShare: 0.6,
+    crackDef: 5,         // % DEF one Crack takes (Chiseldrake), for 3 turns, up to 5
+    crackTurns: 3,
+    shatterCracks: 2.5,  // Cracks a Shatter typically finds on its target
     sleepHold: 0.6,      // a sleep is worth this share of a stun: any direct hit ends it early
     dozeCost: 0.5,       // a turn the hero sleeps through itself, as a share of a turn (it's often woken early, and Darksleep pays for it)     // the share of an oilJump's rolls that find an Oilslicked enemy to jump to (Firetroupe oils a lot)
     occupancy: 0.9,      // a positional only works in its position
@@ -132,6 +135,9 @@
     "target-asleep": { label: "Target is Asleep", up: 0.25 },
     "target-awake": { label: "Target is awake", up: 0.75 },
     "caster-asleep": { label: "Caster is Asleep", up: 0.25 },
+    "target-cracked": { label: "Target is Cracked", up: 0.55 },
+    "target-cracked-5": { label: "Target has 5 Cracks", up: 0.15 },
+    "shattered-3": { label: "This skill's Shatter spent 3+ Cracks", up: 0.35 },
     "target-front": { label: "Target stands in the front row", up: 0.65 },
     "target-center": { label: "Target stands on the center hex", up: 0.17 },
     "target-back": { label: "Target stands in the back row", up: 0.17 },
@@ -176,6 +182,10 @@
     "ally-wakes": { label: "When an ally wakes", rate: 0.8 },
     "enemy-falls-asleep": { label: "When an enemy falls Asleep", rate: 0.4 },
     "asleep-turn": { label: "Each turn it sleeps through", rate: 0.3 },
+    "cracks-enemy": { label: "When it Cracks an enemy", rate: 0.8 },
+    "shatters": { label: "When it Shatters an enemy", rate: 0.25 },
+    "enemy-shattered": { label: "When any ally Shatters an enemy", rate: 0.6 },
+    "crit": { label: "When it lands a crit", rate: 0.3 },
   };
 
   // Events: a passive or positional effect with one of these as its "When"
@@ -189,6 +199,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
+    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -276,6 +287,10 @@
     { id: "missingHp", cat: "rider", game: "Franz, Shrike, Ike (missing-HP scaling)", label: "Rider: × damage by missing HP",
       params: [P("k", "% more at 0 HP", 30, 5, 200, 5), P("missing", "% HP missing on average", 40, 5, 90, 5), P("hit", "% ATK of the hit it rides", 100, 10, 1000, 10)],
       value: (p) => K.hit * pct(p.hit) * pct(p.k) * pct(p.missing), text: (p) => `up to +${p.k}% damage as HP runs out (≈${p.missing}% missing) on a ${p.hit}% ATK hit` },
+    { id: "shatter", cat: "rider", game: "shatter (Unity: Chiseldrake)", label: "Rider: Shatter (+% per Crack, spends them)",
+      params: [P("per", "% damage per Crack", 20, 5, 60, 5), P("hit", "% ATK of the hit it rides", 100, 10, 1000, 10)],
+      value: (p) => K.hit * pct(p.hit) * pct(p.per) * K.shatterCracks * 0.8, // the Cracks it spends were still worth something
+      text: (p) => `Shatter: +${p.per}% damage per Crack on a ${p.hit}% ATK hit, spending them` },
     { id: "gentle", cat: "rider", game: "gentle (Unity: Elder)", label: "Rider: its hits don't wake a sleeper", params: [],
       value: () => 5, text: () => `its hits don't wake an Asleep target` },
     { id: "resetOnKill", cat: "rider", game: "resetOnKill", label: "Rider: cooldown resets on a kill", params: [P("pp", "PP of this skill", 200, 20, 800, 10)],
@@ -348,6 +363,10 @@
     // ---------------------------------------------------------- debuffs (on enemies, with a chance to land)
     { id: "debuffDef", cat: "debuff", game: "debuff def", label: "Debuff: −DEF (armour break)", params: [P("amt", "% DEF down", 25, 5, 80, 5), TURNS()],
       chance: true, value: (p) => pct(p.amt) * K.defBreak * K.allyTurn * K.focus * p.turns * K.assist, text: (p) => `−${p.amt}% DEF ${turnsTxt(p.turns)}` },
+    // Cracks (Unity: Chiseldrake): −5% DEF each, up to 5, 3 turns (a new one restarts them all); a Shatter spends them.
+    { id: "crack", cat: "debuff", game: "crack (Unity: Chiseldrake)", label: "Crack (−5% DEF each, stacks to 5)", params: [P("count", "Cracks", 1, 1, 5)],
+      chance: true, value: (p) => p.count * pct(K.crackDef) * K.defBreak * K.allyTurn * K.focus * K.crackTurns * K.assist,
+      text: (p) => `add ${plural(p.count, "Crack")} (−5% DEF each, up to 5, 3 turns)` },
     { id: "debuffVuln", cat: "debuff", game: "debuff damageTaken (vulnerable)", label: "Debuff: vulnerable (+% damage taken)", params: [P("amt", "% more damage", 20, 5, 80, 5), TURNS()],
       chance: true, value: (p) => pct(p.amt) * K.allyTurn * K.focus * p.turns * K.assist, text: (p) => `vulnerable: +${p.amt}% damage taken ${turnsTxt(p.turns)}` },
     { id: "debuffAtk", cat: "debuff", game: "debuff atk", label: "Debuff: −ATK", params: [P("amt", "% ATK down", 25, 5, 80, 5), TURNS()],
@@ -490,6 +509,8 @@
       value: (p) => pct(p.amt) * K.defBreak * K.allyTurn, text: (p) => `ignores ${p.amt}% DEF` },
     { id: "sleepwalk", cat: "stat", game: "sleepwalk (Unity: Catcher)", label: "Stat: acts while Asleep", params: [P("amt", "on", 1, 1, 1)],
       value: () => 25, text: () => "acts while Asleep" },
+    { id: "crackBane", cat: "stat", game: "crackBane (Unity: Helena)", label: "Stat: allies do +% damage to a Cracked enemy", params: [P("amt", "% damage", 10, 1, 40)],
+      value: (p) => pct(p.amt) * K.allyTurn * 2, text: (p) => `allies do +${p.amt}% damage to a Cracked enemy` },
     { id: "freezeWard", cat: "stat", game: "freezeWard (Unity: Tanner)", label: "Stat: the team can't be frozen", params: [P("amt", "on", 1, 1, 1)],
       value: () => 5, text: () => "the whole team can't be frozen" },
     { id: "alsoLowest", cat: "stat", game: "alsoLowest (Unity: Tanner)", label: "Stat: a skill's one-ally effects also reach the lowest-HP ally",
@@ -539,6 +560,8 @@
     "asleep-heroes": { label: "Heroes Asleep (both sides)", per: "hero Asleep", typical: 1.5 },
     "asleep-enemies": { label: "Enemies Asleep", per: "enemy Asleep", typical: 1 },
     "asleep-allies": { label: "Allies Asleep", per: "ally Asleep", typical: 0.8 },
+    "target-cracks": { label: "Cracks on the target", per: "Crack on the target", typical: 2 },
+    "cracked-enemies": { label: "Cracked enemies", per: "Cracked enemy", typical: 2 },
     "custom": { label: "Something else (set the count)", per: "counted thing", typical: 2 },
   };
   // What a "per counted thing" rider adds, as PP per 1% (one target).
