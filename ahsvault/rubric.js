@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.17";
+  const VERSION = "2026-12-07.18";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -73,6 +73,7 @@
     aloftDodge: 0.5,     // the share of incoming damage Aloft dodges (single-target attacks), per enemy round it lasts
     momentumTypical: 2.5, // Momentum an Unleash typically spends (Zephyrclaw: +1 per meter gain, up to 5)
     momentumPP: 12,      // one Momentum: the Unleash it feeds, and the sect tiers that read it
+    flareSwell: 0.2,     // a Flare's typical bonus: +1% per 1% max HP over base (Sunpulse's Swells and Sunrise)
     gustEdge: 0.3,       // a Gust's typical bonus: +1% per point of speed over the target, with Whisperchime's speed buffs and slows
     rekindleRise: 0.35,  // how often a Rekindle is spent on a lethal blow before it runs out (Phoenix Court)
     hexLands: 1.0,       // other debuffs landing on a Hexed enemy per turn, each a bite (Nightbane)
@@ -180,6 +181,8 @@
     "target-back": { label: "Target stands in the back row", up: 0.17 },
     "target-high": { label: "Target above 50% HP", up: 0.6 },
     "target-off-hex": { label: "Target off its positional hex", up: 0.3 },
+    "target-scorched": { label: "Target is Scorched", up: 0.35 },
+    "caster-swollen": { label: "Caster is Swollen", up: 0.4 },
     "momentum-3": { label: "Caster has 3+ Momentum", up: 0.4 },
     "target-aloft": { label: "Target is Aloft", up: 0.15 },
     "caster-aloft": { label: "Caster is Aloft", up: 0.35 },
@@ -242,6 +245,9 @@
     "takes-off": { label: "When it takes off", rate: 0.25 },
     "momentum-full": { label: "When its Momentum fills (5)", rate: 0.15 },
     "unleashes": { label: "When it Unleashes", rate: 0.3 },
+    "swells": { label: "When it Swells someone", rate: 0.4 },
+    "scorches": { label: "When it Scorches an enemy", rate: 0.4 },
+    "ally-swell-ends": { label: "When an ally's Swell runs out", rate: 0.3 },
     "dives": { label: "When it dives from Aloft", rate: 0.2 },
     "ally-dives": { label: "When an ally dives from Aloft", rate: 0.4 },
     "hex-haunts": { label: "When its hex haunts a new enemy", rate: 0.1 },
@@ -267,7 +273,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
+    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "swells": "Caster Swells someone", "scorches": "Caster Scorches an enemy", "ally-swell-ends": "An ally's Swell runs out", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -306,6 +312,9 @@
     // Unity's own (Zephyrclaw): the first Unleash in a skill spends all the caster's Momentum for +per% each.
     { id: "unleash", cat: "damage", game: "unleash (Unity: Zephyrclaw)", label: "Unleash (% ATK, +% per Momentum, spends it)", params: [P("mult", "% ATK", 120, 5, 1000, 5), P("per", "% per Momentum", 20, 0, 100, 5)],
       value: (p) => K.hit * pct(p.mult) * (1 + pct(p.per) * K.momentumTypical), text: (p) => `Unleash: ${p.mult}% ATK damage, +${p.per}% per Momentum (spends it all)` },
+    // Unity's own (Sunpulse): grows with the caster's max HP over its base.
+    { id: "flare", cat: "damage", game: "flare (Unity: Sunpulse)", label: "Flare (% ATK, +1% per 1% max HP over base)", params: [P("mult", "% ATK", 110, 5, 1000, 5)],
+      value: (p) => K.hit * pct(p.mult) * (1 + K.flareSwell), text: (p) => `Flare: ${p.mult}% ATK damage, +1% for every 1% its max HP is over its base` },
     { id: "gust", cat: "damage", game: "gust (Unity: Whisperchime)", label: "Gust (% ATK, +1% per point of speed over the target)", params: [P("mult", "% ATK", 100, 5, 1000, 5)],
       value: (p) => K.hit * pct(p.mult) * (1 + K.gustEdge), text: (p) => `${p.mult}% ATK damage, +1% for every point of speed over the target` },
     { id: "damageTargetHp", cat: "damage", game: "targetHpPct", label: "Damage (% target max HP)", params: [P("mult", "% target max HP", 8, 1, 50)],
@@ -398,6 +407,9 @@
       value: (p) => healPP(p.pct) * p.turns * K.dotDelay, multiOverheal: true, text: (p) => `heal ${p.pct}% max HP per turn ${turnsTxt(p.turns)}` },
     { id: "healPerDot", cat: "heal", game: "healPerDot", label: "Heal per DoT on the enemy side", params: [P("pct", "% ATK per DoT", 20, 5, 100, 5), P("dots", "expected DoTs", 3, 0, 12)],
       value: (p) => atkHeal(p.pct * p.dots), multiOverheal: true, text: (p) => `heal ${p.pct}% ATK for each DoT on the enemy side (≈${p.dots})` },
+    // Unity's own (Sunpulse): +max HP and the HP with it; when it runs out HP fits the old max.
+    { id: "swell", cat: "heal", game: "swell (Unity: Sunpulse)", label: "Swell (+% max HP and the HP, for turns)", params: [P("amt", "% max HP", 20, 5, 60, 5), TURNS(3)],
+      value: (p) => healPP(p.amt) * (0.6 + 0.05 * p.turns), multiOverheal: true, text: (p) => `Swell: +${p.amt}% max HP ${turnsTxt(p.turns)}` },
     { id: "shield", cat: "heal", game: "shield", label: "Shield (% target max HP)", params: [P("pct", "% max HP", 20, 1, 100)],
       value: (p) => healPP(p.pct) * K.shieldDecay, multiOverheal: true, text: (p) => `shield for ${p.pct}% max HP` },
     { id: "bubble", cat: "heal", game: "bubble", label: "Bubble (swallows the next hit)", params: [TURNS(2, 4)],
@@ -492,6 +504,9 @@
       text: (p) => `its burns spread to its row-mates (up to ${plural(p.stacks, "stack")} each)` },
     { id: "debuffVuln", cat: "debuff", game: "debuff damageTaken (vulnerable)", label: "Debuff: vulnerable (+% damage taken)", params: [P("amt", "% more damage", 20, 5, 80, 5), TURNS()],
       chance: true, value: (p) => pct(p.amt) * K.allyTurn * K.focus * p.turns * K.assist, text: (p) => `vulnerable: +${p.amt}% damage taken ${turnsTxt(p.turns)}` },
+    // Unity's own (Sunpulse): −max HP (all Scorches together at most 30%); HP above it is lost, never below 1.
+    { id: "scorch", cat: "debuff", game: "scorch (Unity: Sunpulse)", label: "Scorch (−% max HP, stacks to 30%)", params: [P("amt", "% max HP", 10, 5, 30, 5), TURNS(3)],
+      chance: true, value: (p) => healPP(p.amt) * (0.5 + 0.15 * p.turns), text: (p) => `Scorch: −${p.amt}% max HP ${turnsTxt(p.turns)}` },
     { id: "debuffAtk", cat: "debuff", game: "debuff atk", label: "Debuff: −ATK", params: [P("amt", "% ATK down", 25, 5, 80, 5), TURNS()],
       chance: true, value: (p) => pct(p.amt) * K.incomingTurn * p.turns * 1.2, text: (p) => `−${p.amt}% ATK ${turnsTxt(p.turns)}` },
     { id: "debuffCrit", cat: "debuff", game: "debuff critChance", label: "Debuff: −crit chance", params: [P("amt", "% crit chance down", 15, 5, 80, 5), TURNS()],
@@ -724,6 +739,7 @@
     "hexed-enemies": { label: "Hexed enemies", per: "Hexed enemy", typical: 2 },
     "rekindled-allies": { label: "Rekindled allies", per: "Rekindled ally", typical: 1 },
     "momentum": { label: "Momentum", per: "Momentum", typical: 2.5 },
+    "scorched-enemies": { label: "Scorched enemies", per: "Scorched enemy", typical: 1.5 },
     "aloft-allies": { label: "Aloft allies", per: "Aloft ally", typical: 1 },
     "out-of-place-enemies": { label: "Enemies out of place", per: "enemy out of place", typical: 1.5 },
     "hunger": { label: "Its own Hunger", per: "Hunger", typical: 2.5 },
