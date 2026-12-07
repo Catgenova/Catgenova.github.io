@@ -477,7 +477,7 @@
           <span class="lu-hero" style="height:${Math.round(LINEUP_H * scaleOf(x))}px">${a ? artInner(a) : ""}</span>
           <span class="lu-nm">${esc(x.name)}</span></button>`;
       }).join("")}</div>`;
-    for (const b of $(".lu", box)) b.onclick = () => select(b.dataset.id);
+    for (const b of $$(".lu", box)) b.onclick = () => select(b.dataset.id);
     hydrate(box);
   }
 
