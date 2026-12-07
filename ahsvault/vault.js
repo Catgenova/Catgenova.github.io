@@ -424,7 +424,14 @@
             </select></label>
             <a class="btn primary" href="#/new">New character</a>
           </div>
-          ${list.length ? `<div class="tiles" id="tiles">${list.map((c) => tileHTML(c, info.get(c.id))).join("")}</div>`
+          ${list.length ? (filter.sort === "sect"
+              // By sect: a row per sect, in the order of the lineups beside them (empty when filtered out), so
+              // each row sits level with its sect's lineup (alignRows); heroes without a sect last.
+              ? `<div class="tiles grouped" id="tiles">${[...sectOrder(), ""].map((sect) => {
+                  const mine = list.filter((c) => (c.sect || "") === sect);
+                  return sect || mine.length ? `<div class="tile-row" data-sect="${esc(sect)}">${mine.map((c) => tileHTML(c, info.get(c.id))).join("")}</div>` : "";
+                }).join("")}</div>`
+              : `<div class="tiles" id="tiles">${list.map((c) => tileHTML(c, info.get(c.id))).join("")}</div>`)
             : `<div class="none-msg">${all.length ? "Nothing matches these filters." : "No characters yet. Create the first one."}</div>`}
         </section>
         <aside class="ab-sect" id="sectrow" aria-label="Every sect, by size"></aside>
@@ -455,7 +462,32 @@
     }
     sectRows();
     hydrate();
+    requestAnimationFrame(alignRows);
   }
+
+  // Every sect with heroes, in roster order (the order of the lineups and of the cards sorted by sect).
+  const sectOrder = () => [...new Set(state.characters.map((x) => x.sect).filter(Boolean))].sort((x, y) => sectRank(x) - sectRank(y));
+
+  // Sorted by sect with the lineups beside the cards: each sect's row of cards and its lineup get the same
+  // height and start level, so the two columns scroll together. Stacked (narrow screens) or another sort: as is.
+  function alignRows() {
+    const tiles = $("#tiles"), box = $("#sectrow");
+    if (!tiles || !box) return;
+    const rows = $$(".tile-row", tiles), secs = $$(".lu-sect", box);
+    for (const el of [...rows, ...secs]) el.style.minHeight = "";
+    box.style.paddingTop = "";
+    if (!tiles.classList.contains("grouped") || box.getBoundingClientRect().left < tiles.getBoundingClientRect().right - 1) return;
+    const byName = new Map(rows.map((r) => [r.dataset.sect, r]));
+    for (const s of secs) {
+      const r = byName.get(s.dataset.sect);
+      if (!r) continue;
+      const h = Math.ceil(Math.max(r.getBoundingClientRect().height, s.getBoundingClientRect().height));
+      r.style.minHeight = s.style.minHeight = h + "px";
+    }
+    const first = rows[0];
+    if (first) box.style.paddingTop = Math.max(0, Math.round(first.getBoundingClientRect().top - box.getBoundingClientRect().top)) + "px";
+  }
+  window.addEventListener("resize", () => requestAnimationFrame(alignRows));
 
   // Every sect, in roster order, as a row of its heroes in their idle battle poses, largest first. Each
   // frame stands LINEUP_H × its sprite scale tall (as in the game), all on one baseline: the bottom of the
@@ -465,13 +497,12 @@
     const box = $("#sectrow");
     if (!box) return;
     const scaleOf = (x) => Number(x.scale) || 1;
-    const sects = [...new Set(state.characters.map((x) => x.sect).filter(Boolean))].sort((x, y) => sectRank(x) - sectRank(y));
-    box.innerHTML = sects.map((sect) => {
+    box.innerHTML = sectOrder().map((sect) => {
       const mates = state.characters.filter((x) => x.sect === sect)
         .sort((x, y) => scaleOf(y) - scaleOf(x) || (Number(y.stars) || 0) - (Number(x.stars) || 0) || idNum(x.id) - idNum(y.id));
       const tall = Math.round(LINEUP_H * Math.max(...mates.map(scaleOf)));
       const el = (mates.find((x) => x.element) || {}).element;
-      return `<section class="lu-sect">
+      return `<section class="lu-sect" data-sect="${esc(sect)}">
         <div class="insp-h"><b>${esc(sect)}</b><span class="id">${mates.length} heroes · by size</span></div>
         <div class="lineup ${floorCls(el)}">${mates.map((x) => {
           const a = idleOf(x.id);

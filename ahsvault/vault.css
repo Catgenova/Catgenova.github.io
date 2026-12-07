@@ -148,6 +148,11 @@ select { background-color: var(--well); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 10px; padding: 14px; align-content: start; }
 /* A wide screen (a desktop, zoom included) gets nine heroes a row, bigger tiles rather than more of them. */
 @media (min-width: 1400px) { .tiles { grid-template-columns: repeat(9, minmax(0, 1fr)); } }
+/* Sorted by sect: one row of cards per sect, each level with its sect's lineup (vault.js alignRows). */
+.tiles.grouped { display: block; padding: 0 14px; }
+.tile-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 10px; padding: 10px 0; align-content: center; box-sizing: border-box; }
+.tile-row + .tile-row { border-top: 1px solid var(--line); }
+@media (min-width: 1100px) { .tile-row { grid-template-columns: repeat(9, minmax(0, 1fr)); } }
 .tile { display: block; text-align: left; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px; color: inherit; cursor: pointer; font: inherit; }
 .tile:hover { border-color: #4a4e57; }
 .tile.on { border-color: var(--sel); box-shadow: 0 0 0 1px var(--sel); }
@@ -180,8 +185,10 @@ select { background-color: var(--well); }
 .sheets .meta { font-family: var(--mono); color: var(--dim); text-align: right; }
 .insp-acts { display: flex; gap: 8px; padding: 12px 14px; flex-wrap: wrap; }
 /* Every sect as a row of its heroes, largest first, each at its in-game size on one baseline (vault.js sectRows). */
-.ab-sect { flex: 1 1 820px; max-width: 980px; min-width: 0; background: var(--side); border-left: 1px solid var(--line); display: flex; flex-direction: column; }
+.ab-sect { flex: 0 1 760px; min-width: 0; background: var(--side); border-left: 1px solid var(--line); display: flex; flex-direction: column; }
+.lu-sect { display: flex; flex-direction: column; box-sizing: border-box; }
 .lu-sect + .lu-sect { border-top: 1px solid var(--line); }
+.lu-sect .lineup { flex: 1; align-items: flex-end; }
 .lineup { display: flex; align-items: stretch; justify-content: flex-start; gap: 10px; padding: 14px 14px 8px; overflow: hidden; place-items: initial; }
 .lineup::before { display: none; }
 .lu { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 4px; border: 0; background: none; padding: 4px 0; border-radius: 3px; color: var(--ink); }
