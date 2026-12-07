@@ -425,16 +425,17 @@
             <a class="btn primary" href="#/new">New character</a>
           </div>
           ${list.length ? (filter.sort === "sect"
-              // By sect: a row per sect, in the order of the lineups beside them (empty when filtered out), so
-              // each row sits level with its sect's lineup (alignRows); heroes without a sect last.
+              // By sect: one row per sect, its cards then its lineup as the last cell, so the two can't drift
+              // apart (the cards empty when filtered out); heroes without a sect last, with no lineup.
               ? `<div class="tiles grouped" id="tiles">${[...sectOrder(), ""].map((sect) => {
                   const mine = list.filter((c) => (c.sect || "") === sect);
-                  return sect || mine.length ? `<div class="tile-row" data-sect="${esc(sect)}">${mine.map((c) => tileHTML(c, info.get(c.id))).join("")}</div>` : "";
+                  if (!sect && !mine.length) return "";
+                  return `<div class="sect-row" data-sect="${esc(sect)}"><div class="tile-row">${mine.map((c) => tileHTML(c, info.get(c.id))).join("")}</div>${sect ? lineupHTML(sect) : ""}</div>`;
                 }).join("")}</div>`
               : `<div class="tiles" id="tiles">${list.map((c) => tileHTML(c, info.get(c.id))).join("")}</div>`)
             : `<div class="none-msg">${all.length ? "Nothing matches these filters." : "No characters yet. Create the first one."}</div>`}
         </section>
-        <aside class="ab-sect" id="sectrow" aria-label="Every sect, by size"></aside>
+        ${filter.sort === "sect" && list.length ? "" : `<aside class="ab-sect" id="sectrow" aria-label="Every sect, by size"></aside>`}
       </div>`;
 
     let t = 0;
@@ -454,68 +455,47 @@
       else if (f === "sect") filter.sect = v;
       charactersView();
     };
-    const tiles = $("#tiles");
-    if (tiles) {
-      // Phones have no room for the side panel: a tap opens the character.
-      tiles.onclick = (e) => { const b = e.target.closest(".tile"); if (!b) return; if (phone()) location.hash = "#/c/" + b.dataset.id; else select(b.dataset.id); };
-      tiles.ondblclick = (e) => { const b = e.target.closest(".tile"); if (b) location.hash = "#/c/" + b.dataset.id; };
-    }
+    // Cards and lineups alike: phones have no room for a selection, so a tap opens the character.
+    const pick = (box) => {
+      if (!box) return;
+      box.onclick = (e) => { const b = e.target.closest(".tile, .lu"); if (!b) return; if (phone()) location.hash = "#/c/" + b.dataset.id; else select(b.dataset.id); };
+      box.ondblclick = (e) => { const b = e.target.closest(".tile, .lu"); if (b) location.hash = "#/c/" + b.dataset.id; };
+    };
     sectRows();
+    pick($("#tiles"));
+    pick($("#sectrow"));
     hydrate();
-    requestAnimationFrame(alignRows);
   }
 
   // Every sect with heroes, in roster order (the order of the lineups and of the cards sorted by sect).
   const sectOrder = () => [...new Set(state.characters.map((x) => x.sect).filter(Boolean))].sort((x, y) => sectRank(x) - sectRank(y));
 
-  // Sorted by sect with the lineups beside the cards: each sect's row of cards and its lineup get the same
-  // height and start level, so the two columns scroll together. Stacked (narrow screens) or another sort: as is.
-  function alignRows() {
-    const tiles = $("#tiles"), box = $("#sectrow");
-    if (!tiles || !box) return;
-    const rows = $$(".tile-row", tiles), secs = $$(".lu-sect", box);
-    for (const el of [...rows, ...secs]) el.style.minHeight = "";
-    box.style.paddingTop = "";
-    if (!tiles.classList.contains("grouped") || box.getBoundingClientRect().left < tiles.getBoundingClientRect().right - 1) return;
-    const byName = new Map(rows.map((r) => [r.dataset.sect, r]));
-    for (const s of secs) {
-      const r = byName.get(s.dataset.sect);
-      if (!r) continue;
-      const h = Math.ceil(Math.max(r.getBoundingClientRect().height, s.getBoundingClientRect().height));
-      r.style.minHeight = s.style.minHeight = h + "px";
-    }
-    const first = rows[0];
-    if (first) box.style.paddingTop = Math.max(0, Math.round(first.getBoundingClientRect().top - box.getBoundingClientRect().top)) + "px";
-  }
-  window.addEventListener("resize", () => requestAnimationFrame(alignRows));
-
-  // Every sect, in roster order, as a row of its heroes in their idle battle poses, largest first. Each
-  // frame stands LINEUP_H × its sprite scale tall (as in the game), all on one baseline: the bottom of the
-  // frames. Always shown, whoever is selected; the selected hero is marked, a tap selects, a double tap opens.
+  // A sect as a row of its heroes in their idle battle poses, largest first. Each frame stands LINEUP_H × its
+  // sprite scale tall (as in the game), all on one baseline: the bottom of the frames. Always shown, whoever
+  // is selected; the selected hero is marked, a tap selects, a double tap opens.
   const LINEUP_H = 100, LINEUP_BODY = 0.62; // the share of a 256px idle frame a hero's body fills, side to side
+  function lineupHTML(sect) {
+    const scaleOf = (x) => Number(x.scale) || 1;
+    const mates = state.characters.filter((x) => x.sect === sect)
+      .sort((x, y) => scaleOf(y) - scaleOf(x) || (Number(y.stars) || 0) - (Number(x.stars) || 0) || idNum(x.id) - idNum(y.id));
+    const tall = Math.round(LINEUP_H * Math.max(...mates.map(scaleOf)));
+    const el = (mates.find((x) => x.element) || {}).element;
+    return `<section class="lu-sect" data-sect="${esc(sect)}">
+      <div class="insp-h"><b>${esc(sect)}</b><span class="id">${mates.length} heroes · by size</span></div>
+      <div class="lineup ${floorCls(el)}">${mates.map((x) => {
+        const a = idleOf(x.id);
+        // Each slot is as wide as the hero's body (the square frame less its empty sides), so the gap between
+        // heroes is the same whatever their size.
+        return `<button class="lu${x.id === selectedId ? " on" : ""}" data-id="${esc(x.id)}" title="${esc(x.name)} · ${esc(x.id)} · ${scaleOf(x).toFixed(2)}×" style="width:${Math.round(LINEUP_H * scaleOf(x) * LINEUP_BODY)}px">
+          <span class="lu-hero" style="height:${tall}px"><span class="lu-fig" style="height:${Math.round(LINEUP_H * scaleOf(x))}px">${a ? artInner(a) : ""}</span></span>
+          <span class="lu-nm">${esc(x.name)}</span></button>`;
+      }).join("")}</div></section>`;
+  }
+
+  // Any other sort: every sect's lineup, in roster order, in a column beside the cards.
   function sectRows() {
     const box = $("#sectrow");
-    if (!box) return;
-    const scaleOf = (x) => Number(x.scale) || 1;
-    box.innerHTML = sectOrder().map((sect) => {
-      const mates = state.characters.filter((x) => x.sect === sect)
-        .sort((x, y) => scaleOf(y) - scaleOf(x) || (Number(y.stars) || 0) - (Number(x.stars) || 0) || idNum(x.id) - idNum(y.id));
-      const tall = Math.round(LINEUP_H * Math.max(...mates.map(scaleOf)));
-      const el = (mates.find((x) => x.element) || {}).element;
-      return `<section class="lu-sect" data-sect="${esc(sect)}">
-        <div class="insp-h"><b>${esc(sect)}</b><span class="id">${mates.length} heroes · by size</span></div>
-        <div class="lineup ${floorCls(el)}">${mates.map((x) => {
-          const a = idleOf(x.id);
-          // Each slot is as wide as the hero's body (the square frame less its empty sides), so the gap between
-          // heroes is the same whatever their size.
-          return `<button class="lu${x.id === selectedId ? " on" : ""}" data-id="${esc(x.id)}" title="${esc(x.name)} · ${esc(x.id)} · ${scaleOf(x).toFixed(2)}×" style="width:${Math.round(LINEUP_H * scaleOf(x) * LINEUP_BODY)}px">
-            <span class="lu-hero" style="height:${tall}px"><span class="lu-fig" style="height:${Math.round(LINEUP_H * scaleOf(x))}px">${a ? artInner(a) : ""}</span></span>
-            <span class="lu-nm">${esc(x.name)}</span></button>`;
-        }).join("")}</div></section>`;
-    }).join("") || `<div class="none-msg">No sects yet.</div>`;
-    box.onclick = (e) => { const b = e.target.closest(".lu"); if (!b) return; if (phone()) location.hash = "#/c/" + b.dataset.id; else select(b.dataset.id); };
-    box.ondblclick = (e) => { const b = e.target.closest(".lu"); if (b) location.hash = "#/c/" + b.dataset.id; };
-    hydrate(box);
+    if (box) box.innerHTML = sectOrder().map(lineupHTML).join("") || `<div class="none-msg">No sects yet.</div>`;
   }
 
   function tileHTML(c, i) {
