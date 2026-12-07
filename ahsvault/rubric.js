@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-06.1";
+  const VERSION = "2026-12-07.1";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -126,6 +126,7 @@
     "target-frozen": { label: "Target is frozen", up: 0.12 },
     "target-not-frozen": { label: "Target is not frozen", up: 0.88 },
     "target-oiled": { label: "Target is oilslicked", up: 0.3 },
+    "attacker-burning": { label: "The one who hit is burning (when hit)", up: 0.35 },
     "target-front": { label: "Target stands in the front row", up: 0.65 },
     "target-center": { label: "Target stands on the center hex", up: 0.17 },
     "target-back": { label: "Target stands in the back row", up: 0.17 },
@@ -381,9 +382,9 @@
     { id: "spillStrike", cat: "damage", game: "spillStrike (Unity: Cain)", label: "Overheal hits the healthiest enemy",
       params: [P("share", "% of the overheal", 100, 5, 100, 5), P("pp", "PP of overheal per overflow", 25, 1, 200)],
       value: (p) => pct(p.share) * p.pp * 0.8, text: (p) => `${p.share}% of the overheal hits the healthiest enemy` },
-    { id: "growHp", cat: "combo", game: "growHp (Unity: Cain)", label: "Grow: permanent +max HP (stacks)", params: [P("amt", "% base max HP", 10, 1, 50)],
-      value: (p) => (pct(p.amt) / (1 + pct(p.amt))) * K.incomingTurn * K.hitsTaken * K.horizon * 0.5,
-      text: (p) => `+${p.amt}% max HP for the rest of the fight (stacks)` },
+    { id: "growHp", cat: "combo", game: "growHp (Unity: Cain, Carl)", label: "Grow: permanent +max HP (stacks, optional cap)", params: [P("amt", "% base max HP", 10, 1, 50), P("cap", "% cap (0: none)", 0, 0, 100, 1)],
+      value: (p) => (pct(p.amt) / (1 + pct(p.amt))) * K.incomingTurn * K.hitsTaken * K.horizon * 0.5 * (p.cap > 0 ? Math.min(1, p.cap / (p.amt * 10)) : 1),
+      text: (p) => `+${p.amt}% max HP for the rest of the fight (stacks${p.cap > 0 ? `, to +${p.cap}%` : ""})` },
     { id: "growAtk", cat: "combo", game: "raise, atkPerDebuff", label: "Grow: permanent +ATK (capped)", params: [P("amt", "% base ATK per cast", 10, 1, 50), P("cap", "% cap", 30, 5, 100, 5)],
       value: (p) => pct(Math.min(p.amt, p.cap)) * K.allyTurn * K.horizon * 0.5 * Math.min(1, p.cap / (p.amt * 3)),
       text: (p) => `+${p.amt}% base ATK for the rest of the fight (cap ${p.cap}%), can't be removed` },
