@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.4";
+  const VERSION = "2026-12-07.5";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -57,6 +57,8 @@
     shieldDecay: 0.85,   // shields can expire unused
     aoeDecay: 0.5,       // each extra body hit is worth half the first
     oiledShare: 0.6,
+    titheShare: 0.1,     // Tithed (Tithegnaw): a share of the damage it takes heals the attacker's most hurt ally
+    titheKill: 0.15,     // how often a Tithed enemy falls while Tithed (each pays the side 10% meter)
     inundation: 200,     // PP of one Inundation (Rivercrown): every ally heals 10% max HP, every enemy loses 15% meter
     floodPP: 1.6,        // PP of one point of Flood (an Inundation is 100, some of it wasted at the end of a fight)
     floodTypical: 40,    // the Flood a payoff typically finds
@@ -142,6 +144,7 @@
     "target-cracked-5": { label: "Target has 5 Cracks", up: 0.15 },
     "shattered-3": { label: "This skill's Shatter spent 3+ Cracks", up: 0.35 },
     "flood-high": { label: "The side's Flood is 50 or more", up: 0.4 },
+    "target-tithed": { label: "Target is Tithed", up: 0.45 },
     "target-front": { label: "Target stands in the front row", up: 0.65 },
     "target-center": { label: "Target stands on the center hex", up: 0.17 },
     "target-back": { label: "Target stands in the back row", up: 0.17 },
@@ -191,6 +194,7 @@
     "enemy-shattered": { label: "When any ally Shatters an enemy", rate: 0.6 },
     "crit": { label: "When it lands a crit", rate: 0.3 },
     "inundation": { label: "When its side's Inundation hits", rate: 0.15 },
+    "tithed-dies": { label: "When a Tithed enemy falls", rate: 0.12 },
   };
 
   // Events: a passive or positional effect with one of these as its "When"
@@ -204,7 +208,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits",
+    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -381,6 +385,10 @@
       value: (p) => p.amt * K.floodPP, text: (p) => `+${p.amt} Flood` },
     { id: "inundate", cat: "heal", game: "inundate (Unity: Nymara)", label: "The Inundation now (stronger per 10 Flood)", params: [],
       value: () => K.inundation * (1 + K.floodTypical / 100) - K.floodTypical * K.floodPP, text: () => "the Inundation now, ×(1 + Flood/100), emptying the Flood" },
+    // Tithed (Unity: Tithegnaw): 10% of the damage it takes heals the attacker's most hurt ally; its death pays the attacker's side 10% meter.
+    { id: "tithed", cat: "debuff", game: "tithed (Unity: Tithegnaw)", label: "Tithed (its damage heals your side, its death pays meter)", params: [TURNS(2, 4)],
+      chance: true, value: (p) => p.turns * (healPP(K.titheShare * K.focus * K.allyTurn * K.hpPerAtk / 100 * 0.6) + K.titheKill / 2 * 7 * 10 * K.tempoCap),
+      text: (p) => `Tithed ${turnsTxt(p.turns)} (its damage heals your side, its death pays meter)` },
     { id: "debuffVuln", cat: "debuff", game: "debuff damageTaken (vulnerable)", label: "Debuff: vulnerable (+% damage taken)", params: [P("amt", "% more damage", 20, 5, 80, 5), TURNS()],
       chance: true, value: (p) => pct(p.amt) * K.allyTurn * K.focus * p.turns * K.assist, text: (p) => `vulnerable: +${p.amt}% damage taken ${turnsTxt(p.turns)}` },
     { id: "debuffAtk", cat: "debuff", game: "debuff atk", label: "Debuff: −ATK", params: [P("amt", "% ATK down", 25, 5, 80, 5), TURNS()],
@@ -527,6 +535,10 @@
       value: (p) => pct(p.amt) * K.allyTurn * 2, text: (p) => `allies do +${p.amt}% damage to a Cracked enemy` },
     { id: "floodWard", cat: "stat", game: "floodWard (Unity: Nymara)", label: "Stat: while the Flood is 50+, allies take less damage", params: [P("amt", "% less damage", 10, 1, 40)],
       value: (p) => pct(p.amt) * K.incomingTurn * K.hitsTaken * 5 * 0.4, text: (p) => `while the Flood is 50+, allies take ${p.amt}% less damage` },
+    { id: "titheBane", cat: "stat", game: "titheBane (Unity: Mortimer)", label: "Stat: allies do +% damage to a Tithed enemy", params: [P("amt", "% damage", 10, 1, 40)],
+      value: (p) => pct(p.amt) * K.allyTurn * 1.8, text: (p) => `allies do +${p.amt}% damage to a Tithed enemy` },
+    { id: "titheShare", cat: "stat", game: "titheShare (Unity: Obol)", label: "Stat: the side's Tithe collection is bigger", params: [P("amt", "% of the damage", 10, 1, 40)],
+      value: (p) => healPP(pct(p.amt) * K.allyTurn * 5 * 0.45 / K.hpPerAtk) , text: (p) => `the collection is +${p.amt}% of the damage` },
     { id: "freezeWard", cat: "stat", game: "freezeWard (Unity: Tanner)", label: "Stat: the team can't be frozen", params: [P("amt", "on", 1, 1, 1)],
       value: () => 5, text: () => "the whole team can't be frozen" },
     { id: "alsoLowest", cat: "stat", game: "alsoLowest (Unity: Tanner)", label: "Stat: a skill's one-ally effects also reach the lowest-HP ally",
@@ -579,6 +591,7 @@
     "target-cracks": { label: "Cracks on the target", per: "Crack on the target", typical: 2 },
     "cracked-enemies": { label: "Cracked enemies", per: "Cracked enemy", typical: 2 },
     "flood": { label: "The side's Flood, in tens", per: "10 Flood", typical: 4 },
+    "tithed-enemies": { label: "Tithed enemies", per: "Tithed enemy", typical: 2 },
     "custom": { label: "Something else (set the count)", per: "counted thing", typical: 2 },
   };
   // What a "per counted thing" rider adds, as PP per 1% (one target).
