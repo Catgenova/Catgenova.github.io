@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.20";
+  const VERSION = "2026-12-07.21";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -75,6 +75,9 @@
     momentumPP: 12,      // one Momentum: the Unleash it feeds, and the sect tiers that read it
     flowSaved: 0.15,     // what a Flow adds over plain meter: the AP past a full bar flows on instead of being lost (Stillwater)
     pourGain: 0.35,      // a Pour's net worth per share of a turn: the giver waits, its allies (usually stronger) go sooner
+    blessWard: 0.2,      // a Benediction's overheal kept as a shield (Reverence)
+    haloFull: 0.5,       // a Halo doubles on a target at full HP: about half the time
+    smiteShield: 0.5,    // a Smite's own shield, in hits of ATK per 100% (Reverence)
     eggWarmthPP: 20,     // a hatching's shared Warmth (Sunbrood: 30% of the heals its carrier took, to every ally)
     eggRevivePP: 20,     // a hatching's revive at 10% HP, weighed by how often someone has fallen
     flareSwell: 0.2,     // a Flare's typical bonus: +1% per 1% max HP over base (Sunpulse's Swells and Sunrise)
@@ -186,6 +189,9 @@
     "target-high": { label: "Target above 50% HP", up: 0.6 },
     "target-off-hex": { label: "Target off its positional hex", up: 0.3 },
     "caster-overflowed": { label: "Its turn began over a full bar", up: 0.25 },
+    "target-full": { label: "Target at full HP", up: 0.35 },
+    "target-shielded": { label: "Target is shielded", up: 0.4 },
+    "caster-shielded": { label: "Caster is shielded", up: 0.45 },
     "target-carrying": { label: "Target carries a Sun Egg", up: 0.4 },
     "caster-carrying": { label: "Caster carries a Sun Egg", up: 0.4 },
     "target-scorched": { label: "Target is Scorched", up: 0.35 },
@@ -252,6 +258,8 @@
     "takes-off": { label: "When it takes off", rate: 0.25 },
     "momentum-full": { label: "When its Momentum fills (5)", rate: 0.15 },
     "unleashes": { label: "When it Unleashes", rate: 0.3 },
+    "shield-breaks": { label: "When its shield breaks", rate: 0.3 },
+    "ally-shield-breaks": { label: "When an ally's shield breaks", rate: 0.6 },
     "flows": { label: "When AP it gives flows on", rate: 0.4 },
     "overflows": { label: "When its turn starts over a full bar", rate: 0.25 },
     "hatches": { label: "When an egg it laid hatches", rate: 0.3 },
@@ -284,7 +292,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "swells": "Caster Swells someone", "hatches": "An egg the caster laid hatches", "flows": "AP the caster gave flows on", "overflows": "Caster's turn starts over a full bar", "ally-hatches": "An ally's egg hatches", "scorches": "Caster Scorches an enemy", "ally-swell-ends": "An ally's Swell runs out", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
+    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "swells": "Caster Swells someone", "hatches": "An egg the caster laid hatches", "flows": "AP the caster gave flows on", "shield-breaks": "Caster's shield breaks", "ally-shield-breaks": "An ally's shield breaks", "overflows": "Caster's turn starts over a full bar", "ally-hatches": "An ally's egg hatches", "scorches": "Caster Scorches an enemy", "ally-swell-ends": "An ally's Swell runs out", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -326,6 +334,9 @@
     // Unity's own (Sunpulse): grows with the caster's max HP over its base.
     { id: "flare", cat: "damage", game: "flare (Unity: Sunpulse)", label: "Flare (% ATK, +1% per 1% max HP over base)", params: [P("mult", "% ATK", 110, 5, 1000, 5)],
       value: (p) => K.hit * pct(p.mult) * (1 + K.flareSwell), text: (p) => `Flare: ${p.mult}% ATK damage, +1% for every 1% its max HP is over its base` },
+    // Unity's own (Reverence): + a share of the caster's own shield.
+    { id: "smite", cat: "damage", game: "smite (Unity: Reverence)", label: "Smite (% ATK, + % of its own shield)", params: [P("mult", "% ATK", 110, 5, 1000, 5), P("per", "% of its shield", 30, 0, 200, 5)],
+      value: (p) => K.hit * (pct(p.mult) + pct(p.per) * K.smiteShield), text: (p) => `Smite: ${p.mult}% ATK damage, plus ${p.per}% of its own shield` },
     { id: "gust", cat: "damage", game: "gust (Unity: Whisperchime)", label: "Gust (% ATK, +1% per point of speed over the target)", params: [P("mult", "% ATK", 100, 5, 1000, 5)],
       value: (p) => K.hit * pct(p.mult) * (1 + K.gustEdge), text: (p) => `${p.mult}% ATK damage, +1% for every point of speed over the target` },
     { id: "damageTargetHp", cat: "damage", game: "targetHpPct", label: "Damage (% target max HP)", params: [P("mult", "% target max HP", 8, 1, 50)],
@@ -426,6 +437,11 @@
       value: (p) => healPP(p.pct) * 0.8 + K.eggWarmthPP + K.eggRevivePP, multiOverheal: true, text: (p) => `lays a Sun Egg (hatches in ${p.turns} turns: heals ${p.pct}% max HP, shares its Warmth, revives the newest fallen at 10%)` },
     { id: "shield", cat: "heal", game: "shield", label: "Shield (% target max HP)", params: [P("pct", "% max HP", 20, 1, 100)],
       value: (p) => healPP(p.pct) * K.shieldDecay, multiOverheal: true, text: (p) => `shield for ${p.pct}% max HP` },
+    // Unity's own (Reverence): Benediction, a heal whose overheal becomes a shield; Halo, a shield doubled at full HP.
+    { id: "bless", cat: "heal", game: "bless (Unity: Reverence)", label: "Benediction (heal % max HP, overheal becomes a shield)", params: [P("pct", "% max HP", 20, 1, 100)],
+      value: (p) => healPP(p.pct) * (1 + K.blessWard), multiOverheal: true, text: (p) => `Benediction: heals ${p.pct}% max HP (past full HP it becomes a shield)` },
+    { id: "halo", cat: "heal", game: "halo (Unity: Reverence)", label: "Halo (shield % max HP, twice at full HP)", params: [P("pct", "% max HP", 15, 1, 100), TURNS(3)],
+      value: (p) => healPP(p.pct) * K.shieldDecay * (1 + K.haloFull), multiOverheal: true, text: (p) => `Halo: a shield of ${p.pct}% max HP ${turnsTxt(p.turns)} (twice as big at full HP)` },
     { id: "bubble", cat: "heal", game: "bubble", label: "Bubble (swallows the next hit)", params: [TURNS(2, 4)],
       value: (p) => K.incomingTurn * 1.5 * (1 - Math.pow(0.4, p.turns)), text: (p) => `bubble: the next hit is swallowed whole, ${turnsTxt(p.turns)}` },
     { id: "revive", cat: "heal", game: "revive, eggBearer", label: "Revive", params: [P("pct", "% max HP restored", 30, 1, 100)],
@@ -760,6 +776,8 @@
     "hexed-enemies": { label: "Hexed enemies", per: "Hexed enemy", typical: 2 },
     "rekindled-allies": { label: "Rekindled allies", per: "Rekindled ally", typical: 1 },
     "momentum": { label: "Momentum", per: "Momentum", typical: 2.5 },
+    "full-allies": { label: "Allies at full HP", per: "ally at full HP", typical: 3 },
+    "shielded-allies": { label: "Shielded allies", per: "shielded ally", typical: 2.5 },
     "eggs": { label: "Allies carrying Sun Eggs", per: "ally carrying an egg", typical: 1.5 },
     "scorched-enemies": { label: "Scorched enemies", per: "Scorched enemy", typical: 1.5 },
     "aloft-allies": { label: "Aloft allies", per: "Aloft ally", typical: 1 },
