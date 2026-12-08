@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-07.22";
+  const VERSION = "2026-12-08.23";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -133,6 +133,7 @@
     "all-allies": { label: "All allies", side: "ally", n: 7, w: () => aoe(7) },
     "dead-ally": { label: "A fallen ally", side: "ally", n: 1, w: () => 1 },
     "readiest-ally": { label: "The readiest other ally (most turn meter)", side: "ally", n: 1, w: () => 1 },
+    "strongest-ally": { label: "The other ally with the most ATK", side: "ally", n: 1, w: () => 1.1 },
     "most-debuffed-enemy": { label: "The most-debuffed enemy", side: "enemy", n: 1, w: () => 1.1 },
     "raised-dead": { label: "Its raised dead (Hollowbone)", side: "ally", n: 1, w: () => 0.5 },
     enemy: { label: "One enemy", side: "enemy", n: 1, w: () => 1 },
@@ -729,6 +730,8 @@
       value: (p) => healPP(pct(p.amt) * K.allyTurn * 5 * 0.45 / K.hpPerAtk) , text: (p) => `the collection is +${p.amt}% of the damage` },
     { id: "freezeWard", cat: "stat", game: "freezeWard (Unity: Tanner)", label: "Stat: the team can't be frozen", params: [P("amt", "on", 1, 1, 1)],
       value: () => 5, text: () => "the whole team can't be frozen" },
+    { id: "skyGuard", cat: "stat", game: "skyGuard (Unity: Balmor)", label: "Stat: while an ally is Aloft, single hits aimed behind the front row land on it", params: [P("amt", "on", 1, 1, 1)],
+      value: () => 6, text: () => "while an ally is Aloft, single hits aimed behind the front row land on it instead" },
     { id: "alsoLowest", cat: "stat", game: "alsoLowest (Unity: Tanner)", label: "Stat: a skill's one-ally effects also reach the lowest-HP ally",
       params: [P("slot", "skill 1–3", 1, 1, 3)],
       value: () => 0, // priced in rawKit: that skill's one-ally effects, again at the AoE decay
