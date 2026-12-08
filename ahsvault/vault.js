@@ -614,6 +614,8 @@
       return `<span class="kv-noicon" aria-hidden="true"></span>`;
     };
     const b = k.b;
+    // A skill's preview clip (rendered from the Unity project, kind "clip"): the skill as the game plays it.
+    const clip = (p) => { const f = a["fx_" + p.key] && a["fx_" + p.key].clip; return f ? `<img class="kv-clip" alt="A clip of ${esc(p.name || p.kind)} in a fight" data-file="${esc(f.id)}" data-v="${esc(f.modifiedTime)}">` : ""; };
     const meta = (p) => p.key.startsWith("s") ? `${p.cooldown ? `Cooldown ${p.cooldown}` : "No cooldown"} · Lv ${p.level}/${p.top}`
       : p.key === "passive" ? esc(p.trigger) : `${p.position ? Rubric.POSITIONS[p.position] : "No position"}${p.trigger && !/^Always/.test(p.trigger) ? " · " + esc(p.trigger) : ""}`;
     return `<div class="kv">
@@ -627,7 +629,8 @@
       <ol class="kv-list">${d.parts.map((p) => `<li class="kv-card kv-${p.key}">
         <div class="kv-icon">${icon(p.key)}</div>
         <div class="kv-body"><div class="kv-head"><span class="kv-kind">${esc(p.kind)}</span><b>${esc(p.name || "Unnamed")}</b><span class="kv-meta">${meta(p)}</span></div>
-          ${p.lines.length ? `<ul>${p.lines.map((l) => `<li${/^Unlocks at/.test(l) ? ' class="kv-locked"' : ""}>${esc(l)}</li>`).join("")}</ul>` : `<p class="muted small">Nothing yet.</p>`}</div></li>`).join("")}</ol>
+          ${p.lines.length ? `<ul>${p.lines.map((l) => `<li${/^Unlocks at/.test(l) ? ' class="kv-locked"' : ""}>${esc(l)}</li>`).join("")}</ul>` : `<p class="muted small">Nothing yet.</p>`}
+          ${clip(p)}</div></li>`).join("")}</ol>
       ${d.resources.length ? `<p class="muted small">${d.resources.map((r) => `${esc(r.name || "Resource")}: up to ${r.max}`).join(" · ")}</p>` : ""}
       <p class="muted small">Saved by ${esc(String(k.rec.updatedBy).split("@")[0])}, ${esc(new Date(k.rec.updated).toLocaleString())}.</p>
     </div>`;

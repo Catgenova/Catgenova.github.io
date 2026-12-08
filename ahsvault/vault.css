@@ -834,3 +834,6 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .bl-flvout p { margin: 2px 0; font-size: 13px; font-style: italic; }
 .bl-flvout b { font-style: normal; color: #b8860b; }
 .bl-flvout .bad { font-style: normal; color: #c0392b; text-decoration: wavy underline; }
+
+/* Skill preview clips (kit builder, character page) */
+.bl-clipimg, .kv-clip { display: block; width: 100%; max-width: 640px; margin-top: 8px; border-radius: 6px; border: 1px solid var(--line); background: #55585f; image-rendering: pixelated; min-height: 60px; }

@@ -122,6 +122,17 @@ assert.equal((await call("DELETE", "/api/characters/c002?name=Coral", { token })
 
 // Renumbering a hero: the name must match and the number be free; the row, kit and Drive files follow.
 assert.equal((await call("POST", "/api/characters/c001/renumber", { token, body: { to: "c201", name: "Tanner" } })).status, 400, "wrong name refused");
+// Skill preview clips: the game renders them, the export key uploads them, the vault lists them as assets.
+const gif = Buffer.concat([Buffer.from("GIF89a"), Buffer.alloc(40, 1)]);
+const putClip = async (path, body, key) => { const r = await worker.fetch(new Request("http://w" + path, { method: "PUT", headers: key ? { "X-Export-Key": key } : {}, body }), env); return { status: r.status, body: await r.json().catch(() => null) }; };
+assert.equal((await putClip("/export/clips/c001/fx_s1", gif)).status, 401);
+assert.equal((await putClip("/export/clips/c001/fx_s9", gif, KEY)).status, 400, "not a skill slot");
+assert.equal((await putClip("/export/clips/c001/fx_s1", Buffer.from("not a gif at all"), KEY)).status, 400, "not a GIF");
+assert.equal((await putClip("/export/clips/c999/fx_s1", gif, KEY)).status, 404, "no such hero");
+const c1 = await putClip("/export/clips/c001/fx_s1", gif, KEY); assert.equal(c1.status, 200); assert.equal(c1.body.replaced, false);
+const c2 = await putClip("/export/clips/c001/fx_s1", gif, KEY); assert.equal(c2.status, 200); assert.equal(c2.body.replaced, true, "a new render replaces the old");
+const clips = (await call("GET", "/api/state", { token })).body.assets.filter((a) => a.kind === "clip");
+assert.deepEqual(clips.map((a) => [a.char, a.slot]), [["c001", "fx_s1"]]);
 assert.equal((await call("POST", "/api/characters/c001/renumber", { token, body: { to: "c003", name: "Aniani" } })).status, 409, "taken");
 assert.equal((await call("POST", "/api/characters/c001/renumber", { token, body: { to: "201", name: "Aniani" } })).status, 400, "bad number");
 const ren = await call("POST", "/api/characters/c001/renumber", { token, body: { to: "c201", name: "Aniani" } });

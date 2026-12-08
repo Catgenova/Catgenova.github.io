@@ -95,6 +95,15 @@
     return `<select data-fx="${path}" aria-label="${path}"><option value="">None: the code-built look</option>${known ? "" : `<option value="${esc(val)}" selected>${esc(val)}</option>`}${fams.map((f) =>
       `<optgroup label="${esc(f)}">${sheets.filter((x) => x.family === f).map((x) => `<option value="${esc(x.id)}"${val === x.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</optgroup>`).join("")}</select>`;
   };
+  // The skill's preview clip: a GIF of it as the game plays it against training dummies, rendered from the Unity
+  // project (Tools/skill-gifs.sh) and uploaded with the export key. It shows the saved kit and effects of that day.
+  function clipBox(k) {
+    const a = hero ? V.assetsOf(hero)["fx_" + k] : null, clip = a && a.clip;
+    if (!clip) return `<p class="bl-up muted small">No battle preview rendered for this skill yet.</p>`;
+    return `<details class="bl-up bl-clip" open>
+      <summary>Battle preview · <b>${esc(new Date(clip.modifiedTime).toLocaleDateString())}</b> <span class="muted">the skill as the game played it that day, against training dummies</span></summary>
+      <img class="bl-clipimg" alt="A clip of ${esc(kit.skills[k] && kit.skills[k].name || k)} in a fight" data-iconimg="${esc(clip.id)}"></details>`;
+  }
   function fxPanel(k) {
     const r = fxOf(k), pr = r.projectile || {}, im = r.impact || {}, ca = r.cast || {};
     const set = Object.keys(r).length;
@@ -291,6 +300,7 @@
       <button type="button" class="tiny" data-add="${k}">+ Add effect</button>
       ${flavorBox(k, p)}
       ${isSkill ? upgrades(k) : ""}
+      ${isSkill ? clipBox(k) : ""}
       ${isSkill ? fxPanel(k) : ""}
     </article>`;
   }

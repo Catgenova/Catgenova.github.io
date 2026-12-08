@@ -30,6 +30,9 @@
 //                                   (atk, hp: the tier's own stat line, +% ATK and +% max HP beside its effect)
 //   PUT  /export/sect-catalog       the Unity sync, with the export key: the effects a tier can have and the game's
 //                                   own tiers (kept in KV; the Sects tab starts from them)
+//   PUT  /export/clips/<id>/<slot>  the Unity project, with the export key: a skill's preview GIF (slot fx_s1..fx_s3),
+//                                   rendered by Tools/skill-gifs.sh; kept in the hero's Drive folder (kind "clip") and
+//                                   shown by the kit builder and the character page
 //   GET  /export/manifest           read-only, for the Unity editor's sync: characters, kits,
 //                                   narration and every asset's id/slot/kind/meta in one go
 //   GET  /export/files/<fileId>     read-only: one vault file's bytes
@@ -58,7 +61,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-08 skill fx recipes";
+const BUILD = "2026-12-08 skill preview clips";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -172,7 +175,7 @@ async function route(request, env, url) {
   if (path === "/oauth/callback" && method === "GET") return setupFinish(env, url);
   if (path === "/api/session" && method === "POST") return createSession(request, env);
 
-  if (path.startsWith("/export/") && (method === "GET" || (method === "PUT" && path === "/export/sect-catalog"))) return exportRoute(request, env, path);
+  if (path.startsWith("/export/") && (method === "GET" || (method === "PUT" && (path === "/export/sect-catalog" || path.startsWith("/export/clips/"))))) return exportRoute(request, env, path);
   if (!path.startsWith("/api/")) throw new HttpError(404, "not found");
   const who = await requireSession(request, env);
   const user = who.email;
@@ -718,6 +721,24 @@ async function createCharacter(g, input, user) {
   const bits = [c.element, c.stars ? c.stars + "★" : "", c.sect].filter(Boolean).join(", ");
   await logChange(g, { area: "Characters", action: "created", target: c.id, summary: `Created ${c.name}${bits ? ` (${bits})` : ""}`, link: `#/c/${c.id}` });
   return { character: c, folderId: folder.id };
+}
+
+// A skill's preview clip (a GIF of the skill as the game plays it), one per skill, replaced in place.
+export const CLIPS = ["fx_s1", "fx_s2", "fx_s3"];
+async function saveClip(g, id, slot, request) {
+  if (!CLIPS.includes(slot)) throw new HttpError(400, "unknown clip " + slot);
+  if (!/^c\d{1,6}$/.test(id)) throw new HttpError(400, "bad character id");
+  const data = await request.arrayBuffer();
+  const head = new Uint8Array(data.slice(0, 4));
+  if (data.byteLength < 16 || String.fromCharCode(...head) !== "GIF8") throw new HttpError(400, "a clip must be a GIF");
+  if (data.byteLength > 6 * 1024 * 1024) throw new HttpError(413, "a clip must be under 6 MB");
+  await g.setup();
+  const folder = await charFolder(g, id);
+  if (!folder) throw new HttpError(404, "no art folder for " + id);
+  const prev = (await listAssets(g, id, slot)).find((f) => f.kind === "clip");
+  const f = await g.upload({ id: prev && prev.id, parents: [folder.id], name: `${folder.name}_${slot}.gif`, mimeType: "image/gif",
+    appProperties: { ahsvault: "asset", char: id, slot, kind: "clip" }, data: new Blob([data], { type: "image/gif" }) });
+  return { id: f.id, replaced: !!prev };
 }
 
 async function charFolder(g, id) {
@@ -1423,6 +1444,7 @@ async function exportRoute(request, env, path) {
   g.who = { email: "unity-export", name: "Unity" };
   const parts = path.split("/").slice(2).map(decodeURIComponent); // after /export/
   if (parts[0] === "sect-catalog" && parts.length === 1 && request.method === "PUT") return json(await saveSectCatalog(g, await request.text()));
+  if (parts[0] === "clips" && parts.length === 3 && request.method === "PUT") return json(await saveClip(g, parts[1], parts[2], request));
   if (parts[0] === "manifest" && parts.length === 1) return json(await exportManifest(g));
   if (parts[0] === "files" && parts.length === 2) return getFile(g, parts[1]);
   throw new HttpError(404, "not found");
