@@ -26,7 +26,8 @@
 //   PUT  /api/attributes/<id>       { name?, category?, hero?, description?, example?, withdrawn? }
 //   GET  /api/kits                  every saved skill kit (the Sheet's Kits tab)
 //   GET  /api/sects                 the Sects tab (name, theme, lore, colour, tiers) and the game's effect catalog
-//   PUT  /api/sects/<key>           { name, theme, lore, color, tiers: [{ count, name, effect, a, b, flavor? }] }
+//   PUT  /api/sects/<key>           { name, theme, lore, color, tiers: [{ count, name, effect, a, b, flavor?, atk?, hp? }] }
+//                                   (atk, hp: the tier's own stat line, +% ATK and +% max HP beside its effect)
 //   PUT  /export/sect-catalog       the Unity sync, with the export key: the effects a tier can have and the game's
 //                                   own tiers (kept in KV; the Sects tab starts from them)
 //   GET  /export/manifest           read-only, for the Unity editor's sync: characters, kits,
@@ -1590,7 +1591,8 @@ async function saveSect(g, key, body, user) {
     const effect = text(t.effect, 40);
     if (!/^[A-Za-z]+$/.test(effect) || (known && !known.has(effect))) throw new HttpError(400, "unknown effect: " + effect);
     const flavor = text(t.flavor, 300);
-    return { count, name: text(t.name, 60) || effect, effect, a: amount(t.a), b: amount(t.b), ...(flavor ? { flavor } : {}) };
+    const atk = amount(t.atk), hp = amount(t.hp);
+    return { count, name: text(t.name, 60) || effect, effect, a: amount(t.a), b: amount(t.b), ...(flavor ? { flavor } : {}), ...(atk ? { atk } : {}), ...(hp ? { hp } : {}) };
   }).sort((x, y) => x.count - y.count);
   const row = [key, name, text(body.theme, 200), text(body.lore, 10000), color, JSON.stringify(tiers), user, now()];
   const all = await readSects(g);

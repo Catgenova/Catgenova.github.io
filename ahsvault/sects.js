@@ -11,7 +11,8 @@
   const when = (iso) => (iso ? new Date(iso).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
   const effects = () => (catalog && catalog.effects) || [];
   const effect = (id) => effects().find((e) => e.id === id);
-  const label = (t) => { const e = effect(t.effect); return e ? e.text.replace("{a}", fmt(t.a)).replace("{b}", fmt(t.b)) : `unknown effect “${t.effect}”`; };
+  const statLine = (t) => [Number(t.atk) ? `+${fmt(t.atk)}% ATK` : "", Number(t.hp) ? `+${fmt(t.hp)}% max HP` : ""].filter(Boolean).join(" and ");
+  const label = (t) => { const e = effect(t.effect); const s = statLine(t); return (e ? e.text.replace("{a}", fmt(t.a)).replace("{b}", fmt(t.b)) : `unknown effect “${t.effect}”`) + (s ? "; " + s : ""); };
   const fmt = (n) => String(Math.round(Number(n || 0) * 100) / 100);
   const GROUPS = [["Stats", (e) => e.stat], ["Rules", (e) => !e.stat]];
 
@@ -59,7 +60,7 @@
     if (!s) { draft = null; return; }
     const src = !fromDefaults && s.row ? s.row : { tiers: (s.def && s.def.tiers) || [] };
     draft = { key: s.key, name: (s.row && s.row.name) || s.name, theme: (s.row && s.row.theme) || "", lore: (s.row && s.row.lore) || "",
-      color: (s.row && s.row.color) || "", tiers: (src.tiers || []).map((t) => ({ count: t.count, name: t.name, effect: t.effect, a: t.a, b: t.b, flavor: t.flavor || "" })) };
+      color: (s.row && s.row.color) || "", tiers: (src.tiers || []).map((t) => ({ count: t.count, name: t.name, effect: t.effect, a: t.a, b: t.b, flavor: t.flavor || "", atk: Number(t.atk) || 0, hp: Number(t.hp) || 0 })) };
   }
 
   function draw() {
@@ -93,6 +94,8 @@
         ${amt("a")}${amt("b")}
         <button class="ghost small" data-act="drop" data-t="${i}" title="Remove this tier"${catalog ? "" : " disabled"}>✕</button>
         <p class="sx-label">${esc(label(t))}</p>
+        <label class="sx-amt" title="The tier's own stat line: +% ATK for the party, beside its effect">+ATK %<input type="number" step="any" data-t="${i}" data-f="atk" value="${esc(fmt(t.atk || 0))}"></label>
+        <label class="sx-amt" title="The tier's own stat line: +% max HP for the party, beside its effect">+HP %<input type="number" step="any" data-t="${i}" data-f="hp" value="${esc(fmt(t.hp || 0))}"></label>
         <label class="sx-flv">Flavor <span class="muted">(optional; {a} and {b} fill in the amounts)</span><textarea data-t="${i}" data-f="flavor" rows="2" maxlength="300" placeholder="A line players read with the bonus: the herd moves as one…">${esc(t.flavor || "")}</textarea></label></div>`;
     };
     return `<div class="panel lo-panel">
@@ -132,7 +135,7 @@
       if (f === "count") tier.count = Number(t.value);
       else if (f === "name") tier.name = t.value;
       else if (f === "flavor") { tier.flavor = t.value; markDirty(); return; }
-      else if (f === "a" || f === "b") tier[f] = t.value === "" ? 0 : Number(t.value);
+      else if (f === "a" || f === "b" || f === "atk" || f === "hp") tier[f] = t.value === "" ? 0 : Number(t.value);
       else if (f === "effect") {
         const e = effect(t.value);
         tier.effect = t.value;
