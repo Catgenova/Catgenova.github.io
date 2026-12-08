@@ -55,6 +55,7 @@
     catch (e) { if (root) root.innerHTML = `<div class="panel">Couldn't load saved kits: ${esc(e.message)}</div>`; return; }
     // The skills' battle effects: without them (an older worker) the builder still opens, on the defaults.
     try { fxAll = (await V.api("/api/fx")).fx || []; } catch { fxAll = []; }
+    if (!sheets.length) try { sheets = (await (await fetch("fx-sheets.json?v=1")).json()).sheets || []; } catch { sheets = []; }
     if (!root) return;
     open(opts.hero || hero || "");
   }
@@ -86,8 +87,16 @@
   const fxOf = (k) => fx[k] || {};
   const fxDirty = () => JSON.stringify(fx) !== fxSaved;
   const fxSel = (k, path, list, val) => `<select data-fx="${path}" aria-label="${path}"><option value="">Default</option>${list.map(([v, l]) => `<option value="${v}"${val === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  // The drawn sheets the game has (fx-sheets.json, written by the Unity project's Tools/import-pvfx.mjs), by family.
+  let sheets = [];
+  const fxSheetSel = (path, val) => {
+    const fams = [...new Set(sheets.map((x) => x.family))];
+    const known = !val || sheets.some((x) => x.id === val);
+    return `<select data-fx="${path}" aria-label="${path}"><option value="">None: the code-built look</option>${known ? "" : `<option value="${esc(val)}" selected>${esc(val)}</option>`}${fams.map((f) =>
+      `<optgroup label="${esc(f)}">${sheets.filter((x) => x.family === f).map((x) => `<option value="${esc(x.id)}"${val === x.id ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</optgroup>`).join("")}</select>`;
+  };
   function fxPanel(k) {
-    const r = fxOf(k), pr = r.projectile || {}, im = r.impact || {};
+    const r = fxOf(k), pr = r.projectile || {}, im = r.impact || {}, ca = r.cast || {};
     const set = Object.keys(r).length;
     return `<details class="bl-up bl-fx" data-fxp="${k}"${openFx.has(k) ? " open" : ""}>
       <summary>Battle effects · <b>${set ? "custom" : "default"}</b> <span class="muted">how this skill looks in a fight; never what it does</span></summary>
@@ -97,6 +106,9 @@
         <label>Shot shape ${fxSel(k, "projectile.shape", FX.shape, pr.shape)}</label>
         <label>Shot trail ${fxSel(k, "projectile.trail", FX.trail, pr.trail)}</label>
         <label>Impact ${fxSel(k, "impact.shape", FX.impact, im.shape)}</label>
+        <label>Drawn cast ${fxSheetSel("cast.sheet", ca.sheet)}</label>
+        <label>Drawn shot ${fxSheetSel("projectile.sheet", pr.sheet)}</label>
+        <label>Drawn impact ${fxSheetSel("impact.sheet", im.sheet)}</label>
         <label>Size <input type="number" data-fx="size" min="0.5" max="2" step="0.1" placeholder="1" value="${esc(r.size === undefined ? "" : r.size)}"></label>
         <label>Colour <input type="color" data-fx="color" value="${esc(r.color || "#ffffff")}"${r.color ? "" : " disabled"}>
           <span class="bl-fxel"><input type="checkbox" data-fxelement${r.color ? "" : " checked"}> the hero's element</span></label>

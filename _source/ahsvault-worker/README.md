@@ -214,7 +214,7 @@ star level, while any single skill can still be unusual.
     at the target, allies, self), wind-up, shot shape and trail, impact, size, colours, screen shake or tint. Looks
     only, saved apart from the kit (its own Save effects button) to the Sheet's Fx tab: `Character ID · Character ·
     Fx (JSON by skill slot) · Updated By · Updated`. "Default" leaves a choice to the game (the Unity repo's
-    docs/SKILL-VFX.md). The Unity export carries them as `fx`.
+    docs/SKILL-VFX.md). A skill can also name drawn sheets for its cast, shot and impact, from `ahsvault/fx-sheets.json` (the sheets the game has; written by the Unity repo's Tools/import-pvfx.mjs). The Unity export carries them as `fx`.
 - **Hero-specific mechanics:** most break into library pieces (a trigger, a
   condition and generic effects). Only what's left over gets its own weight:
   propose it on the Skills page, naming the hero, and it's priced like any

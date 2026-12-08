@@ -568,16 +568,18 @@ await step("builder: a skill's battle effects save to the Fx tab, apart from the
   await nickPage.evaluate((sel) => { document.querySelector(sel + ".bl-fx").open = true; }, s1);
   await nickPage.selectOption(s1 + '[data-fx="delivery"]', "projectile");
   await nickPage.selectOption(s1 + '[data-fx="projectile.shape"]', "shard");
+  await nickPage.selectOption(s1 + '[data-fx="impact.sheet"]', "ice/ice-spike");
   await nickPage.click(s1 + "[data-fxsave]");
   await until(() => google.tab("Fx") && google.tab("Fx")[1]);
   const row = google.tab("Fx")[1];
   assert.equal(row[0], "c001");
-  assert.deepEqual(JSON.parse(row[2]), { s1: { delivery: "projectile", projectile: { shape: "shard" } } });
+  assert.deepEqual(JSON.parse(row[2]), { s1: { delivery: "projectile", projectile: { shape: "shard" }, impact: { sheet: "ice/ice-spike" } } });
   assert.match(google.tab("Log").at(-1)[6], /Added Aniani's skill effects (1 skill)/);
   await nickPage.reload();
   await nickPage.waitForSelector(s1 + ".bl-fx");
   assert.equal(await nickPage.inputValue(s1 + '[data-fx="delivery"]'), "projectile");
   assert.equal(await nickPage.inputValue(s1 + '[data-fx="projectile.shape"]'), "shard");
+  assert.equal(await nickPage.inputValue(s1 + '[data-fx="impact.sheet"]'), "ice/ice-spike");
 });
 
 await step("no page errors", async () => { for (const p of pages) assert.deepEqual(p.errors, [], p.errors.join("\n")); });
