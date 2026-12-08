@@ -37,6 +37,8 @@
 //   DELETE /api/characters/<id>?name=<name>  delete a hero's Characters and Kits rows (art in Drive stays)
 //   POST /api/characters/<id>/renumber  { to: "c201", name } give a hero a new vault number (rows, kit, tasks, Drive)
 //   PUT  /api/kits/<charId>         { kit, power, powerMax, rubric } -> save that hero's kit
+//   GET  /api/fx                    every hero's skill-effect recipes (the Sheet's Fx tab)
+//   PUT  /api/fx/<charId>           { fx: { s1: { delivery, projectile, impact, ... }, s2, s3 } } -> save them
 //   GET  /api/storymap              the Storymap board (storymap.json in Drive)
 //   POST /api/storymap              { items: [...], comments: [...] } merged item by item
 //
@@ -55,7 +57,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-06 renumber hero";
+const BUILD = "2026-12-08 skill fx recipes";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -216,6 +218,8 @@ async function route(request, env, url) {
   if (parts[0] === "sects" && parts.length === 1 && method === "GET") return json(await listSects(g));
   if (parts[0] === "sects" && parts.length === 2 && method === "PUT") return json(await saveSect(g, parts[1], await request.json(), user));
   if (parts[0] === "kits" && parts.length === 2 && method === "PUT") return json(await saveKit(g, parts[1], await request.json(), user));
+  if (parts[0] === "fx" && parts.length === 1 && method === "GET") return json(await listFx(g));
+  if (parts[0] === "fx" && parts.length === 2 && method === "PUT") return json(await saveFx(g, parts[1], await request.json(), user));
   if (parts[0] === "storymap" && parts.length === 1 && method === "GET") return json(await getStorymap(g));
   if (parts[0] === "storymap" && parts.length === 1 && method === "POST") {
     return json(await saveStorymap(g, await request.json(), user));
@@ -723,7 +727,7 @@ async function charFolder(g, id) {
 // Deletes a hero's row from Characters and its row from Kits (if any). Its art in Drive, its task cards and any
 // narration lines naming it stay. The name must be sent too (?name=), so a stale id can't delete the wrong hero.
 async function deleteCharacter(g, id, name) {
-  const [data, kits] = await Promise.all([readAll(g), readKits(g)]);
+  const [data, kits, fxRows] = await Promise.all([readAll(g), readKits(g), readFx(g)]);
   const idx = data.characters.findIndex((c) => c.id === id);
   if (idx < 0) throw new HttpError(404, "no character " + id);
   const c = data.characters[idx];
@@ -734,6 +738,8 @@ async function deleteCharacter(g, id, name) {
   // Rows are deleted bottom-up per tab, so one index never shifts another.
   const requests = [{ deleteDimension: { range: { sheetId: tabId("Characters"), dimension: "ROWS", startIndex: idx + 1, endIndex: idx + 2 } } }];
   if (kit) requests.push({ deleteDimension: { range: { sheetId: tabId("Kits"), dimension: "ROWS", startIndex: kit.row - 1, endIndex: kit.row } } });
+  const fxRow = fxRows.find((x) => x.char === id);
+  if (fxRow) requests.push({ deleteDimension: { range: { sheetId: tabId("Fx"), dimension: "ROWS", startIndex: fxRow.row - 1, endIndex: fxRow.row } } });
   await g.call(`${SHEETS}/${g.cfg.sheetId}:batchUpdate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requests }) });
   await logChange(g, { area: "Characters", action: "deleted", target: id,
     summary: `Deleted ${c.name} (${id}, ${c.stars}★ ${c.element}${c.sect ? ", " + c.sect : ""})${kit ? " and its kit" : ""}; art in Drive kept`, link: "#/" });
@@ -745,7 +751,7 @@ async function deleteCharacter(g, id, name) {
 async function renumberCharacter(g, id, body) {
   const to = String((body || {}).to || "").trim();
   if (!/^c\d{3,6}$/.test(to)) throw new HttpError(400, "the new number must look like c201");
-  const [data, kits, tasks] = await Promise.all([readAll(g), readKits(g), readTasks(g)]);
+  const [data, kits, tasks, fxRows] = await Promise.all([readAll(g), readKits(g), readTasks(g), readFx(g)]);
   const idx = data.characters.findIndex((c) => c.id === id);
   if (idx < 0) throw new HttpError(404, "no character " + id);
   const old = data.characters[idx];
@@ -755,6 +761,8 @@ async function renumberCharacter(g, id, body) {
   const writes = [{ range: `Characters!A${idx + 2}:J${idx + 2}`, values: [charToRow(c)] }];
   const kit = kits.find((k) => k.char === id);
   if (kit) writes.push({ range: `Kits!A${kit.row}`, values: [[to]] });
+  const fxRow = fxRows.find((x) => x.char === id);
+  if (fxRow) writes.push({ range: `Fx!A${fxRow.row}`, values: [[to]] });
   for (const t of tasks.filter((t) => t.char === id)) writes.push({ range: `Tasks!B${t.row}`, values: [[to]] });
   await g.sheetsUpdate(writes);
   const oldBase = fileBase(old), newBase = fileBase(c);
@@ -1426,13 +1434,15 @@ function approvedNarration(data) {
 }
 
 async function exportManifest(g) {
-  const [data, assets, kits, sects] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits), readSects(g)]);
+  const [data, assets, kits, sects, fx] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits), readSects(g), listFx(g).then((r) => r.fx)]);
   return {
     format: "ahsvault-export", version: 1, build: BUILD, exportedAt: now(),
     // Only approved scenes go to the game; drafts and scenes waiting for review stay in the vault.
     characters: data.characters, kits, ...approvedNarration(data),
     // The Sects tab: what the game fights with for every sect edited here (who edited it stays in the vault).
     sects: sects.map(({ row, updatedBy, updated, ...x }) => x),
+    // The Fx tab: how each skill is shown in a fight (its delivery, shapes and colours). Looks only: never the rules.
+    fx: fx.map(({ updatedBy, updated, ...x }) => x),
     // Every vault file: spritesheet PNGs (kind "sheet", with frame meta), their
     // Unity meta JSON ("meta"), WebP previews ("preview"), icons ("icon").
     assets: assets.map((a) => ({ id: a.id, char: a.char, slot: a.slot, kind: a.kind, name: a.name, mimeType: a.mimeType,
@@ -1480,6 +1490,55 @@ async function saveKit(g, charId, body, user) {
   await logChange(g, { area: "Skills", action: had ? "edited kit" : "built kit", target: c.id,
     summary: `${had ? "Edited" : "Built"} ${c.name}'s kit (Power ${row[4]} at level 1, ${row[5]} at max)`, link: `#/skills/builder/${c.id}` });
   return { kit: { char: c.id, name: c.name, stars: row[2], kit, power: row[4], powerMax: row[5], rubric: row[6], updatedBy: user, updated: row[8] } };
+}
+
+// ------------------------------------------------------------------ fx
+//
+// One row per hero: how each of its skills is shown in a fight (the game's docs/SKILL-VFX.md), as JSON keyed by
+// skill slot: { s1: { delivery, windup, projectile: { shape, color, trail, ... }, impact: { shape, color, size },
+// extras: [...] }, s2, s3 }. Kept apart from the Kits tab on purpose: a recipe changes how a skill looks, never
+// what it does, so saving one is never a balance change. Anything a skill leaves out, the game fills in itself.
+
+export const FX_COLS = ["Character ID", "Character", "Fx", "Updated By", "Updated"];
+const FX_SLOTS = ["s1", "s2", "s3", "passive", "positional"];
+
+async function readFx(g) {
+  await ensureTab(g, "Fx", FX_COLS);
+  const [rows] = await g.sheetsGet(["Fx!A2:E"]);
+  return rows.map((r, i) => ({ char: String(cell(r[0])), name: String(cell(r[1])), fx: String(cell(r[2])), updatedBy: String(cell(r[3])), updated: String(cell(r[4])), row: i + 2 }))
+    .filter((x) => x.char);
+}
+
+async function listFx(g) {
+  const rows = await readFx(g);
+  return { fx: rows.map(({ row, fx, ...x }) => { let parsed = null; try { parsed = JSON.parse(fx); } catch { /* left null */ } return { ...x, fx: parsed }; }).filter((x) => x.fx) };
+}
+
+async function saveFx(g, charId, body, user) {
+  const fx = (body || {}).fx;
+  if (!fx || typeof fx !== "object" || Array.isArray(fx)) throw new HttpError(400, "send the recipes as { fx: { s1: {...}, s2: {...} } }");
+  const clean = {};
+  for (const slot of FX_SLOTS) {
+    const r = fx[slot];
+    if (r === undefined || r === null) continue;
+    if (typeof r !== "object" || Array.isArray(r)) throw new HttpError(400, slot + " must be an object");
+    if (Object.keys(r).length) clean[slot] = r;
+  }
+  const extra = Object.keys(fx).filter((k) => !FX_SLOTS.includes(k));
+  if (extra.length) throw new HttpError(400, "unknown skill slot: " + extra.join(", "));
+  const text = JSON.stringify(clean);
+  if (text.length > KIT_MAX) throw new HttpError(413, "those recipes are too big to save");
+  const [{ characters }, rows] = await Promise.all([readAll(g), readFx(g)]);
+  const c = characters.find((o) => o.id === charId);
+  if (!c) throw new HttpError(404, "no character " + charId);
+  const row = [c.id, c.name, text, user, now()];
+  const had = rows.find((x) => x.char === c.id);
+  if (had) await g.sheetsUpdate([{ range: `Fx!A${had.row}:E${had.row}`, values: [row] }]);
+  else await g.sheetsAppend("Fx!A:E", [row]);
+  const n = Object.keys(clean).length;
+  await logChange(g, { area: "Skills", action: had ? "edited fx" : "added fx", target: c.id,
+    summary: `${had ? "Edited" : "Added"} ${c.name}'s skill effects (${n} skill${n === 1 ? "" : "s"})`, link: `#/skills/builder/${c.id}` });
+  return { fx: { char: c.id, name: c.name, fx: clean, updatedBy: user, updated: row[4] } };
 }
 
 // ------------------------------------------------------------------ sects

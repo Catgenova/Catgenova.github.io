@@ -5,6 +5,19 @@
   "use strict";
   let V, R, root = null, kits = null, hero = "", kit = null, saved = "", busy = false, loadedAt = "";
   const openUp = new Set(); // upgrade panels left open across redraws
+  // How each skill is shown in a fight (the Sheet's Fx tab; the game's docs/SKILL-VFX.md). Looks only, saved apart
+  // from the kit, so changing one is never a balance change. "Default" leaves the choice to the game.
+  let fxAll = [], fx = {}, fxSaved = "{}";
+  const openFx = new Set();
+  const FX = {
+    delivery: [["melee", "Melee: dashes to the target"], ["projectile", "Projectile: a shot flies to it"], ["beam", "Beam: a line to the target"],
+      ["at-target", "At the target: appears on it"], ["allies", "Allies: a pulse to each ally"], ["self", "Self: an aura on the caster"]],
+    windup: [["glow", "Glow"], ["charge", "Charge up"], ["none", "None"]],
+    shape: [["orb", "Orb"], ["shard", "Shard"], ["arrow", "Arrow"], ["bolt", "Bolt"], ["blob", "Blob"], ["feather", "Feather"], ["star", "Star"]],
+    trail: [["motes", "Motes"], ["streak", "Streak"], ["none", "None"]],
+    impact: [["burst", "Burst"], ["slash", "Slash"], ["slam", "Slam"], ["splash", "Splash"], ["ring", "Ring"], ["pillar", "Pillar"], ["mist", "Mist"], ["shards", "Shards"]],
+    extras: [["shake", "Screen shake"], ["tint", "Screen tint"]],
+  };
   const PARTS = [["s1", "Skill 1"], ["s2", "Skill 2"], ["s3", "Skill 3"], ["passive", "Passive"], ["positional", "Positional"]];
   const COLORS = { s1: "c1", s2: "c2", s3: "c3", passive: "c4", positional: "c5" };
 
@@ -16,7 +29,7 @@
   // A save is identified by its time and who made it: times are whole seconds,
   // so two people saving in the same second still count as different saves.
   const stampOf = (rec) => (rec ? `${rec.updated}|${rec.updatedBy}` : "");
-  const dirty = () => kit && JSON.stringify(kit) !== saved;
+  const dirty = () => kit && (JSON.stringify(kit) !== saved || JSON.stringify(fx) !== fxSaved);
 
   function blank(stars) {
     return {
@@ -40,6 +53,8 @@
     // Always the latest: someone else may have saved since this page loaded.
     try { kits = (await V.api("/api/kits")).kits; const st = V.state(); if (st) st.kits = kits; }
     catch (e) { if (root) root.innerHTML = `<div class="panel">Couldn't load saved kits: ${esc(e.message)}</div>`; return; }
+    // The skills' battle effects: without them (an older worker) the builder still opens, on the defaults.
+    try { fxAll = (await V.api("/api/fx")).fx || []; } catch { fxAll = []; }
     if (!root) return;
     open(opts.hero || hero || "");
   }
@@ -61,7 +76,86 @@
     if (homeRole) kit.homeRole = homeRole; else delete kit.homeRole;
     if (!have && homeRole && !kit.positional.role) setRole(kit.positional, homeRole);
     saved = JSON.stringify(kit);
+    const haveFx = hero && fxAll.find((x) => x.char === hero);
+    fx = haveFx && haveFx.fx ? clone(haveFx.fx) : {};
+    fxSaved = JSON.stringify(fx);
     render();
+  }
+
+  // ------------------------------------------------------------ battle effects
+  const fxOf = (k) => fx[k] || {};
+  const fxDirty = () => JSON.stringify(fx) !== fxSaved;
+  const fxSel = (k, path, list, val) => `<select data-fx="${path}" aria-label="${path}"><option value="">Default</option>${list.map(([v, l]) => `<option value="${v}"${val === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  function fxPanel(k) {
+    const r = fxOf(k), pr = r.projectile || {}, im = r.impact || {};
+    const set = Object.keys(r).length;
+    return `<details class="bl-up bl-fx" data-fxp="${k}"${openFx.has(k) ? " open" : ""}>
+      <summary>Battle effects · <b>${set ? "custom" : "default"}</b> <span class="muted">how this skill looks in a fight; never what it does</span></summary>
+      <div class="bl-fxgrid">
+        <label>Delivery ${fxSel(k, "delivery", FX.delivery, r.delivery)}</label>
+        <label>Wind-up ${fxSel(k, "windup", FX.windup, r.windup)}</label>
+        <label>Shot shape ${fxSel(k, "projectile.shape", FX.shape, pr.shape)}</label>
+        <label>Shot trail ${fxSel(k, "projectile.trail", FX.trail, pr.trail)}</label>
+        <label>Impact ${fxSel(k, "impact.shape", FX.impact, im.shape)}</label>
+        <label>Size <input type="number" data-fx="size" min="0.5" max="2" step="0.1" placeholder="1" value="${esc(r.size === undefined ? "" : r.size)}"></label>
+        <label>Colour <input type="color" data-fx="color" value="${esc(r.color || "#ffffff")}"${r.color ? "" : " disabled"}>
+          <span class="bl-fxel"><input type="checkbox" data-fxelement${r.color ? "" : " checked"}> the hero's element</span></label>
+        <label>Second colour <input type="color" data-fx="color2" value="${esc(r.color2 || "#ffffff")}"${r.color2 ? "" : " disabled"}>
+          <span class="bl-fxel"><input type="checkbox" data-fxnone2${r.color2 ? "" : " checked"}> none</span></label>
+        <span class="bl-fxex">${FX.extras.map(([v, l]) => `<label><input type="checkbox" data-fxextra="${v}"${(r.extras || []).includes(v) ? " checked" : ""}> ${esc(l)}</label>`).join("")}</span>
+      </div>
+      <div class="bl-upbar">
+        <button type="button" class="tiny primary" data-fxsave${hero ? "" : " disabled"}>Save effects</button>
+        <button type="button" class="tiny" data-fxclear${set ? "" : " disabled"}>Back to default</button>
+        <span class="muted small" data-fxstate>${hero ? (fxDirty() ? "Unsaved changes." : "") : "Pick a hero to save effects."}</span>
+      </div>
+    </details>`;
+  }
+  function fxPut(k, path, value) {
+    const r = fx[k] || (fx[k] = {});
+    const [a, b] = path.split(".");
+    if (b) { const o = r[a] || (r[a] = {}); if (value === "" || value === undefined) delete o[b]; else o[b] = value; if (!Object.keys(o).length) delete r[a]; }
+    else if (value === "" || value === undefined) delete r[a]; else r[a] = value;
+    if (!Object.keys(r).length) delete fx[k];
+  }
+  function wireFx(card, k) {
+    const box = card.querySelector(".bl-fx");
+    if (!box) return;
+    box.addEventListener("toggle", () => { if (box.open) openFx.add(k); else openFx.delete(k); });
+    const note = () => { const s = box.querySelector("[data-fxstate]"); if (s && hero) s.textContent = fxDirty() ? "Unsaved changes." : ""; box.querySelector("[data-fxclear]").disabled = !fx[k]; box.querySelector("summary b").textContent = fx[k] ? "custom" : "default"; };
+    for (const el of box.querySelectorAll("[data-fx]")) {
+      el.addEventListener("input", () => {
+        const f = el.dataset.fx;
+        if (f === "size") { const n = Number(el.value); fxPut(k, f, el.value === "" || !Number.isFinite(n) ? "" : Math.min(2, Math.max(0.5, n))); }
+        else fxPut(k, f, el.value);
+        note();
+      });
+    }
+    const colour = (flag, field) => {
+      const tick = box.querySelector(flag), pick = box.querySelector(`[data-fx="${field}"]`);
+      tick.addEventListener("change", () => { pick.disabled = tick.checked; fxPut(k, field, tick.checked ? "" : pick.value); note(); });
+    };
+    colour("[data-fxelement]", "color"); colour("[data-fxnone2]", "color2");
+    for (const el of box.querySelectorAll("[data-fxextra]")) {
+      el.addEventListener("change", () => {
+        const on = [...box.querySelectorAll("[data-fxextra]")].filter((x) => x.checked).map((x) => x.dataset.fxextra);
+        fxPut(k, "extras", on.length ? on : ""); note();
+      });
+    }
+    box.querySelector("[data-fxclear]").onclick = () => { delete fx[k]; rerender(k); };
+    box.querySelector("[data-fxsave]").onclick = saveFx;
+  }
+  async function saveFx() {
+    if (!hero || busy) return;
+    busy = true;
+    try {
+      const r = await V.api(`/api/fx/${encodeURIComponent(hero)}`, { method: "PUT", json: { fx } });
+      fxAll = fxAll.filter((x) => x.char !== hero).concat([r.fx]);
+      fx = clone(r.fx.fx); fxSaved = JSON.stringify(fx);
+      V.toast(`Saved ${charOf(hero).name}'s battle effects`);
+      busy = false;
+      for (const s of root.querySelectorAll("[data-fxstate]")) s.textContent = "";
+    } catch (e) { busy = false; V.toast(e.message, true); }
   }
 
   // ------------------------------------------------------------ render
@@ -185,6 +279,7 @@
       <button type="button" class="tiny" data-add="${k}">+ Add effect</button>
       ${flavorBox(k, p)}
       ${isSkill ? upgrades(k) : ""}
+      ${isSkill ? fxPanel(k) : ""}
     </article>`;
   }
 
@@ -587,7 +682,7 @@
   function wireCard(card) {
     wireIcon(card);
     hydrateIcons(card);
-    if (card.dataset.part.startsWith("s")) wireUpgrades(card, card.dataset.part);
+    if (card.dataset.part.startsWith("s")) { wireUpgrades(card, card.dataset.part); wireFx(card, card.dataset.part); }
     {
       const k = card.dataset.part, p = partOf(k);
       for (const el of card.querySelectorAll("[data-f]")) {

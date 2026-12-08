@@ -210,6 +210,11 @@ star level, while any single skill can still be unusual.
   - Saving writes one row per hero to the Sheet's Kits tab:
     `Character ID · Character · Stars · Kit (JSON) · Power L1 · Power Max ·
     Rubric · Updated By · Updated`.
+  - **Battle effects** (each skill card): how the skill looks in a fight — its delivery (melee, projectile, beam,
+    at the target, allies, self), wind-up, shot shape and trail, impact, size, colours, screen shake or tint. Looks
+    only, saved apart from the kit (its own Save effects button) to the Sheet's Fx tab: `Character ID · Character ·
+    Fx (JSON by skill slot) · Updated By · Updated`. "Default" leaves a choice to the game (the Unity repo's
+    docs/SKILL-VFX.md). The Unity export carries them as `fx`.
 - **Hero-specific mechanics:** most break into library pieces (a trigger, a
   condition and generic effects). Only what's left over gets its own weight:
   propose it on the Skills page, naming the hero, and it's priced like any

@@ -92,6 +92,22 @@ const m3 = (await call("GET", "/export/manifest", { headers: { "X-Export-Key": K
 assert.deepEqual(m3.sects.map((x) => [x.key, x.name, x.theme, x.lore, x.color, x.tiers.length]), [["cryst", "Cryst", "Cold iron", "Old", "#88ccff", 2]]);
 assert.equal(m3.sects[0].updatedBy, undefined, "no emails in the export");
 
+// Skill effect recipes (the Fx tab): saved per hero by skill slot, apart from the kit; the export carries them
+// without who saved them.
+assert.equal((await call("GET", "/api/fx", { token })).body.fx.length, 0);
+assert.equal((await call("PUT", "/api/fx/c001", { token, body: { fx: [] } })).status, 400);
+assert.equal((await call("PUT", "/api/fx/c001", { token, body: { fx: { s9: { delivery: "melee" } } } })).status, 400, "unknown slot");
+assert.equal((await call("PUT", "/api/fx/c999", { token, body: { fx: { s1: { delivery: "melee" } } } })).status, 404);
+assert.equal((await call("PUT", "/api/fx/c001", { body: { fx: { s1: { delivery: "melee" } } } })).status, 401, "needs a session");
+const fxSaved = await call("PUT", "/api/fx/c001", { token, body: { fx: { s1: { delivery: "projectile", projectile: { shape: "shard", color: "#9fdcff" } }, s2: {} } } });
+assert.equal(fxSaved.status, 200); assert.deepEqual(Object.keys(fxSaved.body.fx.fx), ["s1"], "an empty recipe isn't kept");
+assert.equal((await call("PUT", "/api/fx/c001", { token, body: { fx: { s1: { delivery: "melee" }, s3: { impact: { shape: "slam" } } } } })).status, 200, "saved again: the same row");
+assert.deepEqual((await call("GET", "/api/fx", { token })).body.fx.map((x) => [x.char, x.fx.s1.delivery, x.fx.s3.impact.shape]), [["c001", "melee", "slam"]]);
+const mFx = (await call("GET", "/export/manifest", { headers: { "X-Export-Key": KEY } })).body;
+assert.deepEqual(mFx.fx.map((x) => [x.char, x.fx.s1.delivery]), [["c001", "melee"]]);
+assert.equal(mFx.fx[0].updatedBy, undefined, "no emails in the export");
+assert.equal(mFx.kits[0].kit.skills.s1.fx, undefined, "the kit is untouched");
+
 // Deleting a hero: the name must match; its Characters and Kits rows go, the next hero's stay put.
 await call("POST", "/api/characters", { token, body: { name: "Coral", element: "water", class: "center attack", stars: 4, sect: "Cryst" } });
 await call("POST", "/api/characters", { token, body: { name: "Tanner", element: "water", stars: 4, sect: "Cryst" } });
@@ -116,4 +132,5 @@ assert.deepEqual(m5.kits.map((k) => k.char), ["c201"]);
 assert.ok(m5.assets.length && m5.assets.every((a) => a.char === "c201"), "assets follow");
 const st2 = (await call("GET", "/api/state", { token })).body;
 assert.ok(st2.assets.every((a) => a.char === "c201" && !a.name.startsWith("c001_")), "files renamed");
+assert.deepEqual(m5.fx.map((x) => x.char), ["c201"], "its effect recipes follow");
 console.log("all passed");

@@ -562,6 +562,12 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .bl-up { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
 .bl-up summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 .bl-up summary b { color: var(--ink); font-weight: 600; }
+.bl-fxgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 12px; margin: 8px 0; font-size: 12px; }
+.bl-fxgrid label { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }
+.bl-fxgrid input[type="color"] { width: 48px; height: 26px; padding: 0; }
+.bl-fxgrid .bl-fxel { display: flex; align-items: center; gap: 4px; }
+.bl-fxex { display: flex; flex-direction: column; gap: 4px; justify-content: flex-end; }
+.bl-fxex label { flex-direction: row; align-items: center; gap: 4px; }
 .bl-upbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0; }
 .bl-lvs { list-style: none; margin: 0; padding: 0; }
 .bl-lv { display: grid; grid-template-columns: 42px 72px 1fr; gap: 8px; align-items: start; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
