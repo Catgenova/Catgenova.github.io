@@ -574,7 +574,7 @@ await step("builder: a skill's battle effects save to the Fx tab, apart from the
   const row = google.tab("Fx")[1];
   assert.equal(row[0], "c001");
   assert.deepEqual(JSON.parse(row[2]), { s1: { delivery: "projectile", projectile: { shape: "shard" }, impact: { sheet: "ice/ice-spike" } } });
-  assert.match(google.tab("Log").at(-1)[6], /Added Aniani's skill effects (1 skill)/);
+  assert.match(google.tab("Log").at(-1)[6], /Added Aniani's skill effects \(1 skill\)/);
   await nickPage.reload();
   await nickPage.waitForSelector(s1 + ".bl-fx");
   assert.equal(await nickPage.inputValue(s1 + '[data-fx="delivery"]'), "projectile");
