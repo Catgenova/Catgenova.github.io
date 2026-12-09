@@ -839,10 +839,12 @@
     const tile = (m) => {
       const a = assetsOf(m.id);
       const sheetOf = (s) => (a[s] && a[s].sheet ? { preview: a[s].preview, sheet: a[s].sheet } : null);
-      const bust = sheetOf("portrait_idle");
-      const inner = artInner(bust || sheetOf("idle") || {});
+      // The tile shows a portrait when it has any (the idle one first), else its battle idle. No floor shadow either way:
+      // this tab lists portraits, and a bust uploaded to a battle slot would get one.
+      const bust = MC_PORTRAITS.map(sheetOf).find(Boolean);
+      const inner = artInner(bust || MC_ANIMS.map(sheetOf).find(Boolean) || {});
       return `<a class="tile" href="#/mc/${esc(m.id)}">
-        <div class="${floorCls("")}${bust ? " bust" : ""}">${inner || '<span class="muted small" style="align-self:center">No art</span>'}</div>
+        <div class="${floorCls("")} bust">${inner || '<span class="muted small" style="align-self:center">No art</span>'}</div>
         <div class="nm"><span>${esc(m.name || m.id)}</span></div>
         <div class="sub"><span>${esc(m.id)}</span><span>${mcHave(m.id)}/${MC_SLOTS.length}</span></div></a>`;
     };
