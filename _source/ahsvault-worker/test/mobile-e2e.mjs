@@ -255,6 +255,26 @@ await step("phone: the MC tab adds a portrait, and narration offers MC as the on
   assert.deepEqual(page.errors, []);
 });
 
+await step("phone: the Environments tab adds a named background and renames it", async () => {
+  await page.goto("http://localhost:8080/ahsvault/#/env");
+  await page.waitForSelector("#addenv");
+  assert.equal(await page.locator(".tile").count(), 0);
+  // a 1×1 PNG
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  await page.setInputFiles("#envfiles", [{ name: "battle_bg_test-field.png", mimeType: "image/png", buffer: png }]);
+  await page.waitForSelector("#envform");
+  assert.ok(page.url().endsWith("#/env/e-001"));
+  assert.equal(await page.inputValue("#envname"), "Battle bg test field");
+  await page.waitForSelector(".envfull img[src^='blob:']");
+  await page.fill("#envname", "Test Field"); await page.click("#envform button[type=submit]");
+  await page.waitForSelector("h1 >> text=Test Field");
+  await page.goto("http://localhost:8080/ahsvault/#/env");
+  await page.waitForSelector(".tile");
+  assert.equal(await page.locator(".tile").count(), 1);
+  assert.ok(await page.isVisible(".tile >> text=e-001"));
+  assert.deepEqual(page.errors, []);
+});
+
 await browser.close();
 workerServer.close(); pageServer.close();
 console.log(failures ? `\n${failures} failed` : "\nall passed");

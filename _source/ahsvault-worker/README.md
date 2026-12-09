@@ -60,6 +60,15 @@ AH Summoners/
   created itself (Google's `drive.file` permission), so anything dropped into
   the folder by hand in Drive won't show on the site.
 
+## Environments (the Environments tab, the Sheet's Environments tab)
+
+Backgrounds at full resolution: battlefields, menus, scenes. **+ Add environments** takes one picture or several; each
+becomes the next code (`e-001`, `e-002`…) with a row on the Sheet's Environments tab (ID · Name · File · Created By ·
+Updated), named after its file until it's renamed on its page. The picture (PNG, JPEG or WebP, up to 30 MB) is kept
+exactly as uploaded in Drive under `Environments/` as `e-001.png`, with a small WebP preview beside it for the tiles;
+replacing it keeps the code. The export lists them under `environments`, and each picture in `assets` (char = the
+code, slot `image`, kind `image`, with its width and height). The game doesn't read them yet.
+
 ## MC portraits (the MC tab, the Sheet's MC tab)
 
 The player's own art: the main character. **+ Add portrait** on the MC tab makes the next code (`m-001`, `m-002`…),

@@ -246,7 +246,7 @@
     if (!session) return signIn();
     const hash = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
     const [page, a, b] = hash.split("/");
-    const navKey = page === "mc" ? "mc" : page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : page === "chat" ? "chat" : page === "log" ? "log" : page === "skills" ? "skills" : page === "moderation" ? "moderation" : page === "liveops" ? "liveops" : page === "herousage" ? "herousage" : page === "sects" ? "sects" : "characters";
+    const navKey = page === "mc" ? "mc" : page === "env" ? "env" : page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : page === "chat" ? "chat" : page === "log" ? "log" : page === "skills" ? "skills" : page === "moderation" ? "moderation" : page === "liveops" ? "liveops" : page === "herousage" ? "herousage" : page === "sects" ? "sects" : "characters";
     setNav(navKey);
     try {
       if (!state) app.innerHTML = `<p class="muted center pad"><span class="spinner"></span> Loading the vault…</p>`;
@@ -256,6 +256,7 @@
       if (page === "new") return characterForm(null);
       if (page === "c" && a) return characterView(a);
       if (page === "mc") return a ? mcPage(a) : mcView();
+      if (page === "env") return a ? envPage(a) : envView();
       if (page === "scenes") return scenesView();
       if (page === "scene") return sceneEditor(a === "new" ? null : a, b);
       if (page === "map") return Storymap.mount(app, { stage: a === "stage" ? b : "" });
@@ -833,6 +834,131 @@
 
   const mcLabel = (m) => (m.name ? `${m.id} · ${m.name}` : m.id);
   const mcHave = (id) => { const a = assetsOf(id); return MC_SLOTS.filter((s) => a[s] && a[s].sheet).length; };
+
+  // ---------------------------------------------------------------- Environments
+  //
+  // Backgrounds at full resolution, one per code (e-001…). The picture is kept exactly as uploaded; the page makes a
+  // small WebP beside it for the tiles.
+  const ENV_TYPES = ["image/png", "image/jpeg", "image/webp"];
+  const envShot = (id) => { const a = assetsOf(id).image || {}; return { full: a.image, preview: a.preview || a.image }; };
+  const envDims = (f) => (f && f.width ? `${f.width}×${f.height}` : "");
+  const mb = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB");
+  // "battle_bg_bonefield.png" → "Battle bg bonefield"
+  const envNameFrom = (file) => { const s = String(file).replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim().slice(0, 60); return s ? s[0].toUpperCase() + s.slice(1) : "Environment"; };
+
+  async function envSend(id, file) {
+    if (!ENV_TYPES.includes(file.type)) throw new Error(`${file.name}: the picture must be PNG, JPEG or WebP`);
+    if (file.size > 30 * 1024 * 1024) throw new Error(`${file.name}: the picture must be under 30 MB`);
+    const fd = new FormData();
+    fd.append("image", file, file.name);
+    try { // the tile's preview; without it the tile shows the full picture
+      const bmp = await createImageBitmap(file);
+      fd.append("width", bmp.width); fd.append("height", bmp.height);
+      const k = Math.min(1, 640 / bmp.width), cv = document.createElement("canvas");
+      cv.width = Math.max(1, Math.round(bmp.width * k)); cv.height = Math.max(1, Math.round(bmp.height * k));
+      cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
+      const small = await new Promise((r) => cv.toBlob(r, "image/webp", 0.82));
+      if (small && small.type === "image/webp") fd.append("preview", small, "preview.webp");
+    } catch { /* a picture the browser can't draw still uploads */ }
+    await api(`/api/env/${id}/image`, { method: "POST", body: fd });
+  }
+
+  function envView() {
+    const list = state.env || [];
+    const tile = (e) => {
+      const s = envShot(e.id);
+      return `<a class="tile" href="#/env/${esc(e.id)}">
+        <div class="shot">${s.preview ? `<img alt="" data-file="${esc(s.preview.id)}" data-v="${esc(s.preview.modifiedTime)}">` : '<span class="muted small">No picture</span>'}</div>
+        <div class="nm"><span>${esc(e.name)}</span></div>
+        <div class="sub"><span>${esc(e.id)}</span><span>${esc(envDims(s.full))}</span></div></a>`;
+    };
+    app.innerHTML = `
+      <div class="head"><h1>Environments</h1><span class="mono muted small">${list.length} background${list.length === 1 ? "" : "s"}</span><span class="spacer"></span>
+        <span class="muted small" id="envbusy" aria-live="polite"></span>
+        <button class="primary" id="addenv">+ Add environments</button>
+        <input type="file" id="envfiles" accept="image/png,image/jpeg,image/webp" multiple hidden></div>
+      <p class="muted small">Backgrounds at full resolution: battlefields, menus, scenes. Pick one picture or several; each becomes an environment with the next code (e-001, e-002…), named after its file. Rename it on its page. PNG, JPEG or WebP, up to 30 MB, kept exactly as uploaded.</p>
+      ${list.length ? `<div class="panel"><div class="tiles envtiles" id="tiles">${list.map(tile).join("")}</div></div>`
+        : `<div class="panel center pad muted">No environments yet. Add the first: it becomes e-001.</div>`}`;
+    $("#addenv").onclick = () => $("#envfiles").click();
+    $("#envfiles").onchange = async (ev) => {
+      const files = [...ev.target.files];
+      if (!files.length) return;
+      const btn = $("#addenv"); btn.disabled = true;
+      const taken = new Set((state.env || []).map((e) => e.name.toLowerCase()));
+      let done = 0, last = "";
+      try {
+        for (const f of files) {
+          if ($("#envbusy")) $("#envbusy").textContent = `Uploading ${done + 1} of ${files.length}…`;
+          let name = envNameFrom(f.name);
+          for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${envNameFrom(f.name).slice(0, 56)} ${n}`;
+          taken.add(name.toLowerCase());
+          const res = await api("/api/env", { method: "POST", json: { name } });
+          last = res.env.id;
+          await envSend(last, f);
+          done++;
+        }
+        toast(done === 1 ? `Added ${last}` : `Added ${done} environments`);
+      } catch (err) { toast(err.message, true); }
+      await load(true);
+      if (stillOn("#/env")) { if (done === 1 && files.length === 1) location.hash = "#/env/" + last; else envView(); }
+    };
+    hydrate();
+  }
+
+  function envPage(id) {
+    const list = state.env || [];
+    const e = list.find((x) => x.id === id);
+    if (!e) { app.innerHTML = `<div class="panel center pad">No environment ${esc(id)}. <a href="#/env">Back</a></div>`; return; }
+    const s = envShot(id), here = location.hash;
+    const again = () => { if (stillOn(here)) envPage(id); };
+    const at = list.indexOf(e);
+    const prev = at > 0 ? list[at - 1].id : "", next = at < list.length - 1 ? list[at + 1].id : "";
+    app.innerHTML = `
+      <div class="head">
+        <span class="crumbs"><a href="#/env">Environments</a><span class="sep">/</span><h1>${esc(e.name)}</h1>
+          <span class="mono muted small">${esc(id)}</span></span>
+        <span class="spacer"></span>
+        ${prev ? `<a class="btn" href="#/env/${esc(prev)}" aria-label="Previous environment">‹</a>` : ""}${next ? `<a class="btn" href="#/env/${esc(next)}" aria-label="Next environment">›</a>` : ""}</div>
+      <div class="envpage">
+        <form class="panel" id="envform">
+          <div class="field"><label for="envname">Name</label><input id="envname" name="name" maxlength="60" required value="${esc(e.name)}" autocomplete="off"></div>
+          <p class="muted small">The game goes by the code, <b>${esc(id)}</b>, which never changes.${e.file ? ` Uploaded as <span class="mono">${esc(e.file)}</span>.` : ""}</p>
+          <div class="row end"><button type="button" class="danger" id="envdel">Delete</button><span class="spacer"></span><button class="primary" type="submit">Save</button></div></form>
+        <div class="panel">
+          <div class="row"><span class="mono muted small">${s.full ? esc([envDims(s.full), mb(s.full.size), s.full.mimeType.replace("image/", "").toUpperCase()].filter(Boolean).join(" · ")) : "No picture yet"}</span><span class="spacer"></span>
+            <span class="muted small" id="envbusy" aria-live="polite"></span>
+            ${s.full ? `<button type="button" id="envopen">Open full size</button>` : ""}
+            <button type="button" id="envreplace">${s.full ? "Replace picture" : "Upload picture"}</button>
+            <input type="file" id="envfile" accept="image/png,image/jpeg,image/webp" hidden></div>
+          <div class="envfull">${s.full ? `<img alt="${esc(e.name)}" data-file="${esc(s.full.id)}" data-v="${esc(s.full.modifiedTime)}">` : placeholder("No picture")}</div>
+        </div>
+      </div>`;
+    $("#envform").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const btn = ev.submitter; btn.disabled = true;
+      try { await api("/api/env/" + id, { method: "PUT", json: { name: $("#envname").value } }); await load(true); toast("Saved"); again(); }
+      catch (err) { toast(err.message, true); btn.disabled = false; }
+    };
+    $("#envdel").onclick = async () => {
+      if (!(await confirmBox({ title: `Delete ${e.name} (${id})?`, body: "Its row leaves the Sheet and its picture goes to the Drive trash (restorable for 30 days)." }))) return;
+      try { await api("/api/env/" + id, { method: "DELETE" }); await load(true); toast("Deleted"); if (stillOn(here)) location.hash = "#/env"; }
+      catch (err) { toast(err.message, true); }
+    };
+    $("#envreplace").onclick = () => $("#envfile").click();
+    $("#envfile").onchange = async (ev) => {
+      const f = ev.target.files[0];
+      if (!f) return;
+      $("#envreplace").disabled = true; $("#envbusy").textContent = "Uploading…";
+      try { await envSend(id, f); await load(true); toast("Uploaded"); }
+      catch (err) { toast(err.message, true); }
+      again();
+    };
+    if ($("#envopen")) $("#envopen").onclick = async () => {
+      try { window.open(await fileURL(s.full), "_blank", "noopener"); } catch (err) { toast(err.message, true); }
+    };
+    hydrate();
+  }
 
   function mcView() {
     const list = state.mc || [];

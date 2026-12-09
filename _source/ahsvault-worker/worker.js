@@ -66,7 +66,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-09 MC portraits (mad)";
+const BUILD = "2026-12-09 Environments";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -95,6 +95,10 @@ export const MC_COLS = ["ID", "Name", "Created By", "Updated"];
 export const isMcId = (id) => /^m-\d{3,6}$/.test(String(id));
 // In narration, a slot or speaker is a hero's name, one portrait's code (m-001), or MC: whichever portrait the player chose.
 export const MC_PLAYER = "MC";
+// The Environments tab: one full-resolution background per row, coded e-001, e-002…
+export const ENV_COLS = ["ID", "Name", "File", "Created By", "Updated"];
+export const isEnvId = (id) => /^e-\d{3,6}$/.test(String(id));
+const ENV_MAX = 30 * 1024 * 1024;
 export const SCENE_SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
 export const PHASES = ["pre", "post"];
 
@@ -215,6 +219,10 @@ async function route(request, env, url) {
   if (parts[0] === "mc" && parts.length === 1 && method === "POST") return json(await createMc(g, await request.json().catch(() => ({})), user), 201);
   if (parts[0] === "mc" && parts.length === 2 && method === "PUT") return json(await updateMc(g, parts[1], await request.json()));
   if (parts[0] === "mc" && parts.length === 2 && method === "DELETE") return json(await deleteMc(g, parts[1]));
+  if (parts[0] === "env" && parts.length === 1 && method === "POST") return json(await createEnv(g, await request.json().catch(() => ({})), user), 201);
+  if (parts[0] === "env" && parts.length === 2 && method === "PUT") return json(await updateEnv(g, parts[1], await request.json()));
+  if (parts[0] === "env" && parts.length === 2 && method === "DELETE") return json(await deleteEnv(g, parts[1]));
+  if (parts[0] === "env" && parts.length === 3 && parts[2] === "image" && method === "POST") return json(await uploadEnvImage(g, parts[1], await request.formData(), user), 201);
   if (parts[0] === "assets" && parts.length === 3 && method === "POST") {
     return json(await uploadAsset(g, parts[1], parts[2], await request.formData(), user), 201);
   }
@@ -710,6 +718,7 @@ async function listAssets(g, char, slot) {
   return files.map((f) => ({
     id: f.id, name: f.name, mimeType: f.mimeType, modifiedTime: f.modifiedTime, size: Number(f.size) || 0,
     char: f.appProperties.char, slot: f.appProperties.slot, kind: f.appProperties.kind,
+    ...(f.appProperties.kind === "image" ? { width: +f.appProperties.width || 0, height: +f.appProperties.height || 0 } : {}),
     meta: f.appProperties.kind === "sheet" ? {
       columns: +f.appProperties.columns || 1, rows: +f.appProperties.rows || 1, frames: +f.appProperties.frames || 1,
       frameWidth: +f.appProperties.frameWidth || 0, frameHeight: +f.appProperties.frameHeight || 0,
@@ -719,10 +728,11 @@ async function listAssets(g, char, slot) {
 }
 
 async function getState(g) {
-  const [data, assets, kits, fx, clipRequests, mc] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits), readFx(g).catch(() => []), readClipRequests(g), readMc(g)]);
+  const [data, assets, kits, fx, clipRequests, mc, env] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits), readFx(g).catch(() => []), readClipRequests(g), readMc(g), readEnv(g)]);
   return {
     ...data,
     mc,
+    env: env.map(({ row, ...x }) => x),
     assets,
     kits,
     // When each hero's effect recipes were last saved, and who asked for new preview clips: a clip older than its
@@ -809,6 +819,102 @@ async function deleteMc(g, id) {
   // The folder goes last: trashing it first would take its files out of reach of the list above on a retry.
   for (const f of files.sort((a, b) => (a.mimeType === FOLDER_MIME) - (b.mimeType === FOLDER_MIME))) await g.patchFile(f.id, { trashed: true });
   await logChange(g, { area: "MC", action: "deleted", target: id, summary: `Deleted portrait ${id}${old.name ? ` (${old.name})` : ""}; its art went to the Drive trash`, link: "#/mc" });
+  return { ok: true, deleted: id, trashed: files.length };
+}
+
+// ------------------------------------------------------------------ Environments
+//
+// One row per background on the Sheet's Environments tab; its picture (full resolution, as uploaded) and a small
+// WebP preview sit in Drive under Environments/, tagged like any asset with the environment's code as the char.
+
+async function readEnv(g) {
+  await ensureTab(g, "Environments", ENV_COLS);
+  const [rows] = await g.sheetsGet(["Environments!A2:E"]);
+  return rows.map((r, i) => ({ row: i + 2, id: String(cell(r[0])), name: String(cell(r[1])), file: String(cell(r[2])), createdBy: String(cell(r[3])), updated: String(cell(r[4])) }))
+    .filter((e) => isEnvId(e.id));
+}
+const envToRow = (e) => [e.id, e.name, e.file, e.createdBy, e.updated];
+const envName = (v) => String(v === undefined || v === null ? "" : v).trim().slice(0, 60);
+
+async function envRoot(g) {
+  await g.setup();
+  if (g.cfg.envId) return g.cfg.envId;
+  const found = await g.listFiles("appProperties has { key='ahsvault' and value='envroot' } and trashed=false");
+  const folder = found[0] || await g.createFolder("Environments", g.cfg.rootId, { ahsvault: "envroot" });
+  g.cfg = { ...g.cfg, envId: folder.id };
+  await g.kv.put("cfg", JSON.stringify(g.cfg));
+  return folder.id;
+}
+
+async function createEnv(g, input, user) {
+  const list = await readEnv(g);
+  const name = envName(input && input.name);
+  if (!name) throw new HttpError(400, "an environment needs a name");
+  if (list.some((o) => o.name.toLowerCase() === name.toLowerCase())) throw new HttpError(409, `There is already an environment named ${name}`);
+  const next = list.reduce((m, o) => Math.max(m, Number(o.id.replace(/\D/g, "")) || 0), 0) + 1;
+  const e = { id: "e-" + String(next).padStart(3, "0"), name, file: "", createdBy: user, updated: now() };
+  await g.sheetsAppend("Environments!A:E", [envToRow(e)]);
+  await logChange(g, { area: "Environments", action: "created", target: e.id, summary: `Added environment ${e.id} (${e.name})`, link: `#/env/${e.id}` });
+  return { env: e };
+}
+
+async function updateEnv(g, id, input) {
+  const list = await readEnv(g);
+  const old = list.find((o) => o.id === id);
+  if (!old) throw new HttpError(404, "no environment " + id);
+  const name = envName(input && input.name);
+  if (!name) throw new HttpError(400, "an environment needs a name");
+  if (list.some((o) => o.id !== id && o.name.toLowerCase() === name.toLowerCase())) throw new HttpError(409, `There is already an environment named ${name}`);
+  const e = { ...old, name, updated: now() };
+  await g.sheetsUpdate([{ range: `Environments!A${old.row}:E${old.row}`, values: [envToRow(e)] }]);
+  if (e.name !== old.name) await logChange(g, { area: "Environments", action: "renamed", target: id, summary: `${id}: ${old.name} → ${e.name}`, link: `#/env/${id}` });
+  const { row, ...out } = e;
+  return { env: out };
+}
+
+// The picture, replaced in place: any size up to 30 MB, kept exactly as sent. The page sends a small WebP beside it
+// for the tab's tiles.
+async function uploadEnvImage(g, id, form, user) {
+  const list = await readEnv(g);
+  const e = list.find((o) => o.id === id);
+  if (!e) throw new HttpError(404, "no environment " + id);
+  const img = form.get("image");
+  if (!img || typeof img === "string") throw new HttpError(400, "image missing");
+  const ext = PORTRAIT_TYPES[img.type];
+  if (!ext) throw new HttpError(400, "the picture must be PNG, JPEG or WebP");
+  if (img.size > ENV_MAX) throw new HttpError(413, "the picture must be under 30 MB");
+  const dim = (v) => { const x = Math.round(Number(v)); return x >= 1 && x <= 65536 ? String(x) : "0"; };
+  const root = await envRoot(g);
+  const existing = await listAssets(g, id, "image");
+  const props = (kind, extra = {}) => ({ ahsvault: "asset", char: id, slot: "image", kind, ...extra });
+  let prev = existing.find((f) => f.kind === "image");
+  if (prev && !prev.name.endsWith("." + ext)) { await g.patchFile(prev.id, { trashed: true }); prev = null; } // another format: a new file
+  const out = [await g.upload({ id: prev && prev.id, parents: [root], name: `${id}.${ext}`, mimeType: img.type,
+    appProperties: props("image", { width: dim(form.get("width")), height: dim(form.get("height")) }), data: img })];
+  const oldPreview = existing.find((f) => f.kind === "preview");
+  const preview = form.get("preview");
+  if (preview && typeof preview !== "string") {
+    if (preview.type !== "image/webp") throw new HttpError(400, "preview must be WebP");
+    out.push(await g.upload({ id: oldPreview && oldPreview.id, parents: [root], name: `${id}_preview.webp`, mimeType: "image/webp", appProperties: props("preview"), data: preview }));
+  } else if (oldPreview) await g.patchFile(oldPreview.id, { trashed: true }); // stale now
+  const file = String(img.name || "").slice(0, 200);
+  await g.sheetsUpdate([{ range: `Environments!A${e.row}:E${e.row}`, values: [envToRow({ ...e, file, updated: now() })] }]);
+  await logChange(g, { area: "Environments", action: prev ? "replaced" : "uploaded", target: id,
+    summary: `${prev ? "Replaced" : "Uploaded"} the picture for ${e.name} (${id}${+dim(form.get("width")) ? `, ${dim(form.get("width"))}×${dim(form.get("height"))}` : ""})`, link: `#/env/${id}`, drive: driveLink(out[0]) });
+  return { files: out };
+}
+
+async function deleteEnv(g, id) {
+  const list = await readEnv(g);
+  const old = list.find((o) => o.id === id);
+  if (!old) throw new HttpError(404, "no environment " + id);
+  const info = await g.call(`${SHEETS}/${g.cfg.sheetId}?fields=sheets.properties`);
+  const tab = info.sheets.find((x) => x.properties.title === "Environments");
+  await g.call(`${SHEETS}/${g.cfg.sheetId}:batchUpdate`, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ requests: [{ deleteDimension: { range: { sheetId: tab.properties.sheetId, dimension: "ROWS", startIndex: old.row - 1, endIndex: old.row } } }] }) });
+  const files = await listAssets(g, id);
+  for (const f of files) await g.patchFile(f.id, { trashed: true });
+  await logChange(g, { area: "Environments", action: "deleted", target: id, summary: `Deleted environment ${id} (${old.name}); its picture went to the Drive trash`, link: "#/env" });
   return { ok: true, deleted: id, trashed: files.length };
 }
 
@@ -1589,7 +1695,7 @@ function approvedNarration(data) {
 }
 
 async function exportManifest(g) {
-  const [data, assets, kits, sects, fx, mc] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits), readSects(g), listFx(g).then((r) => r.fx), readMc(g)]);
+  const [data, assets, kits, sects, fx, mc, env] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits), readSects(g), listFx(g).then((r) => r.fx), readMc(g), readEnv(g)]);
   return {
     format: "ahsvault-export", version: 1, build: BUILD, exportedAt: now(),
     // Only approved scenes go to the game; drafts and scenes waiting for review stay in the vault.
@@ -1597,6 +1703,9 @@ async function exportManifest(g) {
     // The MC tab: the players' own portraits (their art is in assets, under the portrait's code). In narration a
     // slot or speaker may be a hero's name, a portrait's code, or "MC": the portrait the player chose.
     mc: mc.map(({ row, createdBy, ...x }) => x),
+    // The Environments tab: backgrounds by code. Each one's picture is in assets (char = its code, kind "image", with
+    // its width and height); file is the name it was uploaded under.
+    environments: env.map(({ row, createdBy, ...x }) => x),
     // The Sects tab: what the game fights with for every sect edited here (who edited it stays in the vault).
     sects: sects.map(({ row, updatedBy, updated, ...x }) => x),
     // The Fx tab: how each skill is shown in a fight (its delivery, shapes and colours). Looks only: never the rules.
@@ -1604,7 +1713,7 @@ async function exportManifest(g) {
     // Every vault file: spritesheet PNGs (kind "sheet", with frame meta), their
     // Unity meta JSON ("meta"), WebP previews ("preview"), icons ("icon").
     assets: assets.map((a) => ({ id: a.id, char: a.char, slot: a.slot, kind: a.kind, name: a.name, mimeType: a.mimeType,
-      modifiedTime: a.modifiedTime, size: a.size, ...(a.meta ? { meta: a.meta } : {}) })),
+      modifiedTime: a.modifiedTime, size: a.size, ...(a.meta ? { meta: a.meta } : {}), ...(a.width ? { width: a.width, height: a.height } : {}) })),
   };
 }
 
