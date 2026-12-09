@@ -99,10 +99,11 @@
   // project (Tools/skill-gifs.sh) and uploaded with the export key. It shows the saved kit and effects of that day.
   function clipBox(k) {
     const a = hero ? V.assetsOf(hero)["fx_" + k] : null, clip = a && a.clip;
-    if (!clip) return `<p class="bl-up muted small">No battle preview rendered for this skill yet.</p>`;
+    if (!clip) return `<div class="bl-up"><p class="muted small">No battle preview rendered for this skill yet.</p>${hero ? V.clipAskHTML(hero) : ""}</div>`;
+    const stale = V.clipStale(hero, clip);
     return `<details class="bl-up bl-clip" open>
-      <summary>Battle preview · <b>${esc(new Date(clip.modifiedTime).toLocaleDateString())}</b> <span class="muted">the skill as the game played it that day, against training dummies</span></summary>
-      <img class="bl-clipimg" alt="A clip of ${esc(kit.skills[k] && kit.skills[k].name || k)} in a fight" data-iconimg="${esc(clip.id)}"></details>`;
+      <summary>Battle preview · <b>${esc(new Date(clip.modifiedTime).toLocaleDateString())}</b> ${stale ? `<b class="clip-stale">out of date</b> <span class="muted">the kit or its effects were saved after this clip was made</span>` : `<span class="muted">the skill as the game played it that day, against training dummies</span>`}</summary>
+      <img class="bl-clipimg" alt="A clip of ${esc(kit.skills[k] && kit.skills[k].name || k)} in a fight" data-iconimg="${esc(clip.id)}">${V.clipAskHTML(hero)}</details>`;
   }
   function fxPanel(k) {
     const r = fxOf(k), pr = r.projectile || {}, im = r.impact || {}, ca = r.cast || {};
@@ -172,6 +173,7 @@
     try {
       const r = await V.api(`/api/fx/${encodeURIComponent(hero)}`, { method: "PUT", json: { fx } });
       fxAll = fxAll.filter((x) => x.char !== hero).concat([r.fx]);
+      const st = V.state(); if (st) (st.fxStamps = st.fxStamps || {})[hero] = r.fx.updated; // its clips are now older than its recipes
       fx = clone(r.fx.fx); fxSaved = JSON.stringify(fx);
       V.toast(`Saved ${charOf(hero).name}'s battle effects`);
       busy = false;

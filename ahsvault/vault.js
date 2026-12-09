@@ -600,6 +600,54 @@
   }
 
   // The hero's kit as a player would see it in the Compendium.
+  // Preview clips (the game's own render of each skill, uploaded from the Unity project). A clip is out of date when
+  // the kit or its effect recipes were saved after it was made; anyone can ask for new ones, and the next render
+  // run on the Unity side picks the ask up (an upload for that hero clears it).
+  const clipStale = (id, f) => {
+    const k = ((state && state.kits) || []).find((x) => x.char === id), t = (x) => Date.parse(x) || 0;
+    return !!f && t(f.modifiedTime) < Math.max(t(k && k.updated), t(state && state.fxStamps && state.fxStamps[id]));
+  };
+  function clipAskHTML(id) {
+    const ask = state && state.clipRequests && state.clipRequests[id];
+    return `<p class="clip-ask muted small" data-id="${esc(id)}">${ask
+      ? `New clips asked for by ${esc(String(ask.by).split("@")[0])}, ${esc(new Date(ask.at).toLocaleDateString())}: they come with the next render run. <button type="button" class="link" data-clipask="off">Take it back</button>`
+      : `<button type="button" class="link" data-clipask="on">Ask for new clips</button> of this hero's skills.`}</p>`;
+  }
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest && e.target.closest("[data-clipask]");
+    if (!b || !state) return;
+    const id = b.closest(".clip-ask").dataset.id;
+    b.disabled = true;
+    try {
+      const r = await api(`/api/clips/${encodeURIComponent(id)}/request`, { method: b.dataset.clipask === "on" ? "POST" : "DELETE" });
+      state.clipRequests = r.clipRequests || {};
+      for (const el of $$(".clip-ask")) if (el.dataset.id === id) el.outerHTML = clipAskHTML(id);
+    } catch (err) { b.disabled = false; toast(err.message); }
+  });
+  // The hero's skills in a row (its fx_all clip), shown beside a card the mouse rests on in the Characters list.
+  let popT = 0, popEl = null;
+  const hidePop = () => { clearTimeout(popT); if (popEl) { document.body.removeChild(popEl); popEl = null; } };
+  document.addEventListener("mouseover", (e) => {
+    const tile = e.target.closest && e.target.closest("#tiles .tile");
+    if (!tile) { hidePop(); return; }
+    const id = tile.dataset.id;
+    if (popEl && popEl.dataset.id === id) return;
+    hidePop();
+    const f = state && !phone() && (assetsOf(id).fx_all || {}).clip;
+    if (!f) return;
+    popT = setTimeout(() => {
+      const r = tile.getBoundingClientRect(), w = 440;
+      popEl = document.createElement("div"); popEl.className = "clip-pop"; popEl.dataset.id = id;
+      popEl.style.left = (r.right + 8 + w < window.innerWidth ? r.right + 8 : Math.max(8, r.left - 8 - w)) + "px";
+      popEl.style.top = Math.max(8, Math.min(r.top, window.innerHeight - 340)) + "px";
+      popEl.innerHTML = `<img alt=""><span>${clipStale(id, f) ? "Out of date: the kit changed after this clip" : "Its skills, as the game plays them"}</span>`;
+      document.body.appendChild(popEl);
+      fileURL(f).then((u) => { if (popEl && popEl.dataset.id === id) popEl.firstChild.src = u; }).catch(() => {});
+    }, 450);
+  });
+  window.addEventListener("hashchange", hidePop);
+  window.addEventListener("scroll", hidePop, true);
+
   function kitSection(c) {
     const k = kitInfo(c.id);
     if (!k.built) return `<div class="kv-none panel"><span class="muted">No kit built yet.</span> <a class="btn" href="#/skills/builder/${esc(c.id)}">Build the kit</a></div>`;
@@ -615,7 +663,7 @@
     };
     const b = k.b;
     // A skill's preview clip (rendered from the Unity project, kind "clip"): the skill as the game plays it.
-    const clip = (p) => { const f = a["fx_" + p.key] && a["fx_" + p.key].clip; return f ? `<img class="kv-clip" alt="A clip of ${esc(p.name || p.kind)} in a fight" data-file="${esc(f.id)}" data-v="${esc(f.modifiedTime)}">` : ""; };
+    const clip = (p) => { const f = a["fx_" + p.key] && a["fx_" + p.key].clip; return f ? `<img class="kv-clip" alt="A clip of ${esc(p.name || p.kind)} in a fight" data-file="${esc(f.id)}" data-v="${esc(f.modifiedTime)}">${clipStale(c.id, f) ? `<p class="clip-stale small">Out of date: the kit or its effects were saved after this clip was made (${esc(new Date(f.modifiedTime).toLocaleDateString())}).</p>` : ""}` : ""; };
     const meta = (p) => p.key.startsWith("s") ? `${p.cooldown ? `Cooldown ${p.cooldown}` : "No cooldown"} · Lv ${p.level}/${p.top}`
       : p.key === "passive" ? esc(p.trigger) : `${p.position ? Rubric.POSITIONS[p.position] : "No position"}${p.trigger && !/^Always/.test(p.trigger) ? " · " + esc(p.trigger) : ""}`;
     return `<div class="kv">
@@ -633,6 +681,7 @@
           ${clip(p)}</div></li>`).join("")}</ol>
       ${d.resources.length ? `<p class="muted small">${d.resources.map((r) => `${esc(r.name || "Resource")}: up to ${r.max}`).join(" · ")}</p>` : ""}
       <p class="muted small">Saved by ${esc(String(k.rec.updatedBy).split("@")[0])}, ${esc(new Date(k.rec.updated).toLocaleString())}.</p>
+      ${clipAskHTML(c.id)}
     </div>`;
   }
   function wireKitView(c) {
@@ -1266,7 +1315,7 @@
   setTimeout(checkBadges, 2500);
 
   // What the Storymap (storymap.js) uses from here.
-  window.Vault = { positionalIcon,
+  window.Vault = { positionalIcon, clipStale, clipAskHTML,
     api, load, fileURL, assetsOf, toast, confirmBox, chatSeen, logSeen,
     state: () => state,
     session: () => session,

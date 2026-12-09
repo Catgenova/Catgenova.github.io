@@ -837,3 +837,8 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 
 /* Skill preview clips (kit builder, character page) */
 .bl-clipimg, .kv-clip { display: block; width: 100%; max-width: 640px; margin-top: 8px; border-radius: 6px; border: 1px solid var(--line); background: #55585f; image-rendering: pixelated; min-height: 60px; }
+.clip-stale { color: #c0392b; }
+p.clip-stale, .clip-ask { margin: 6px 0 0; }
+.clip-pop { position: fixed; z-index: 60; width: 440px; padding: 6px; border-radius: 8px; border: 1px solid var(--line); background: #1b1d22; color: #e8e8ea; box-shadow: 0 8px 30px rgba(0, 0, 0, .45); pointer-events: none; }
+.clip-pop img { display: block; width: 100%; min-height: 120px; border-radius: 5px; background: #55585f; image-rendering: pixelated; }
+.clip-pop span { display: block; margin-top: 4px; font-size: 12px; opacity: .75; }

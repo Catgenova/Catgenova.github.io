@@ -133,6 +133,19 @@ const c1 = await putClip("/export/clips/c001/fx_s1", gif, KEY); assert.equal(c1.
 const c2 = await putClip("/export/clips/c001/fx_s1", gif, KEY); assert.equal(c2.status, 200); assert.equal(c2.body.replaced, true, "a new render replaces the old");
 const clips = (await call("GET", "/api/state", { token })).body.assets.filter((a) => a.kind === "clip");
 assert.deepEqual(clips.map((a) => [a.char, a.slot]), [["c001", "fx_s1"]]);
+// Asking for new clips, and what the Unity project is told to render.
+const todo0 = (await call("GET", "/export/clips-todo", { headers: { "X-Export-Key": KEY } })).body;
+assert.deepEqual([todo0.missing, todo0.stale, todo0.requested], [[], [], []], "c001's clip is newer than its kit");
+assert.equal((await call("POST", "/api/clips/c999/request", { token })).status, 404);
+assert.equal((await call("POST", "/api/clips/c001/request", { token })).status, 200);
+const asked = (await call("GET", "/api/state", { token })).body;
+assert.equal(asked.clipRequests.c001.by, OWNER); assert.equal(typeof asked.fxStamps, "object");
+assert.deepEqual((await call("GET", "/export/clips-todo", { headers: { "X-Export-Key": KEY } })).body.requested, ["c001"]);
+assert.equal((await call("DELETE", "/api/clips/c001/request", { token })).status, 200);
+assert.deepEqual((await call("GET", "/api/state", { token })).body.clipRequests, {});
+await call("POST", "/api/clips/c001/request", { token });
+assert.equal((await putClip("/export/clips/c001/fx_all", gif, KEY)).status, 200, "the skills in a row");
+assert.deepEqual((await call("GET", "/api/state", { token })).body.clipRequests, {}, "a new clip answers the ask");
 assert.equal((await call("POST", "/api/characters/c001/renumber", { token, body: { to: "c003", name: "Aniani" } })).status, 409, "taken");
 assert.equal((await call("POST", "/api/characters/c001/renumber", { token, body: { to: "201", name: "Aniani" } })).status, 400, "bad number");
 const ren = await call("POST", "/api/characters/c001/renumber", { token, body: { to: "c201", name: "Aniani" } });

@@ -30,7 +30,12 @@
 //                                   (atk, hp: the tier's own stat line, +% ATK and +% max HP beside its effect)
 //   PUT  /export/sect-catalog       the Unity sync, with the export key: the effects a tier can have and the game's
 //                                   own tiers (kept in KV; the Sects tab starts from them)
-//   PUT  /export/clips/<id>/<slot>  the Unity project, with the export key: a skill's preview GIF (slot fx_s1..fx_s3),
+//   POST /api/clips/<id>/request    ask for this hero's preview clips to be rendered again (DELETE takes the ask back);
+//                                   the asks ride in /api/state as clipRequests, with fxStamps (when each hero's
+//                                   effect recipes were last saved) so the page can tell a clip older than its kit
+//   GET  /export/clips-todo         the Unity project: { missing, stale, requested } hero ids whose clips to render
+//   PUT  /export/clips/<id>/<slot>  the Unity project, with the export key: a skill's preview GIF (slot fx_s1..fx_s3,
+//                                   or fx_all: the hero's skills in a row),
 //                                   rendered by Tools/skill-gifs.sh; kept in the hero's Drive folder (kind "clip") and
 //                                   shown by the kit builder and the character page
 //   GET  /export/manifest           read-only, for the Unity editor's sync: characters, kits,
@@ -61,7 +66,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-08 skill preview clips";
+const BUILD = "2026-12-08 clip requests and stale clips";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -222,6 +227,7 @@ async function route(request, env, url) {
   if (parts[0] === "sects" && parts.length === 1 && method === "GET") return json(await listSects(g));
   if (parts[0] === "sects" && parts.length === 2 && method === "PUT") return json(await saveSect(g, parts[1], await request.json(), user));
   if (parts[0] === "kits" && parts.length === 2 && method === "PUT") return json(await saveKit(g, parts[1], await request.json(), user));
+  if (parts[0] === "clips" && parts.length === 3 && parts[2] === "request" && (method === "POST" || method === "DELETE")) return json(await requestClips(g, parts[1], user, method === "POST"));
   if (parts[0] === "fx" && parts.length === 1 && method === "GET") return json(await listFx(g));
   if (parts[0] === "fx" && parts.length === 2 && method === "PUT") return json(await saveFx(g, parts[1], await request.json(), user));
   if (parts[0] === "storymap" && parts.length === 1 && method === "GET") return json(await getStorymap(g));
@@ -698,11 +704,15 @@ async function listAssets(g, char, slot) {
 }
 
 async function getState(g) {
-  const [data, assets, kits] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits)]);
+  const [data, assets, kits, fx, clipRequests] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits), readFx(g).catch(() => []), readClipRequests(g)]);
   return {
     ...data,
     assets,
     kits,
+    // When each hero's effect recipes were last saved, and who asked for new preview clips: a clip older than its
+    // kit or recipes is out of date.
+    fxStamps: Object.fromEntries(fx.filter((x) => x.updated).map((x) => [x.char, x.updated])),
+    clipRequests,
     links: {
       folder: `https://drive.google.com/drive/folders/${g.cfg.rootId}`,
       sheet: `https://docs.google.com/spreadsheets/d/${g.cfg.sheetId}`,
@@ -724,7 +734,7 @@ async function createCharacter(g, input, user) {
 }
 
 // A skill's preview clip (a GIF of the skill as the game plays it), one per skill, replaced in place.
-export const CLIPS = ["fx_s1", "fx_s2", "fx_s3"];
+export const CLIPS = ["fx_s1", "fx_s2", "fx_s3", "fx_all"];
 async function saveClip(g, id, slot, request) {
   if (!CLIPS.includes(slot)) throw new HttpError(400, "unknown clip " + slot);
   if (!/^c\d{1,6}$/.test(id)) throw new HttpError(400, "bad character id");
@@ -738,7 +748,42 @@ async function saveClip(g, id, slot, request) {
   const prev = (await listAssets(g, id, slot)).find((f) => f.kind === "clip");
   const f = await g.upload({ id: prev && prev.id, parents: [folder.id], name: `${folder.name}_${slot}.gif`, mimeType: "image/gif",
     appProperties: { ahsvault: "asset", char: id, slot, kind: "clip" }, data: new Blob([data], { type: "image/gif" }) });
+  // A new clip answers the ask for one.
+  const asks = await readClipRequests(g);
+  if (asks[id]) { delete asks[id]; await g.kv.put("clipRequests", JSON.stringify(asks)); }
   return { id: f.id, replaced: !!prev };
+}
+
+// Asks for new clips: { "<charId>": { by, at } } in KV. Anyone signed in can ask; an upload for that hero clears it.
+async function readClipRequests(g) {
+  try { const o = JSON.parse((await g.kv.get("clipRequests")) || "{}"); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch { return {}; }
+}
+
+async function requestClips(g, id, user, on) {
+  if (!/^c\d{1,6}$/.test(id)) throw new HttpError(400, "bad character id");
+  const { characters } = await readAll(g);
+  if (!characters.some((c) => c.id === id)) throw new HttpError(404, "no character " + id);
+  const asks = await readClipRequests(g);
+  if (on) asks[id] = { by: user, at: now() }; else delete asks[id];
+  await g.kv.put("clipRequests", JSON.stringify(asks));
+  return { clipRequests: asks };
+}
+
+// Which heroes' clips the Unity project should render: those with a kit and no clip at all, those whose oldest clip
+// is older than the kit or its effect recipes, and those somebody asked for.
+async function clipsTodo(g) {
+  const [kits, fx, assets, asks] = await Promise.all([readKits(g), readFx(g).catch(() => []), g.setup().then(() => listAssets(g)), readClipRequests(g)]);
+  const fxAt = Object.fromEntries(fx.map((x) => [x.char, x.updated || ""]));
+  const oldest = {};
+  for (const a of assets) if (a.kind === "clip" && (!oldest[a.char] || a.modifiedTime < oldest[a.char])) oldest[a.char] = a.modifiedTime;
+  const t = (x) => Date.parse(x) || 0;
+  const missing = [], stale = [];
+  for (const k of kits) {
+    if (!k.kit) continue;
+    if (!oldest[k.char]) missing.push(k.char);
+    else if (t(oldest[k.char]) < Math.max(t(k.updated), t(fxAt[k.char]))) stale.push(k.char);
+  }
+  return { missing, stale, requested: Object.keys(asks) };
 }
 
 async function charFolder(g, id) {
@@ -1445,6 +1490,7 @@ async function exportRoute(request, env, path) {
   const parts = path.split("/").slice(2).map(decodeURIComponent); // after /export/
   if (parts[0] === "sect-catalog" && parts.length === 1 && request.method === "PUT") return json(await saveSectCatalog(g, await request.text()));
   if (parts[0] === "clips" && parts.length === 3 && request.method === "PUT") return json(await saveClip(g, parts[1], parts[2], request));
+  if (parts[0] === "clips-todo" && parts.length === 1) return json(await clipsTodo(g));
   if (parts[0] === "manifest" && parts.length === 1) return json(await exportManifest(g));
   if (parts[0] === "files" && parts.length === 2) return getFile(g, parts[1]);
   throw new HttpError(404, "not found");
