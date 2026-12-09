@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-09.26";
+  const VERSION = "2026-12-09.27";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -134,6 +134,7 @@
     "dead-ally": { label: "A fallen ally", side: "ally", n: 1, w: () => 1 },
     "readiest-ally": { label: "The readiest other ally (most turn meter)", side: "ally", n: 1, w: () => 1 },
     "strongest-ally": { label: "The other ally with the most ATK", side: "ally", n: 1, w: () => 1.1 },
+    "most-buffed-enemy": { label: "The enemy with the most buffs", side: "enemy", n: 1, w: () => 1.1 },
     "most-debuffed-enemy": { label: "The most-debuffed enemy", side: "enemy", n: 1, w: () => 1.1 },
     "raised-dead": { label: "Its raised dead (Hollowbone)", side: "ally", n: 1, w: () => 0.5 },
     enemy: { label: "One enemy", side: "enemy", n: 1, w: () => 1 },
@@ -175,6 +176,8 @@
     "flood-high": { label: "The side's Flood is 50 or more", up: 0.4 },
     "target-tithed": { label: "Target is Tithed", up: 0.45 },
     "target-confused": { label: "Target is Confused", up: 0.35 },
+    "target-buffed": { label: "Target has a buff", up: 0.45 },
+    "target-buffs-2": { label: "Target has 2+ buffs", up: 0.25 },
     "target-hexed": { label: "Target is Hexed", up: 0.4 },
     "target-rekindled": { label: "Target is Rekindled", up: 0.3 },
     "caster-rekindled": { label: "Caster is Rekindled", up: 0.3 },
@@ -255,6 +258,8 @@
     "crit": { label: "When it lands a crit", rate: 0.3 },
     "inundation": { label: "When its side's Inundation hits", rate: 0.15 },
     "tithed-dies": { label: "When a Tithed enemy falls", rate: 0.12 },
+    "ally-warded": { label: "When a debuff is turned away from an ally (Thorncage)", rate: 0.35 },
+    "enemy-buff-lost": { label: "When an enemy loses a buff to a strip or a steal", rate: 0.35 },
     "enemy-misfires": { label: "When a Confused enemy's skill misfires", rate: 0.3 },
     "confuse-resisted": { label: "When an enemy resists its side's Confused", rate: 0.2 },
     "hex-bites": { label: "When its hex bites", rate: 0.5 },
@@ -300,7 +305,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "enemy-misfires": "A Confused enemy misfires", "confuse-resisted": "An enemy resists Confused", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "swells": "Caster Swells someone", "hatches": "An egg the caster laid hatches", "flows": "AP the caster gave flows on", "enemy-withers": "An enemy becomes Withered", "shield-breaks": "Caster's shield breaks", "ally-shield-breaks": "An ally's shield breaks", "overflows": "Caster's turn starts over a full bar", "ally-hatches": "An ally's egg hatches", "scorches": "Caster Scorches an enemy", "ally-swell-ends": "An ally's Swell runs out", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
+    "ally-warded": "A debuff is turned away from an ally", "enemy-buff-lost": "An enemy loses a buff to a strip or a steal", "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "enemy-misfires": "A Confused enemy misfires", "confuse-resisted": "An enemy resists Confused", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "swells": "Caster Swells someone", "hatches": "An egg the caster laid hatches", "flows": "AP the caster gave flows on", "enemy-withers": "An enemy becomes Withered", "shield-breaks": "Caster's shield breaks", "ally-shield-breaks": "An ally's shield breaks", "overflows": "Caster's turn starts over a full bar", "ally-hatches": "An ally's egg hatches", "scorches": "Caster Scorches an enemy", "ally-swell-ends": "An ally's Swell runs out", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -727,6 +732,37 @@
       value: (p) => pct(p.amt) * K.incomingTurn * K.hitsTaken * 5 * 0.4, text: (p) => `while the Flood is 50+, allies take ${p.amt}% less damage` },
     { id: "packBite", cat: "stat", game: "packBite (Unity: Foamfang)", label: "Stat: its own Pack Strikes hit harder", params: [P("amt", "% Pack Strike damage", 20, 5, 100, 5)],
       value: (p) => pct(p.amt) * K.hit * K.packStrike * 1.2, text: (p) => `+${p.amt}% damage to its Pack Strikes` },
+    // Thorncage (Unity): Warded (enemy debuffs don't land), Shackled (no buffs, each one refused bites), and skills that feed on an enemy's buffs.
+    { id: "warded", cat: "buff", game: "warded (Unity: Thorncage)", label: "Warded (enemy debuffs don't land)", params: [TURNS(1, 3)],
+      value: (p) => K.incomingTurn * 0.3 * p.turns, text: (p) => `Warded ${turnsTxt(p.turns)} (enemy debuffs don't land)` },
+    { id: "steady", cat: "buff", game: "steady (Unity: Karroc)", label: "Steady (no stun, freeze, sleep or Confused)", params: [TURNS(2, 3)],
+      value: (p) => 10 * p.turns, text: (p) => `can't be stunned, frozen, put to sleep or Confused ${turnsTxt(p.turns)}` },
+    { id: "shackled", cat: "debuff", game: "shackled (Unity: Thorncage)", label: "Shackled (no buffs; each one refused bites)", params: [P("bite", "% ATK per buff refused", 30, 0, 150, 5), TURNS(1, 3)],
+      chance: true, value: (p) => (20 + pct(p.bite) * K.hit * 0.25) * p.turns, text: (p) => `Shackled ${turnsTxt(p.turns)}: it can't gain buffs, and each one refused bites for ${p.bite}% ATK` },
+    { id: "extendWard", cat: "buff", game: "extendWard (Unity: Dial)", label: "Extend Wards", params: [P("turns", "extra turns", 1, 1, 3)],
+      value: (p) => p.turns * 15, text: (p) => `Wards last ${plural(p.turns, "turn")} longer` },
+    { id: "shortenBuffs", cat: "debuff", game: "shortenBuffs (Unity: Dial)", label: "The target's buffs run down", params: [P("turns", "turns off each buff", 1, 1, 3)],
+      value: (p) => p.turns * 18, text: (p) => `its buffs lose ${plural(p.turns, "turn")}` },
+    { id: "pry", cat: "damage", game: "pry (Unity: Lana)", label: "Pry (% ATK, + % per buff on the target)", params: [P("mult", "% ATK", 150, 5, 1000, 5), P("per", "% per buff (to 5)", 15, 0, 100, 5)],
+      value: (p) => K.hit * pct(p.mult) * (1 + pct(p.per) * 1.2), text: (p) => `${p.mult}% ATK damage, +${p.per}% for each buff on the target (to 5)` },
+    { id: "pincushion", cat: "damage", game: "pincushion (Unity: Sorcetta)", label: "Pincushion (2 needles, +1 per buff on the target)", params: [P("mult", "% ATK per needle", 45, 5, 300, 5), P("max", "needles at most", 6, 2, 10)],
+      value: (p) => K.hit * pct(p.mult) * 3, text: (p) => `2 needles of ${p.mult}% ATK, and one more for each buff on the target (to ${p.max})` },
+    { id: "ironMaiden", cat: "buff", game: "ironMaiden (Unity: Boris)", label: "Iron Maiden (enemy debuffs bounce off him)", params: [P("mult", "% DEF to the sender", 60, 5, 300, 5), TURNS(2, 3), P("pp", "PP (hand-set)", 150, 20, 600, 10)],
+      value: (p) => Number(p.pp), text: (p) => `${turnsTxt(p.turns)}, debuffs the enemy aims at his side bounce off him and hit their caster for ${p.mult}% DEF` },
+    { id: "bearTrap", cat: "damage", game: "bearTrap (Unity: Pince)", label: "Bear Trap (buffs spring it; unsprung, it bites)", params: [P("snap", "% ATK per buff destroyed", 60, 5, 300, 5), P("mult", "% ATK if never sprung", 220, 5, 1000, 5), TURNS(2, 3)],
+      chance: true, value: (p) => K.hit * (pct(p.mult) * 0.6 + pct(p.snap) * 0.8) * K.dotDelay, text: (p) => `a trap ${turnsTxt(p.turns)}: every buff the target gains is destroyed and bites for ${p.snap}% ATK; never sprung, it bites for ${p.mult}% ATK at the end` },
+    { id: "soulCage", cat: "debuff", game: "soulCage (Unity: Kavareau)", label: "Soul Cage (buffs caged; a shield for each ally per buff)", params: [P("count", "buffs caged", 3, 1, 5), P("pct", "% max HP shield per buff", 6, 1, 30)],
+      chance: true, value: (p) => Math.min(p.count, 1.2) * (25 * 0.7 + healPP(p.pct) * K.shieldDecay * 3), text: (p) => `cages up to ${plural(p.count, "buff")} for good; each ally gets a shield of ${p.pct}% max HP per buff caged` },
+    { id: "strings", cat: "debuff", game: "strings (Unity: Karroc)", label: "Strings Attached (its buffs are copied, then cut)", params: [P("mult", "% ATK per buff cut", 60, 5, 300, 5), TURNS(2, 3), P("pp", "PP (hand-set)", 160, 20, 600, 10)],
+      chance: true, value: (p) => Number(p.pp), text: (p) => `strung up ${turnsTxt(p.turns)}: every buff it holds or gains is copied to his strongest ally; at the end its buffs are cut and it takes ${p.mult}% ATK for each` },
+    { id: "verdict", cat: "damage", game: "verdict (Unity: Seward)", label: "Dead Hand's Verdict (the newest buff off every enemy)", params: [P("mult", "% ATK to all per buff seized", 30, 5, 200, 5), P("count", "buffs seized to Ward his side", 4, 1, 7), TURNS(1, 3)],
+      value: (p) => K.hit * pct(p.mult) * 5 + 25, text: (p) => `seizes the newest buff from every enemy: all enemies take ${p.mult}% ATK for each, and with ${p.count} or more his side is Warded ${turnsTxt(p.turns)}` },
+    { id: "dotProof", cat: "stat", game: "dotProof (Unity: Lana)", label: "Stat: burns, poisons and bleeds don't land on it", params: [P("amt", "on", 1, 1, 1)],
+      value: () => 12, text: () => "burns, poisons and bleeds don't land on it" },
+    { id: "wardedGuard", cat: "stat", game: "wardedGuard (Unity: Boris)", label: "Stat: −% damage taken while Warded", params: [P("amt", "% less damage", 15, 5, 60, 5)],
+      value: (p) => pct(p.amt) * K.incomingTurn * 2 * 0.4, text: (p) => `takes ${p.amt}% less damage while Warded` },
+    { id: "longWard", cat: "stat", game: "longWard (Unity: Dial)", label: "Stat: each ally's first Ward lasts a turn longer", params: [P("amt", "on", 1, 1, 1)],
+      value: () => 25, text: () => "each ally's first Ward lasts a turn longer" },
     // Blindeyes (Unity): Confused. Half its skills land on the wrong side (its attacks on its own allies, its support on yours); never on a boss.
     { id: "confused", cat: "control", game: "confused (Unity: Blindeyes)", label: "Confused (half its skills hit its own side)", params: [TURNS(1, 3)],
       chance: true, value: (p) => K.allyTurn * p.turns * 0.45, text: (p) => `Confused ${turnsTxt(p.turns)} (half its skills land on its own side)` },
