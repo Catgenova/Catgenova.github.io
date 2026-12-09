@@ -66,7 +66,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-09 MC portraits";
+const BUILD = "2026-12-09 MC portraits (mad)";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -89,7 +89,7 @@ export const SLOTS = [...ANIMATIONS, ...PORTRAITS, "portrait", ...ICONS];
 // idles than a hero has and no death.
 export const MC_ANIMATIONS = ["idle", "idle1", "idle2", "idle3", "idle4", "skill1", "skill2", "skill3"];
 export const MC_PORTRAITS = ["portrait_idle", "portrait_idle1", "portrait_idle2", "portrait_idle3", "portrait_idle4",
-  "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"]; // portrait_mad is "Angry": the emote's name in narration
+  "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
 export const MC_SLOTS = [...MC_ANIMATIONS, ...MC_PORTRAITS];
 export const MC_COLS = ["ID", "Name", "Created By", "Updated"];
 export const isMcId = (id) => /^m-\d{3,6}$/.test(String(id));

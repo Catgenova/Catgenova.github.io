@@ -238,7 +238,7 @@ await step("phone: the MC tab adds a portrait, and narration offers the player a
   await page.waitForSelector("#mcform");
   assert.ok(page.url().endsWith("#/mc/m-004"));
   assert.equal(await page.locator(".slot").count(), 17, "8 battle sheets and 9 portraits");
-  assert.ok(await page.isVisible(".slot >> text=Angry"));
+  assert.ok(await page.isVisible(".slot >> text=Mad"));
   await page.fill("#mcname", "Scout"); await page.click("#mcform button[type=submit]");
   await page.waitForSelector("h1 >> text=Scout");
   await page.goto("http://localhost:8080/ahsvault/#/scene/1-1/pre");

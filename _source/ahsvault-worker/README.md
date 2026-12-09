@@ -68,7 +68,7 @@ label for the team; the game and narration go by the code, which never changes.
 
 - **Art slots** (spritesheets, uploaded like a hero's, saved as `m-001_<slot>.png`): battle `idle`, `idle1`–`idle4`,
   `skill1`–`skill3`; portraits `portrait_idle`, `portrait_idle1`–`portrait_idle4`, `portrait_talk`,
-  `portrait_laugh`, `portrait_react`, `portrait_mad` (shown as **Angry**: the slot keeps the narration emote's name).
+  `portrait_laugh`, `portrait_react`, `portrait_mad`.
 - **In the game** players choose one of `m-001`–`m-008` as their profile portrait when they start, and unlock the
   others from achievements; hero portraits are no longer offered.
 - **In narration** a dialogue slot, speaker or emoter can be **MC** (whichever portrait the player chose) or one

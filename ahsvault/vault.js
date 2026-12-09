@@ -15,7 +15,7 @@
   const MC_PORTRAITS = ["portrait_idle", "portrait_idle1", "portrait_idle2", "portrait_idle3", "portrait_idle4", "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
   const MC_SLOTS = [...MC_ANIMS, ...MC_PORTRAITS];
   const MC_BUST_LABEL = { portrait_idle: "Idle", portrait_idle1: "Idle 1", portrait_idle2: "Idle 2", portrait_idle3: "Idle 3", portrait_idle4: "Idle 4",
-    portrait_talk: "Talk", portrait_laugh: "Laugh", portrait_react: "React", portrait_mad: "Angry" };
+    portrait_talk: "Talk", portrait_laugh: "Laugh", portrait_react: "React", portrait_mad: "Mad" };
   // In narration: "MC" is whichever portrait the player chose; a code (m-001) is that portrait whoever plays.
   const MC_PLAYER = "MC";
   const isMc = (id) => /^m-\d{3,6}$/.test(String(id));
