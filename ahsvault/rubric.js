@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-09.27";
+  const VERSION = "2026-12-09.28";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -178,6 +178,9 @@
     "target-confused": { label: "Target is Confused", up: 0.35 },
     "target-buffed": { label: "Target has a buff", up: 0.45 },
     "target-buffs-2": { label: "Target has 2+ buffs", up: 0.25 },
+    "slower-than-target": { label: "Caster is slower than the target (Stillwind)", up: 0.6 },
+    "target-hurried": { label: "Target is Hurried", up: 0.35 },
+    "last-to-act": { label: "Every enemy has acted since its last turn (Stillwind)", up: 0.5 },
     "target-hexed": { label: "Target is Hexed", up: 0.4 },
     "target-rekindled": { label: "Target is Rekindled", up: 0.3 },
     "caster-rekindled": { label: "Caster is Rekindled", up: 0.3 },
@@ -259,6 +262,8 @@
     "inundation": { label: "When its side's Inundation hits", rate: 0.15 },
     "tithed-dies": { label: "When a Tithed enemy falls", rate: 0.12 },
     "ally-warded": { label: "When a debuff is turned away from an ally (Thorncage)", rate: 0.35 },
+    "echoed": { label: "When its skill Echoes (Stillwind)", rate: 0.3 },
+    "ally-echoed": { label: "When an ally's skill Echoes (Stillwind)", rate: 0.6 },
     "enemy-buff-lost": { label: "When an enemy loses a buff to a strip or a steal", rate: 0.35 },
     "enemy-misfires": { label: "When a Confused enemy's skill misfires", rate: 0.3 },
     "confuse-resisted": { label: "When an enemy resists its side's Confused", rate: 0.2 },
@@ -305,7 +310,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "ally-warded": "A debuff is turned away from an ally", "enemy-buff-lost": "An enemy loses a buff to a strip or a steal", "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "enemy-misfires": "A Confused enemy misfires", "confuse-resisted": "An enemy resists Confused", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "swells": "Caster Swells someone", "hatches": "An egg the caster laid hatches", "flows": "AP the caster gave flows on", "enemy-withers": "An enemy becomes Withered", "shield-breaks": "Caster's shield breaks", "ally-shield-breaks": "An ally's shield breaks", "overflows": "Caster's turn starts over a full bar", "ally-hatches": "An ally's egg hatches", "scorches": "Caster Scorches an enemy", "ally-swell-ends": "An ally's Swell runs out", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
+    "ally-warded": "A debuff is turned away from an ally", "echoed": "Its skill Echoes", "ally-echoed": "An ally's skill Echoes", "enemy-buff-lost": "An enemy loses a buff to a strip or a steal", "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "enemy-misfires": "A Confused enemy misfires", "confuse-resisted": "An enemy resists Confused", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "swells": "Caster Swells someone", "hatches": "An egg the caster laid hatches", "flows": "AP the caster gave flows on", "enemy-withers": "An enemy becomes Withered", "shield-breaks": "Caster's shield breaks", "ally-shield-breaks": "An ally's shield breaks", "overflows": "Caster's turn starts over a full bar", "ally-hatches": "An ally's egg hatches", "scorches": "Caster Scorches an enemy", "ally-swell-ends": "An ally's Swell runs out", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -757,6 +762,31 @@
       chance: true, value: (p) => Number(p.pp), text: (p) => `strung up ${turnsTxt(p.turns)}: every buff it holds or gains is copied to his strongest ally; at the end its buffs are cut and it takes ${p.mult}% ATK for each` },
     { id: "verdict", cat: "damage", game: "verdict (Unity: Seward)", label: "Dead Hand's Verdict (the newest buff off every enemy)", params: [P("mult", "% ATK to all per buff seized", 30, 5, 200, 5), P("count", "buffs seized to Ward his side", 4, 1, 7), TURNS(1, 3)],
       value: (p) => K.hit * pct(p.mult) * 5 + 25, text: (p) => `seizes the newest buff from every enemy: all enemies take ${p.mult}% ATK for each, and with ${p.count} or more his side is Warded ${turnsTxt(p.turns)}` },
+    // Stillwind (Unity): Echo (a skill acts a second time, weaker), Hurried, and being slower than what it hits.
+    { id: "echo", cat: "rider", game: "echo (Unity: Stillwind)", label: "Rider: Echo (the skill may act again)", params: [P("chance", "% chance", 25, 5, 100, 5), P("chain", "Echoes in a row at most", 1, 1, 3), P("falloff", "% of the last, each further Echo", 100, 10, 100, 5), P("pp", "PP of this skill", 150, 20, 800, 10)],
+      value: (p) => p.pp * pct(p.chance) * 0.6 * (p.chain > 1 ? 1 + pct(p.chance) * pct(p.falloff) : 1), text: (p) => `${p.chance}% chance to Echo: the skill acts a second time, at 60%${p.chain > 1 ? ` (an Echo may Echo again, to ${p.chain}, each ${p.falloff}% of the last)` : ""}` },
+    { id: "echoUp", cat: "buff", game: "echoUp (Unity: Stillwind)", label: "+% Echo chance", params: [P("amt", "% Echo chance", 10, 5, 50, 5), TURNS(2, 3)],
+      value: (p) => pct(p.amt) * 150 * 0.6 * p.turns, text: (p) => `+${p.amt}% Echo chance ${turnsTxt(p.turns)}` },
+    { id: "resonant", cat: "buff", game: "resonant (Unity: Suun)", label: "Resonant (the next skill is certain to Echo)", params: [TURNS(2, 3)],
+      value: () => 150 * 0.6 * 0.8, text: (p) => `its next skill within ${plural(p.turns, "turn")} is certain to Echo` },
+    { id: "lull", cat: "buff", game: "lull (Unity: Shyren)", label: "Lulled (slower on purpose)", params: [P("amt", "% slower", 10, 5, 40, 5), TURNS(2, 3)],
+      value: () => 0, text: (p) => `${p.amt}% slower ${turnsTxt(p.turns)}` },
+    { id: "hurried", cat: "debuff", game: "hurried (Unity: Stillwind)", label: "Hurried (faster; more damage from anyone slower)", params: [P("amt", "% faster", 20, 5, 50, 5), P("vuln", "% more damage from the slower", 15, 5, 50, 5), TURNS(2, 3)],
+      chance: true, value: (p) => pct(p.vuln) * K.incomingTurn * 0.6 * p.turns, text: (p) => `Hurried ${turnsTxt(p.turns)}: ${p.amt}% faster, and ${p.vuln}% more damage from anyone slower` },
+    { id: "immovable", cat: "buff", game: "immovable (Unity: Zoar)", label: "Immovable (a stance: less damage, answers hits)", params: [P("cut", "% less damage", 30, 5, 60, 5), P("chance", "% chance to answer a hit", 35, 5, 100, 5), P("mult", "% DEF", 60, 5, 300, 5), TURNS(2, 3), P("pp", "PP (hand-set)", 150, 20, 600, 10)],
+      value: (p) => Number(p.pp), text: (p) => `a stance ${turnsTxt(p.turns)}: ${p.cut}% less damage, and ${p.chance}% chance to answer each hit with ${p.mult}% DEF` },
+    { id: "aftershock", cat: "damage", game: "aftershock (Unity: Khyren)", label: "Aftershock (lands again as the target's next turn begins)", params: [P("mult", "% ATK, now and again", 200, 5, 1000, 5), P("splash", "% ATK to the rest of its row", 80, 0, 300, 5)],
+      value: (p) => K.hit * (pct(p.mult) * (1 + K.dotDelay) + pct(p.splash) * 0.8), text: (p) => `${p.mult}% ATK, ${p.splash}% to the rest of its row, and the blow lands again as the target's next turn begins` },
+    { id: "encore", cat: "buff", game: "encore (Unity: Shyren)", label: "Encore (an ally repeats its last skill)", params: [P("pct", "% of the skill", 80, 10, 100, 5), P("pp", "PP (hand-set)", 160, 20, 600, 10)],
+      value: (p) => Number(p.pp), text: (p) => `repeats its last skill at once, at ${p.pct}%` },
+    { id: "stillHour", cat: "buff", game: "stillHour (Unity: Pride)", label: "The Still Hour (meters fill slowest first)", params: [TURNS(2, 3), P("pp", "PP (hand-set)", 180, 20, 600, 10)],
+      value: (p) => Number(p.pp), text: (p) => `${turnsTxt(p.turns)}, the whole field's turn meters fill slowest first` },
+    { id: "stillAir", cat: "stat", game: "stillAir (Unity: Pride)", label: "Stat: nobody's speed stands above its base", params: [P("amt", "on", 1, 1, 1)],
+      value: () => 30, text: () => "while it lives, nobody's speed stands above its base" },
+    { id: "unhurried", cat: "stat", game: "unhurried (Unity: Zoar)", label: "Stat: −% damage from faster attackers", params: [P("amt", "% less damage", 20, 5, 60, 5)],
+      value: (p) => pct(p.amt) * K.incomingTurn * 2 * 0.7, text: (p) => `takes ${p.amt}% less damage from attackers faster than it` },
+    { id: "stillness", cat: "stat", game: "stillness (Unity: Stillwind)", label: "Stat: −speed (slow on purpose)", params: [P("amt", "% slower", 15, 5, 40, 5)],
+      value: (p) => -pct(p.amt) * K.allyTurn * K.tempoCap, text: (p) => `${p.amt}% slower, on purpose` },
     { id: "dotProof", cat: "stat", game: "dotProof (Unity: Lana)", label: "Stat: burns, poisons and bleeds don't land on it", params: [P("amt", "on", 1, 1, 1)],
       value: () => 12, text: () => "burns, poisons and bleeds don't land on it" },
     { id: "wardedGuard", cat: "stat", game: "wardedGuard (Unity: Boris)", label: "Stat: −% damage taken while Warded", params: [P("amt", "% less damage", 15, 5, 60, 5)],
