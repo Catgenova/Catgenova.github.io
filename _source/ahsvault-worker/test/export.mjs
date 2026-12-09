@@ -157,4 +157,33 @@ assert.ok(m5.assets.length && m5.assets.every((a) => a.char === "c201"), "assets
 const st2 = (await call("GET", "/api/state", { token })).body;
 assert.ok(st2.assets.every((a) => a.char === "c201" && !a.name.startsWith("c001_")), "files renamed");
 assert.deepEqual(m5.fx.map((x) => x.char), ["c201"], "its effect recipes follow");
+
+// MC portraits: their own codes (m-001…), their own art slots, in the state and the export; hero ids and slots stay apart.
+assert.deepEqual((await call("GET", "/api/state", { token })).body.mc, []);
+const mc1 = await call("POST", "/api/mc", { token, body: {} });
+assert.equal(mc1.status, 201); assert.equal(mc1.body.mc.id, "m-001"); assert.equal(mc1.body.mc.name, "");
+assert.equal((await call("POST", "/api/mc", { token, body: { name: "Scout" } })).body.mc.id, "m-002");
+const sheetForm = (slot) => { const d = new FormData(); d.append("sheet", new Blob([png], { type: "image/png" }), slot + ".png");
+  d.append("meta", JSON.stringify({ frameWidth: 2, frameHeight: 4, columns: 2, rows: 1, frameCount: 2, fps: 6, loop: true, source: { file: "x.png", width: 4, height: 4 } })); return d; };
+for (const slot of ["idle4", "portrait_idle3", "portrait_mad"]) assert.equal((await call("POST", "/api/assets/m-001/" + slot, { token, body: sheetForm(slot) })).status, 201, slot);
+assert.equal((await call("POST", "/api/assets/m-001/death", { token, body: sheetForm("death") })).status, 400, "an MC has no death sheet");
+assert.equal((await call("POST", "/api/assets/m-001/icon_s1", { token, body: fd })).status, 400, "nor skill icons");
+assert.equal((await call("POST", "/api/assets/c201/idle4", { token, body: sheetForm("idle4") })).status, 400, "a hero has no idle 4");
+assert.equal((await call("POST", "/api/assets/m-009/idle", { token, body: sheetForm("idle") })).status, 404, "no such portrait");
+assert.equal((await call("PUT", "/api/mc/m-001", { token, body: { name: "Knight" } })).body.mc.name, "Knight");
+assert.equal((await call("PUT", "/api/mc/m-007", { token, body: { name: "x" } })).status, 404);
+assert.equal((await call("POST", "/api/characters", { token, body: { name: "MC" } })).status, 400, "the name is kept for the player");
+const st3 = (await call("GET", "/api/state", { token })).body;
+assert.deepEqual(st3.mc.map((m) => [m.id, m.name]), [["m-001", "Knight"], ["m-002", "Scout"]]);
+assert.deepEqual(st3.assets.filter((a) => a.char === "m-001" && a.kind === "sheet").map((a) => a.name).sort(), ["m-001_idle4.png", "m-001_portrait_idle3.png", "m-001_portrait_mad.png"]);
+const m6 = (await call("GET", "/export/manifest", { headers: { "X-Export-Key": KEY } })).body;
+assert.deepEqual(m6.mc.map((m) => [m.id, m.name, m.createdBy, m.row]), [["m-001", "Knight", undefined, undefined], ["m-002", "Scout", undefined, undefined]], "no emails in the export");
+assert.equal(m6.assets.filter((a) => a.char === "m-001" && a.kind === "sheet").length, 3);
+assert.deepEqual(m6.characters.map((c) => c.id), ["c201", "c003"], "portraits are not heroes");
+assert.equal((await call("DELETE", "/api/assets/m-001/idle4", { token })).body.trashed, 2);
+const gone = await call("DELETE", "/api/mc/m-001", { token });
+assert.equal(gone.status, 200); assert.ok(gone.body.trashed >= 5, "its art and folder go to the trash");
+const st4 = (await call("GET", "/api/state", { token })).body;
+assert.deepEqual(st4.mc.map((m) => m.id), ["m-002"]); assert.ok(!st4.assets.some((a) => a.char === "m-001"));
+assert.equal((await call("POST", "/api/mc", { token, body: {} })).body.mc.id, "m-003", "codes are not reused while a later one stands");
 console.log("all passed");

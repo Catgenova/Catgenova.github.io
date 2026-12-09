@@ -86,6 +86,9 @@ async function sheet(id, slot) {
   fd.append("name", id);
   return N("POST", `/api/assets/${id}/${slot}`, fd);
 }
+// MC portraits: two with art, one bare; the scene below has the player in it.
+for (const name of ["Knight of the Long Watch", "", ""]) await N("POST", "/api/mc", { name });
+await sheet("m-001", "portrait_idle"); await sheet("m-001", "idle4"); await sheet("m-002", "idle");
 await sheet("c001", "idle"); await sheet("c001", "portrait_idle"); await sheet("c002", "idle"); await sheet("c003", "skill1");
 const kit = { stars: 5, skills: {
   s1: { name: "Shard", cooldown: 0, effects: [{ attr: "damageDef", params: { mult: 60 }, target: "enemy" }, { attr: "perCount", params: { add: 30 }, count: "extra-targets", scale: "def", target: "enemy" }] },
@@ -94,7 +97,7 @@ const kit = { stars: 5, skills: {
   passive: { name: "Mirrors", trigger: "turn-start", effects: [{ attr: "statAtk", params: { amt: 8 }, target: "self" }] },
   positional: { name: "Front Row Tank", role: "front-tank", position: "front", effects: [{ attr: "statDef", params: { amt: 10 }, target: "self" }] } };
 await N("PUT", "/api/kits/c001", { kit, power: 120, powerMax: 230, rubric: "test" });
-await N("PUT", "/api/scenes", { stage: "1-1", phase: "pre", slots: { L1: "Aniani", R1: "Vorga" },
+await N("PUT", "/api/scenes", { stage: "1-1", phase: "pre", slots: { L1: "Aniani", L2: "MC", R1: "Vorga", R2: "m-002" },
   lines: [{ speaker: "Aniani", text: "Hold the line. The mirrors will take the first blow." }, { speaker: "Vorga", text: "Then I'll break them." }], comments: "Opening scene." });
 await N("POST", "/api/tasks", { char: "c001", slots: ["idle1", "skill1", "portrait_talk"], note: "Needs a crisper silhouette at small sizes." });
 await N("POST", "/api/tasks", { char: "c003", slots: ["idle"], note: "" });
@@ -128,6 +131,8 @@ const ROUTES = [
   ["characters", "#/", ".tile"],
   ["character", "#/c/c001", "#cform"],
   ["new-character", "#/new", "#cform"],
+  ["mc", "#/mc", ".tile"],
+  ["mc-portrait", "#/mc/m-001", "#mcform"],
   ["narration", "#/scenes", ".panel, .scenes, table"],
   ["scene", "#/scene/1-1/pre", "form"],
   ["storymap", "#/map", ".sm"],
@@ -225,6 +230,30 @@ await step("phone: installable (manifest, icons, theme)", async () => {
 });
 
 await step("no page errors", async () => { assert.deepEqual(page.errors, [], page.errors.join("\n")); });
+await step("phone: the MC tab adds a portrait, and narration offers the player and the portraits", async () => {
+  await page.goto("http://localhost:8080/ahsvault/#/mc");
+  await page.waitForSelector(".tile");
+  assert.equal(await page.locator(".tile").count(), 3);
+  await page.click("#addmc");
+  await page.waitForSelector("#mcform");
+  assert.ok(page.url().endsWith("#/mc/m-004"));
+  assert.equal(await page.locator(".slot").count(), 17, "8 battle sheets and 9 portraits");
+  assert.ok(await page.isVisible(".slot >> text=Angry"));
+  await page.fill("#mcname", "Scout"); await page.click("#mcform button[type=submit]");
+  await page.waitForSelector("h1 >> text=Scout");
+  await page.goto("http://localhost:8080/ahsvault/#/scene/1-1/pre");
+  await page.waitForSelector("[data-slot=L2]");
+  assert.equal(await page.inputValue("[data-slot=L2]"), "MC");
+  assert.equal(await page.inputValue("[data-slot=R2]"), "m-002");
+  const opts = await page.$$eval("[data-slot=L1] option", (o) => o.map((x) => x.value));
+  assert.deepEqual(opts.slice(0, 6), ["", "MC", "m-001", "m-002", "m-003", "m-004"]);
+  assert.ok(opts.includes("Aniani"));
+  const speakers = await page.$$eval(".line [data-speaker]", (s) => [...s[0].options].map((x) => x.value));
+  assert.ok(speakers.includes("MC") && speakers.includes("m-002"), "the player can speak");
+  await page.click("#previewbtn"); await page.waitForTimeout(400);
+  assert.deepEqual(page.errors, []);
+});
+
 await browser.close();
 workerServer.close(); pageServer.close();
 console.log(failures ? `\n${failures} failed` : "\nall passed");

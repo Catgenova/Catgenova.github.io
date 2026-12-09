@@ -60,6 +60,24 @@ AH Summoners/
   created itself (Google's `drive.file` permission), so anything dropped into
   the folder by hand in Drive won't show on the site.
 
+## MC portraits (the MC tab, the Sheet's MC tab)
+
+The player's own art: the main character. **+ Add portrait** on the MC tab makes the next code (`m-001`, `m-002`…),
+a row on the Sheet's MC tab (ID · Name · Created By · Updated) and a folder in Drive under `MC/`. The name is only a
+label for the team; the game and narration go by the code, which never changes.
+
+- **Art slots** (spritesheets, uploaded like a hero's, saved as `m-001_<slot>.png`): battle `idle`, `idle1`–`idle4`,
+  `skill1`–`skill3`; portraits `portrait_idle`, `portrait_idle1`–`portrait_idle4`, `portrait_talk`,
+  `portrait_laugh`, `portrait_react`, `portrait_mad` (shown as **Angry**: the slot keeps the narration emote's name).
+- **In the game** players choose one of `m-001`–`m-008` as their profile portrait when they start, and unlock the
+  others from achievements; hero portraits are no longer offered.
+- **In narration** a dialogue slot, speaker or emoter can be **MC** (whichever portrait the player chose) or one
+  portrait by its code, as well as a hero. A hero can't be named `MC` or like a code.
+- **Deleting** a portrait removes its row and sends its art to the Drive trash; narration naming it keeps the code.
+- **API**: `POST /api/mc { name? }`, `PUT /api/mc/<id> { name }`, `DELETE /api/mc/<id>`; art through
+  `/api/assets/<id>/<slot>` as for heroes. `/api/state` and `/export/manifest` carry `mc` (id, name, updated; no
+  emails in the export), and the portraits' files are in `assets` under their code.
+
 ## Art tasks (the Sheet's Tasks tab)
 
 The Tasks tab on the site is a board of art requests with four columns:

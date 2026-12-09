@@ -66,7 +66,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-08 clip requests and stale clips";
+const BUILD = "2026-12-09 MC portraits";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -84,6 +84,17 @@ export const PORTRAITS = ["portrait_idle", "portrait_talk", "portrait_laugh", "p
 // One still image per kit part, uploaded from the kit builder.
 export const ICONS = ["icon_s1", "icon_s2", "icon_s3", "icon_passive", "icon_positional"];
 export const SLOTS = [...ANIMATIONS, ...PORTRAITS, "portrait", ...ICONS];
+// The MC tab: the player's own art, one row per portrait (m-001, m-002…). The game's players pick one as their
+// profile portrait, and it stands in for them in narration. Its sheets: the battle set and the busts, with more
+// idles than a hero has and no death.
+export const MC_ANIMATIONS = ["idle", "idle1", "idle2", "idle3", "idle4", "skill1", "skill2", "skill3"];
+export const MC_PORTRAITS = ["portrait_idle", "portrait_idle1", "portrait_idle2", "portrait_idle3", "portrait_idle4",
+  "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"]; // portrait_mad is "Angry": the emote's name in narration
+export const MC_SLOTS = [...MC_ANIMATIONS, ...MC_PORTRAITS];
+export const MC_COLS = ["ID", "Name", "Created By", "Updated"];
+export const isMcId = (id) => /^m-\d{3,6}$/.test(String(id));
+// In narration, a slot or speaker is a hero's name, one portrait's code (m-001), or MC: whichever portrait the player chose.
+export const MC_PLAYER = "MC";
 export const SCENE_SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
 export const PHASES = ["pre", "post"];
 
@@ -173,7 +184,7 @@ async function route(request, env, url) {
   if (path === "/" && method === "GET") {
     const connected = !!(await kvOf(env).get("google:refresh"));
     return new Response(`AH Vault worker, build ${BUILD}. Google account ${connected ? "connected" : "NOT connected: open /setup"}.\n` +
-      `Art slots: ${SLOTS.join(", ")}\n`,
+      `Art slots: ${SLOTS.join(", ")}\nMC slots: ${MC_SLOTS.join(", ")}\n`,
       { headers: { "Content-Type": "text/plain" } });
   }
   if (path === "/setup" && method === "GET") return setupStart(env, url);
@@ -201,6 +212,9 @@ async function route(request, env, url) {
   if (parts[0] === "characters" && parts.length === 2 && method === "DELETE") {
     return json(await deleteCharacter(g, parts[1], url.searchParams.get("name")));
   }
+  if (parts[0] === "mc" && parts.length === 1 && method === "POST") return json(await createMc(g, await request.json().catch(() => ({})), user), 201);
+  if (parts[0] === "mc" && parts.length === 2 && method === "PUT") return json(await updateMc(g, parts[1], await request.json()));
+  if (parts[0] === "mc" && parts.length === 2 && method === "DELETE") return json(await deleteMc(g, parts[1]));
   if (parts[0] === "assets" && parts.length === 3 && method === "POST") {
     return json(await uploadAsset(g, parts[1], parts[2], await request.formData(), user), 201);
   }
@@ -636,6 +650,7 @@ function cleanCharacter(input, existing = {}) {
     c.scale = Math.round(s * 100) / 100;
   }
   if (!c.name) throw new HttpError(400, "a character needs a name");
+  if (c.name === MC_PLAYER || /^m-\d+$/i.test(c.name)) throw new HttpError(400, `${c.name} is kept for the MC portraits: pick another name`);
   return c;
 }
 
@@ -704,9 +719,10 @@ async function listAssets(g, char, slot) {
 }
 
 async function getState(g) {
-  const [data, assets, kits, fx, clipRequests] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits), readFx(g).catch(() => []), readClipRequests(g)]);
+  const [data, assets, kits, fx, clipRequests, mc] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits), readFx(g).catch(() => []), readClipRequests(g), readMc(g)]);
   return {
     ...data,
+    mc,
     assets,
     kits,
     // When each hero's effect recipes were last saved, and who asked for new preview clips: a clip older than its
@@ -731,6 +747,69 @@ async function createCharacter(g, input, user) {
   const bits = [c.element, c.stars ? c.stars + "★" : "", c.sect].filter(Boolean).join(", ");
   await logChange(g, { area: "Characters", action: "created", target: c.id, summary: `Created ${c.name}${bits ? ` (${bits})` : ""}`, link: `#/c/${c.id}` });
   return { character: c, folderId: folder.id };
+}
+
+// ------------------------------------------------------------------ MC portraits
+//
+// One row per portrait on the Sheet's MC tab; its art sits in Drive under MC/<id>/, uploaded and listed like a
+// hero's (the same asset tags, with the portrait's code where a hero's id goes).
+
+async function readMc(g) {
+  await ensureTab(g, "MC", MC_COLS);
+  const [rows] = await g.sheetsGet(["MC!A2:D"]);
+  return rows.map((r, i) => ({ row: i + 2, id: String(cell(r[0])), name: String(cell(r[1])), createdBy: String(cell(r[2])), updated: String(cell(r[3])) }))
+    .filter((m) => isMcId(m.id));
+}
+const mcToRow = (m) => [m.id, m.name, m.createdBy, m.updated];
+const mcName = (v) => String(v === undefined || v === null ? "" : v).trim().slice(0, 60);
+
+// The Drive folder the portraits' folders live in, made the first time one is added.
+async function mcRoot(g) {
+  await g.setup();
+  if (g.cfg.mcId) return g.cfg.mcId;
+  const found = await g.listFiles("appProperties has { key='ahsvault' and value='mcroot' } and trashed=false");
+  const folder = found[0] || await g.createFolder("MC", g.cfg.rootId, { ahsvault: "mcroot" });
+  g.cfg = { ...g.cfg, mcId: folder.id };
+  await g.kv.put("cfg", JSON.stringify(g.cfg));
+  return folder.id;
+}
+
+async function createMc(g, input, user) {
+  const list = await readMc(g);
+  const next = list.reduce((m, o) => Math.max(m, Number(o.id.replace(/\D/g, "")) || 0), 0) + 1;
+  const m = { id: "m-" + String(next).padStart(3, "0"), name: mcName(input && input.name), createdBy: user, updated: now() };
+  const folder = await g.createFolder(m.id, await mcRoot(g), { ahsvault: "charfolder", char: m.id });
+  await g.sheetsAppend("MC!A:D", [mcToRow(m)]);
+  await logChange(g, { area: "MC", action: "created", target: m.id, summary: `Added portrait ${m.id}${m.name ? ` (${m.name})` : ""}`, link: `#/mc/${m.id}` });
+  return { mc: m, folderId: folder.id };
+}
+
+async function updateMc(g, id, input) {
+  const list = await readMc(g);
+  const old = list.find((o) => o.id === id);
+  if (!old) throw new HttpError(404, "no portrait " + id);
+  const m = { ...old, name: mcName(input && input.name), updated: now() };
+  await g.sheetsUpdate([{ range: `MC!A${old.row}:D${old.row}`, values: [mcToRow(m)] }]);
+  if (m.name !== old.name) await logChange(g, { area: "MC", action: "renamed", target: id, summary: `${id}: ${old.name || "no name"} → ${m.name || "no name"}`, link: `#/mc/${id}` });
+  const { row, ...out } = m;
+  return { mc: out };
+}
+
+// Removes a portrait: its row, and its art to the Drive trash (so the code's next owner doesn't inherit it).
+// Narration that names it keeps the code.
+async function deleteMc(g, id) {
+  const list = await readMc(g);
+  const old = list.find((o) => o.id === id);
+  if (!old) throw new HttpError(404, "no portrait " + id);
+  const info = await g.call(`${SHEETS}/${g.cfg.sheetId}?fields=sheets.properties`);
+  const tab = info.sheets.find((x) => x.properties.title === "MC");
+  await g.call(`${SHEETS}/${g.cfg.sheetId}:batchUpdate`, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ requests: [{ deleteDimension: { range: { sheetId: tab.properties.sheetId, dimension: "ROWS", startIndex: old.row - 1, endIndex: old.row } } }] }) });
+  const files = await g.listFiles(`appProperties has { key='char' and value='${id}' } and trashed=false`);
+  // The folder goes last: trashing it first would take its files out of reach of the list above on a retry.
+  for (const f of files.sort((a, b) => (a.mimeType === FOLDER_MIME) - (b.mimeType === FOLDER_MIME))) await g.patchFile(f.id, { trashed: true });
+  await logChange(g, { area: "MC", action: "deleted", target: id, summary: `Deleted portrait ${id}${old.name ? ` (${old.name})` : ""}; its art went to the Drive trash`, link: "#/mc" });
+  return { ok: true, deleted: id, trashed: files.length };
 }
 
 // A skill's preview clip (a GIF of the skill as the game plays it), one per skill, replaced in place.
@@ -888,10 +967,15 @@ const SHEET_MIME = "image/png";
 const PORTRAIT_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
 
 async function uploadAsset(g, id, slot, form, user) {
-  if (!SLOTS.includes(slot)) throw new HttpError(400, "unknown slot " + slot);
-  if (!/^c\d{1,6}$/.test(id)) throw new HttpError(400, "bad character id");
+  const mc = isMcId(id);
+  if (!(mc ? MC_SLOTS : SLOTS).includes(slot)) throw new HttpError(400, "unknown slot " + slot);
+  if (!mc && !/^c\d{1,6}$/.test(id)) throw new HttpError(400, "bad character id");
   await g.setup();
   let folder = await charFolder(g, id);
+  if (!folder && mc) {
+    if (!(await readMc(g)).some((o) => o.id === id)) throw new HttpError(404, "no portrait " + id);
+    folder = await g.createFolder(id, await mcRoot(g), { ahsvault: "charfolder", char: id });
+  }
   if (!folder) { // folder lost: rebuild it from the Sheet
     const c = (await readAll(g)).characters.find((o) => o.id === id);
     if (!c) throw new HttpError(404, "no character " + id);
@@ -967,26 +1051,28 @@ async function uploadAsset(g, id, slot, form, user) {
   }
   const had = existing.some((f) => f.kind === "sheet");
   await logChange(g, { area: "Art", action: had ? "replaced" : "uploaded", target: id,
-    summary: `${had ? "Replaced" : "Uploaded"} ${SLOT_LABEL[slot]} for ${artName(form, id)} (${m.frameCount} frames, ${m.fps} fps)`,
-    link: `#/c/${id}`, drive: driveLink(out[0]) });
+    summary: `${had ? "Replaced" : "Uploaded"} ${SLOT_LABEL[slot]} for ${mc ? id : artName(form, id)} (${m.frameCount} frames, ${m.fps} fps)`,
+    link: mc ? `#/mc/${id}` : `#/c/${id}`, drive: driveLink(out[0]) });
   return { files: out };
 }
 
-const SLOT_LABEL = { portrait: "the old portrait", idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death",
+const SLOT_LABEL = { portrait: "the old portrait", idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", idle3: "Idle 3", idle4: "Idle 4",
+  portrait_idle1: "Portrait idle 1", portrait_idle2: "Portrait idle 2", portrait_idle3: "Portrait idle 3", portrait_idle4: "Portrait idle 4", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death",
   portrait_idle: "Portrait idle", portrait_talk: "Portrait talk", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad",
   icon_s1: "the Skill 1 icon", icon_s2: "the Skill 2 icon", icon_s3: "the Skill 3 icon", icon_passive: "the Passive icon", icon_positional: "the Positional icon" };
 const artName = (form, id) => String(form.get("name") || id).slice(0, 60);
 const driveLink = (f) => (f && f.id ? `https://drive.google.com/file/d/${f.id}/view` : "");
 
 async function deleteAsset(g, id, slot, name) {
-  if (!SLOTS.includes(slot)) throw new HttpError(400, "unknown slot " + slot);
+  const mc = isMcId(id);
+  if (!(mc ? MC_SLOTS : SLOTS).includes(slot)) throw new HttpError(400, "unknown slot " + slot);
   await g.setup();
   const files = await listAssets(g, id, slot);
   for (const f of files) await g.patchFile(f.id, { trashed: true });
   if (files.length) {
     const icon = ICONS.includes(slot);
     await logChange(g, { area: icon ? "Skills" : "Art", action: "removed", target: id,
-      summary: `Removed ${SLOT_LABEL[slot]} from ${String(name || id).slice(0, 60)} (to the Drive trash)`, link: icon ? `#/skills/builder/${id}` : `#/c/${id}` });
+      summary: `Removed ${SLOT_LABEL[slot]} from ${mc ? id : String(name || id).slice(0, 60)} (to the Drive trash)`, link: mc ? `#/mc/${id}` : icon ? `#/skills/builder/${id}` : `#/c/${id}` });
   }
   return { trashed: files.length };
 }
@@ -1503,11 +1589,14 @@ function approvedNarration(data) {
 }
 
 async function exportManifest(g) {
-  const [data, assets, kits, sects, fx] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits), readSects(g), listFx(g).then((r) => r.fx)]);
+  const [data, assets, kits, sects, fx, mc] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits), readSects(g), listFx(g).then((r) => r.fx), readMc(g)]);
   return {
     format: "ahsvault-export", version: 1, build: BUILD, exportedAt: now(),
     // Only approved scenes go to the game; drafts and scenes waiting for review stay in the vault.
     characters: data.characters, kits, ...approvedNarration(data),
+    // The MC tab: the players' own portraits (their art is in assets, under the portrait's code). In narration a
+    // slot or speaker may be a hero's name, a portrait's code, or "MC": the portrait the player chose.
+    mc: mc.map(({ row, createdBy, ...x }) => x),
     // The Sects tab: what the game fights with for every sect edited here (who edited it stays in the vault).
     sects: sects.map(({ row, updatedBy, updated, ...x }) => x),
     // The Fx tab: how each skill is shown in a fight (its delivery, shapes and colours). Looks only: never the rules.

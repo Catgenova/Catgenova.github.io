@@ -10,7 +10,18 @@
   const ANIMS = ["idle", "idle1", "idle2", "skill1", "skill2", "skill3", "death"];
   const PORTRAITS = ["portrait_idle", "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
   const SHEET_SLOTS = [...ANIMS, ...PORTRAITS];
-  const ANIM_LABEL = { idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death",
+  // The MC tab: the players' own portraits (m-001…), with more idles than a hero and no death (the Worker's MC_SLOTS).
+  const MC_ANIMS = ["idle", "idle1", "idle2", "idle3", "idle4", "skill1", "skill2", "skill3"];
+  const MC_PORTRAITS = ["portrait_idle", "portrait_idle1", "portrait_idle2", "portrait_idle3", "portrait_idle4", "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
+  const MC_SLOTS = [...MC_ANIMS, ...MC_PORTRAITS];
+  const MC_BUST_LABEL = { portrait_idle: "Idle", portrait_idle1: "Idle 1", portrait_idle2: "Idle 2", portrait_idle3: "Idle 3", portrait_idle4: "Idle 4",
+    portrait_talk: "Talk", portrait_laugh: "Laugh", portrait_react: "React", portrait_mad: "Angry" };
+  // In narration: "MC" is whichever portrait the player chose; a code (m-001) is that portrait whoever plays.
+  const MC_PLAYER = "MC";
+  const isMc = (id) => /^m-\d{3,6}$/.test(String(id));
+  const isBust = (slot) => String(slot).startsWith("portrait_");
+  const ANIM_LABEL = { idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", idle3: "Idle 3", idle4: "Idle 4",
+    portrait_idle1: "Portrait idle 1", portrait_idle2: "Portrait idle 2", portrait_idle3: "Portrait idle 3", portrait_idle4: "Portrait idle 4", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death",
     portrait_idle: "Portrait idle", portrait_talk: "Portrait talk", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad", portrait: "Old portrait" };
   const BUST_LABEL = { portrait_idle: "Idle", portrait_talk: "Talk", portrait_laugh: "Laugh", portrait_react: "React", portrait_mad: "Mad" };
   const SCENE_SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
@@ -235,7 +246,7 @@
     if (!session) return signIn();
     const hash = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
     const [page, a, b] = hash.split("/");
-    const navKey = page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : page === "chat" ? "chat" : page === "log" ? "log" : page === "skills" ? "skills" : page === "moderation" ? "moderation" : page === "liveops" ? "liveops" : page === "herousage" ? "herousage" : page === "sects" ? "sects" : "characters";
+    const navKey = page === "mc" ? "mc" : page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : page === "chat" ? "chat" : page === "log" ? "log" : page === "skills" ? "skills" : page === "moderation" ? "moderation" : page === "liveops" ? "liveops" : page === "herousage" ? "herousage" : page === "sects" ? "sects" : "characters";
     setNav(navKey);
     try {
       if (!state) app.innerHTML = `<p class="muted center pad"><span class="spinner"></span> Loading the vault…</p>`;
@@ -244,6 +255,7 @@
       if (!page) return charactersView();
       if (page === "new") return characterForm(null);
       if (page === "c" && a) return characterView(a);
+      if (page === "mc") return a ? mcPage(a) : mcView();
       if (page === "scenes") return scenesView();
       if (page === "scene") return sceneEditor(a === "new" ? null : a, b);
       if (page === "map") return Storymap.mount(app, { stage: a === "stage" ? b : "" });
@@ -804,17 +816,114 @@
     hydrate();
   }
 
-  function animSlotHTML(slot, a, element) {
+  function animSlotHTML(slot, a, element, labels = BUST_LABEL) {
     const m = a && a.sheet && a.sheet.meta;
     return `<div class="slot">
-      <div class="title"><b>${BUST_LABEL[slot] || ANIM_LABEL[slot]}</b>${m ? `<span class="chip">${m.loop ? "loop" : "once"}</span>` : ""}</div>
-      ${artBox(a && a.sheet ? { preview: a.preview, sheet: a.sheet } : null, "Missing", element, PORTRAITS.includes(slot))}
+      <div class="title"><b>${labels[slot] || ANIM_LABEL[slot]}</b>${m ? `<span class="chip">${m.loop ? "loop" : "once"}</span>` : ""}</div>
+      ${artBox(a && a.sheet ? { preview: a.preview, sheet: a.sheet } : null, "Missing", element, isBust(slot))}
       <div class="info">${m ? `${m.frames}f · ${m.fps} fps · ${m.frameWidth}×${m.frameHeight}` : "no sheet"}</div>
       <div class="acts">
         <button data-upload="${slot}">${m ? "Replace" : "Upload"}</button>
         ${m ? `<a class="btn" target="_blank" rel="noopener" href="https://drive.google.com/file/d/${esc(a.sheet.id)}/view">Drive</a>
           <button class="danger" data-remove="${slot}">Remove</button>` : ""}
       </div></div>`;
+  }
+
+  // ------------------------------------------------------------ MC (the players' portraits)
+
+  const mcLabel = (m) => (m.name ? `${m.id} · ${m.name}` : m.id);
+  const mcHave = (id) => { const a = assetsOf(id); return MC_SLOTS.filter((s) => a[s] && a[s].sheet).length; };
+
+  function mcView() {
+    const list = state.mc || [];
+    const tile = (m) => {
+      const a = assetsOf(m.id);
+      const sheetOf = (s) => (a[s] && a[s].sheet ? { preview: a[s].preview, sheet: a[s].sheet } : null);
+      const bust = sheetOf("portrait_idle");
+      const inner = artInner(bust || sheetOf("idle") || {});
+      return `<a class="tile" href="#/mc/${esc(m.id)}">
+        <div class="${floorCls("")}${bust ? " bust" : ""}">${inner || '<span class="muted small" style="align-self:center">No art</span>'}</div>
+        <div class="nm"><span>${esc(m.name || m.id)}</span></div>
+        <div class="sub"><span>${esc(m.id)}</span><span>${mcHave(m.id)}/${MC_SLOTS.length}</span></div></a>`;
+    };
+    app.innerHTML = `
+      <div class="head"><h1>MC</h1><span class="mono muted small">${list.length} portrait${list.length === 1 ? "" : "s"}</span><span class="spacer"></span>
+        <button class="primary" id="addmc">+ Add portrait</button></div>
+      <p class="muted small">The player's own art. Each portrait gets a code (m-001, m-002…). Players pick one of the first eight when they start, and unlock the rest from achievements. In narration, <b>MC</b> is whichever one the player chose.</p>
+      ${list.length ? `<div class="panel"><div class="tiles" id="tiles">${list.map(tile).join("")}</div></div>`
+        : `<div class="panel center pad muted">No portraits yet. Add the first: it becomes m-001.</div>`}`;
+    $("#addmc").onclick = async (e) => {
+      e.target.disabled = true;
+      try {
+        const res = await api("/api/mc", { method: "POST", json: {} });
+        await load(true);
+        toast(`Added ${res.mc.id}`);
+        if (stillOn("#/mc")) location.hash = "#/mc/" + res.mc.id;
+      } catch (err) { toast(err.message, true); e.target.disabled = false; }
+    };
+    hydrate();
+  }
+
+  function mcPage(id) {
+    const list = state.mc || [];
+    const m = list.find((x) => x.id === id);
+    if (!m) { app.innerHTML = `<div class="panel center pad">No portrait ${esc(id)}. <a href="#/mc">Back</a></div>`; return; }
+    const a = assetsOf(id);
+    const here = location.hash;
+    const again = () => { if (stillOn(here)) mcPage(id); };
+    const at = list.indexOf(m);
+    const prev = at > 0 ? list[at - 1].id : "", next = at < list.length - 1 ? list[at + 1].id : "";
+    // The upload and mirror dialogs take a hero: the portrait stands in as one, and comes back to this page.
+    const c = { id, name: id, element: "", reopen: mcPage, anims: MC_ANIMS };
+    app.innerHTML = `
+      <div class="head">
+        <span class="crumbs"><a href="#/mc">MC</a><span class="sep">/</span><h1>${esc(m.name || id)}</h1>
+          <span class="mono muted small">${esc(id)}</span></span>
+        <span class="spacer"></span><span class="mono muted small">${mcHave(id)}/${MC_SLOTS.length} art</span>
+        ${prev ? `<a class="btn" href="#/mc/${esc(prev)}" aria-label="Previous portrait">‹</a>` : ""}${next ? `<a class="btn" href="#/mc/${esc(next)}" aria-label="Next portrait">›</a>` : ""}</div>
+      <div class="charpage">
+        <div>
+          <form class="panel" id="mcform">
+            <div class="field"><label for="mcname">Name (optional)</label><input id="mcname" name="name" maxlength="60" value="${esc(m.name)}" placeholder="A label for the team, e.g. Knight" autocomplete="off"></div>
+            <p class="muted small">The game and narration go by the code, <b>${esc(id)}</b>, which never changes.</p>
+            <div class="row end"><button type="button" class="danger" id="mcdel">Delete</button><span class="spacer"></span><button class="primary" type="submit">Save</button></div></form>
+        </div>
+        <div>
+          <div class="row"><h2 style="margin:0">Battle animations</h2><span class="spacer"></span>
+            ${MC_ANIMS.some((s) => a[s] && a[s].sheet) ? `<button id="mirrorart" title="For art drawn facing left: flip every frame so it faces right">Mirror…</button>` : ""}</div>
+          <div class="slots">${MC_ANIMS.map((s) => animSlotHTML(s, a[s], "")).join("")}</div>
+          <h2 class="section">Portraits</h2>
+          <div class="slots">${MC_PORTRAITS.map((s) => animSlotHTML(s, a[s], "", MC_BUST_LABEL)).join("")}</div>
+        </div>
+      </div>`;
+    $("#mcform").onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = e.submitter; btn.disabled = true;
+      try { await api("/api/mc/" + id, { method: "PUT", json: { name: $("#mcname").value } }); await load(true); toast("Saved"); again(); }
+      catch (err) { toast(err.message, true); btn.disabled = false; }
+    };
+    $("#mcdel").onclick = async () => {
+      const n = Object.values(a).filter((v) => v.sheet).length;
+      if (!(await confirmBox({ title: `Delete ${mcLabel(m)}?`,
+        body: `Its row leaves the Sheet and its ${n} sheet${n === 1 ? "" : "s"} go to the Drive trash (restorable for 30 days). Players who chose it fall back to another portrait once the game next syncs.` }))) return;
+      try { await api("/api/mc/" + id, { method: "DELETE" }); await load(true); toast("Deleted"); if (stillOn(here)) location.hash = "#/mc"; }
+      catch (err) { toast(err.message, true); }
+    };
+    for (const b of $$("[data-upload]")) b.onclick = () => uploadDialog(c, b.dataset.upload);
+    if ($("#mirrorart")) $("#mirrorart").onclick = () => mirrorDialog(c);
+    for (const b of $$("[data-remove]")) b.onclick = async () => {
+      const slot = b.dataset.remove;
+      if (!(await confirmBox({
+        title: `Remove ${id}'s ${ANIM_LABEL[slot]}?`,
+        body: "The spritesheet, its Unity JSON and its preview go to the Drive trash. You can restore them from there for 30 days.",
+        media: artBox(a[slot] && { preview: a[slot].preview, sheet: a[slot].sheet }, "", "", isBust(slot)), ok: "Remove",
+      }))) return;
+      b.disabled = true;
+      try { await api(`/api/assets/${id}/${slot}`, { method: "DELETE" }); await load(true); toast("Removed"); }
+      catch (err) { toast(err.message, true); }
+      again();
+    };
+    hydrate();
   }
 
   // ------------------------------------------------------------ spritesheet upload
@@ -850,7 +959,7 @@
 
   function uploadDialog(c, slot) {
     const here = location.hash;
-    const defaultLoop = slot.startsWith("idle") || slot === "portrait_idle" || slot === "portrait_talk";
+    const defaultLoop = slot.startsWith("idle") || slot.startsWith("portrait_idle") || slot === "portrait_talk";
     dlg.innerHTML = `<div class="dlg-body">
       <div class="row"><h2 style="margin:0">${esc(c.name)} · ${ANIM_LABEL[slot]}</h2><span class="spacer"></span><button class="link" data-close>✕</button></div>
       <p class="muted small" style="margin:.2rem 0 .8rem">Saved to Drive as <code>${esc(c.id)}_…_${slot}.png</code> with a <code>.json</code> for Unity and a WebP preview.
@@ -971,7 +1080,7 @@
         await api(`/api/assets/${c.id}/${slot}`, { method: "POST", body: fd });
         await load(true);
         toast(`${ANIM_LABEL[slot]} saved${preview ? "" : " (this browser can't make WebP; the site animates the PNG instead)"}`);
-        if (stillOn(here)) { dlg.close(); characterView(c.id); }
+        if (stillOn(here)) { dlg.close(); (c.reopen || characterView)(c.id); }
       } catch (e) {
         toast(e.message, true);
         btn.disabled = false; btn.textContent = "Save to Drive";
@@ -988,7 +1097,7 @@
   function mirrorDialog(c) {
     const here = location.hash;
     const a = assetsOf(c.id);
-    const slots = ANIMS.filter((s) => a[s] && a[s].sheet);
+    const slots = (c.anims || ANIMS).filter((s) => a[s] && a[s].sheet);
     dlg.innerHTML = `<div class="dlg-body">
       <div class="row"><h2 style="margin:0">Mirror ${esc(c.name)}'s battle art</h2><span class="spacer"></span><button class="link" data-close>✕</button></div>
       <p class="muted small" style="margin:.2rem 0 .8rem">Tick the sheets where ${esc(c.name)} faces <b>left</b>. Each frame is flipped in place so they face right
@@ -1042,7 +1151,7 @@
       await load(true);
       if (failed.length) toast(`Mirrored ${done.length}; failed: ${failed.join("; ")}`, true);
       else toast(`Mirrored ${done.length} sheet${done.length === 1 ? "" : "s"}`);
-      if (stillOn(here)) { dlg.close(); characterView(c.id); }
+      if (stillOn(here)) { dlg.close(); (c.reopen || characterView)(c.id); }
     };
   }
 
@@ -1097,8 +1206,13 @@
     const lines = existing ? state.lines.filter((l) => l.stage === stage && l.phase === phase).sort((a, b) => a.n - b.n) : [];
     const rows = Math.max(BLANK_LINES, lines.length);
     const names = state.characters.map((c) => c.name).sort((a, b) => a.localeCompare(b));
-    const nameOpts = (cur) => `<option value="">—</option>` + [...new Set([...names, ...(cur && !names.includes(cur) ? [cur] : [])])]
-      .map((n) => `<option${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("");
+    // A slot holds a hero, the player (MC: whichever portrait they chose), or one portrait by its code.
+    const mcs = state.mc || [], known = new Set([...names, MC_PLAYER, ...mcs.map((m) => m.id)]);
+    const nameOpts = (cur) => `<option value="">—</option>`
+      + `<optgroup label="Player"><option value="${MC_PLAYER}"${cur === MC_PLAYER ? " selected" : ""}>MC · the player's portrait</option>`
+      + mcs.map((m) => `<option value="${esc(m.id)}"${m.id === cur ? " selected" : ""}>${esc(mcLabel(m))}</option>`).join("") + `</optgroup>`
+      + `<optgroup label="Heroes">` + [...names, ...(cur && !known.has(cur) ? [cur] : [])]
+        .map((n) => `<option${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("") + `</optgroup>`;
     const slotRow = (k) => `<div class="slotpick"><b>${k}</b><select data-slot="${k}">${nameOpts(sc.slots[k])}</select></div>`;
     const emoteOpts = (cur) => `<option value="">No emote</option>` + EMOTES.map(([v, t]) => `<option value="${v}"${v === cur ? " selected" : ""}>${t}</option>`).join("");
     const lineRow = (i, l) => `<div class="line"><span class="n">${i + 1}</span>
@@ -1221,7 +1335,12 @@
       if (preview) preview.stop();
       box.hidden = false;
       preview = ScenePreview.mount(box, current(), {
-        character: (name) => state.characters.find((c) => c.name === name) || null,
+        // The player previews as the first portrait with a bust (the game shows each player's own).
+        character: (name) => {
+          const mcs = state.mc || [];
+          const m = name === MC_PLAYER ? mcs.find((x) => (assetsOf(x.id).portrait_idle || {}).sheet) || mcs[0] : mcs.find((x) => x.id === name);
+          return m ? { id: m.id, name, element: "" } : state.characters.find((c) => c.name === name) || null;
+        },
         assetsOf, fileURL, phaseLabel: PHASE_LABEL, background: background(),
         onClose: () => { preview = null; box.hidden = true; box.innerHTML = ""; },
       });
