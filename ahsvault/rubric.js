@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-08.24";
+  const VERSION = "2026-12-09.25";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -174,6 +174,7 @@
     "shattered-3": { label: "This skill's Shatter spent 3+ Cracks", up: 0.35 },
     "flood-high": { label: "The side's Flood is 50 or more", up: 0.4 },
     "target-tithed": { label: "Target is Tithed", up: 0.45 },
+    "target-confused": { label: "Target is Confused", up: 0.35 },
     "target-hexed": { label: "Target is Hexed", up: 0.4 },
     "target-rekindled": { label: "Target is Rekindled", up: 0.3 },
     "caster-rekindled": { label: "Caster is Rekindled", up: 0.3 },
@@ -254,6 +255,8 @@
     "crit": { label: "When it lands a crit", rate: 0.3 },
     "inundation": { label: "When its side's Inundation hits", rate: 0.15 },
     "tithed-dies": { label: "When a Tithed enemy falls", rate: 0.12 },
+    "enemy-misfires": { label: "When a Confused enemy's skill misfires", rate: 0.3 },
+    "confuse-resisted": { label: "When an enemy resists its side's Confused", rate: 0.2 },
     "hex-bites": { label: "When its hex bites", rate: 0.5 },
     "rekindled": { label: "When it rises from a Rekindle", rate: 0.06 },
     "ally-rekindled": { label: "When an ally rises from a Rekindle", rate: 0.15 },
@@ -297,7 +300,7 @@
     "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
-    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "swells": "Caster Swells someone", "hatches": "An egg the caster laid hatches", "flows": "AP the caster gave flows on", "enemy-withers": "An enemy becomes Withered", "shield-breaks": "Caster's shield breaks", "ally-shield-breaks": "An ally's shield breaks", "overflows": "Caster's turn starts over a full bar", "ally-hatches": "An ally's egg hatches", "scorches": "Caster Scorches an enemy", "ally-swell-ends": "An ally's Swell runs out", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
+    "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "enemy-misfires": "A Confused enemy misfires", "confuse-resisted": "An enemy resists Confused", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "swells": "Caster Swells someone", "hatches": "An egg the caster laid hatches", "flows": "AP the caster gave flows on", "enemy-withers": "An enemy becomes Withered", "shield-breaks": "Caster's shield breaks", "ally-shield-breaks": "An ally's shield breaks", "overflows": "Caster's turn starts over a full bar", "ally-hatches": "An ally's egg hatches", "scorches": "Caster Scorches an enemy", "ally-swell-ends": "An ally's Swell runs out", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
   };
   for (const [t, label] of Object.entries(EVENT_LABEL)) if (TRIGGERS[t]) CONDITIONS["on:" + t] = { label, event: t, up: 1 };
   // "ally:c001|c003": while one of those heroes fights alongside (Unity's named-ally check); scored like ally-in-party.
@@ -724,6 +727,25 @@
       value: (p) => pct(p.amt) * K.incomingTurn * K.hitsTaken * 5 * 0.4, text: (p) => `while the Flood is 50+, allies take ${p.amt}% less damage` },
     { id: "packBite", cat: "stat", game: "packBite (Unity: Foamfang)", label: "Stat: its own Pack Strikes hit harder", params: [P("amt", "% Pack Strike damage", 20, 5, 100, 5)],
       value: (p) => pct(p.amt) * K.hit * K.packStrike * 1.2, text: (p) => `+${p.amt}% damage to its Pack Strikes` },
+    // Blindeyes (Unity): Confused. Half its skills land on the wrong side (its attacks on its own allies, its support on yours); never on a boss.
+    { id: "confused", cat: "control", game: "confused (Unity: Blindeyes)", label: "Confused (half its skills hit its own side)", params: [TURNS(1, 3)],
+      chance: true, value: (p) => K.allyTurn * p.turns * 0.75, text: (p) => `Confused ${turnsTxt(p.turns)} (half its skills land on its own side)` },
+    { id: "prophecy", cat: "debuff", game: "prophecy (Unity: Seer)", label: "Its Confused always misfires", params: [],
+      value: () => 35, text: () => `its Confused always misfires` },
+    { id: "confession", cat: "debuff", game: "confession (Unity: Inquisitor)", label: "Its Confused is locked (no cleanse, no countdown)", params: [TURNS(2, 3)],
+      value: (p) => p.turns * 20, text: (p) => `its Confused can't be cleansed and doesn't run down ${turnsTxt(p.turns)}` },
+    { id: "extendConfused", cat: "debuff", game: "extendConfused (Unity: Witness)", label: "Extend Confused", params: [P("turns", "extra turns", 1, 1, 3)],
+      value: (p) => p.turns * 20, text: (p) => `Confused on the target lasts ${plural(p.turns, "turn")} longer` },
+    { id: "gaze", cat: "buff", game: "gaze (Unity: Shudder)", label: "Gaze (enemies that hit it may be Confused)", params: [P("chance", "% to Confuse an enemy that hits it", 60, 10, 100, 5), TURNS(2, 3)],
+      value: (p) => pct(p.chance) * p.turns * K.allyTurn * 0.5, text: (p) => `${turnsTxt(p.turns)}, an enemy that hits it has a ${p.chance}% chance to be Confused for a turn` },
+    { id: "turnBlades", cat: "control", game: "turnBlades (Unity: Quathris)", label: "Every Confused enemy strikes its own side", params: [P("pp", "PP (hand-set)", 120, 20, 600, 10)],
+      value: (p) => Number(p.pp), text: () => `every Confused enemy at once strikes its own side with its skill 1` },
+    { id: "masquerade", cat: "control", game: "masquerade (Unity: Morpheus)", label: "The target casts its heaviest ready skill for your side", params: [P("pp", "PP (hand-set)", 150, 20, 600, 10)],
+      chance: true, value: (p) => Number(p.pp), text: () => `the target at once casts its heaviest ready skill for your side, and it goes on cooldown` },
+    { id: "confusePierce", cat: "stat", game: "confusePierce (Unity: Seer)", label: "Stat: its Confused ignores % resistance", params: [P("amt", "% resistance ignored", 30, 5, 80, 5)],
+      value: (p) => pct(p.amt) * 40, text: (p) => `its Confused ignores ${p.amt}% of the target's resistance` },
+    { id: "wakingDream", cat: "stat", game: "wakingDream (Unity: Morpheus)", label: "Stat: an enemy whose Confused ends takes % ATK", params: [P("amt", "% ATK", 60, 10, 200, 5)],
+      value: (p) => pct(p.amt) * K.hit * 0.35, text: (p) => `an enemy whose Confused ends takes ${p.amt}% ATK` },
     { id: "titheBane", cat: "stat", game: "titheBane (Unity: Mortimer)", label: "Stat: allies do +% damage to a Tithed enemy", params: [P("amt", "% damage", 10, 1, 40)],
       value: (p) => pct(p.amt) * K.allyTurn * 1.8, text: (p) => `allies do +${p.amt}% damage to a Tithed enemy` },
     { id: "titheShare", cat: "stat", game: "titheShare (Unity: Obol)", label: "Stat: the side's Tithe collection is bigger", params: [P("amt", "% of the damage", 10, 1, 40)],
