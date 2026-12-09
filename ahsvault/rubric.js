@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-09.28";
+  const VERSION = "2026-12-09.29";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -135,6 +135,7 @@
     "readiest-ally": { label: "The readiest other ally (most turn meter)", side: "ally", n: 1, w: () => 1 },
     "strongest-ally": { label: "The other ally with the most ATK", side: "ally", n: 1, w: () => 1.1 },
     "most-buffed-enemy": { label: "The enemy with the most buffs", side: "enemy", n: 1, w: () => 1.1 },
+    "most-marked-enemy": { label: "The enemy with the most Demon Marks", side: "enemy", n: 1, w: () => 1.1 },
     "most-debuffed-enemy": { label: "The most-debuffed enemy", side: "enemy", n: 1, w: () => 1.1 },
     "raised-dead": { label: "Its raised dead (Hollowbone)", side: "ally", n: 1, w: () => 0.5 },
     enemy: { label: "One enemy", side: "enemy", n: 1, w: () => 1 },
@@ -178,6 +179,7 @@
     "target-confused": { label: "Target is Confused", up: 0.35 },
     "target-buffed": { label: "Target has a buff", up: 0.45 },
     "target-buffs-2": { label: "Target has 2+ buffs", up: 0.25 },
+    "target-demonmarked": { label: "Target has a Demon Mark", up: 0.5 },
     "slower-than-target": { label: "Caster is slower than the target (Stillwind)", up: 0.6 },
     "target-hurried": { label: "Target is Hurried", up: 0.35 },
     "last-to-act": { label: "Every enemy has acted since its last turn (Stillwind)", up: 0.5 },
@@ -762,6 +764,17 @@
       chance: true, value: (p) => Number(p.pp), text: (p) => `strung up ${turnsTxt(p.turns)}: every buff it holds or gains is copied to his strongest ally; at the end its buffs are cut and it takes ${p.mult}% ATK for each` },
     { id: "verdict", cat: "damage", game: "verdict (Unity: Seward)", label: "Dead Hand's Verdict (the newest buff off every enemy)", params: [P("mult", "% ATK to all per buff seized", 30, 5, 200, 5), P("count", "buffs seized to Ward his side", 4, 1, 7), TURNS(1, 3)],
       value: (p) => K.hit * pct(p.mult) * 5 + 25, text: (p) => `seizes the newest buff from every enemy: all enemies take ${p.mult}% ATK for each, and with ${p.count} or more his side is Warded ${turnsTxt(p.turns)}` },
+    // Demonmark (Unity): Demon Marks (the next crit on the holder bursts them for crit damage) and the skills that set a crit up.
+    { id: "demonMark", cat: "debuff", game: "demonMark (Unity: Demonmark)", label: "Demon Mark (a crit bursts them: +25% crit damage each)", params: [P("count", "marks", 1, 1, 5), TURNS(3, 4)],
+      chance: true, value: (p) => p.count * 14, text: (p) => `${plural(p.count, "Demon Mark")} ${turnsTxt(p.turns)} (the next crit on it bursts them: +25% crit damage each)` },
+    { id: "iai", cat: "damage", game: "iai (Unity: Chibimaru)", label: "Iai (marks now; a certain crit as her next turn begins)", params: [P("mult", "% ATK, always a crit", 300, 5, 1000, 5), P("count", "marks now", 2, 0, 5), P("pp", "PP (hand-set)", 240, 20, 800, 10)],
+      value: (p) => Number(p.pp), text: (p) => `${plural(p.count, "Demon Mark")} now, and as her next turn begins a cut of ${p.mult}% ATK that always crits` },
+    { id: "furnace", cat: "buff", game: "furnace (Unity: Jigokumaru)", label: "Hell Furnace (whoever hits him is marked)", params: [TURNS(2, 3), P("pp", "PP (hand-set)", 120, 20, 600, 10)],
+      value: (p) => Number(p.pp), text: (p) => `${turnsTxt(p.turns)}, whoever hits him is given a Demon Mark` },
+    { id: "lanterns", cat: "buff", game: "lanterns (Unity: Shiragami)", label: "Lanterns (hits that would not crit do)", params: [P("count", "lanterns", 4, 1, 8), TURNS(3, 4), P("pp", "PP (hand-set)", 200, 20, 600, 10)],
+      value: (p) => Number(p.pp), text: (p) => `lights ${plural(p.count, "lantern")} ${turnsTxt(p.turns)}: each makes a hit of his side that would not crit into one` },
+    { id: "condemn", cat: "damage", game: "condemn (Unity: Onikatsu)", label: "Execution Order (likelier to crit; a crit spreads the marks)", params: [P("mult", "% ATK", 180, 5, 1000, 5), P("crit", "% crit chance on this hit", 30, 0, 100, 5), P("count", "marks spread at most", 3, 1, 5)],
+      value: (p) => K.hit * pct(p.mult) * (1 + pct(p.crit) * 0.5) + p.count * 14 * 2, text: (p) => `${p.mult}% ATK with +${p.crit}% crit chance; if it crits, the marks it burst (to ${p.count}) are stamped on every other enemy` },
     // Stillwind (Unity): Echo (a skill acts a second time, weaker), Hurried, and being slower than what it hits.
     { id: "echo", cat: "rider", game: "echo (Unity: Stillwind)", label: "Rider: Echo (the skill may act again)", params: [P("chance", "% chance", 25, 5, 100, 5), P("chain", "Echoes in a row at most", 1, 1, 3), P("falloff", "% of the last, each further Echo", 100, 10, 100, 5), P("pp", "PP of this skill", 150, 20, 800, 10)],
       value: (p) => p.pp * pct(p.chance) * 0.6 * (p.chain > 1 ? 1 + pct(p.chance) * pct(p.falloff) : 1), text: (p) => `${p.chance}% chance to Echo: the skill acts a second time, at 60%${p.chain > 1 ? ` (an Echo may Echo again, to ${p.chain}, each ${p.falloff}% of the last)` : ""}` },
