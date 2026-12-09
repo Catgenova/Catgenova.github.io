@@ -776,7 +776,7 @@
   value: (p) => 35 * p.turns, text: (p) => `for ${p.turns} turns any enemy that uses a skill other than its basic is frozen after it (it can resist)` },
 { id: "overflowHeal", cat: "heal", game: "overflowHeal (Unity: Cain)", label: "Great heal whose overheal strikes a chain", params: [P("pct", "% own max HP", 70, 5, 300, 5), P("share", "% of the overheal", 100, 10, 200, 5), P("chain", "enemies in the chain", 3, 1, 7)],
   value: (p) => healPP(p.pct) * 0.8 + K.hit * pct(p.pct * 0.12) * K.hpPerAtk * pct(p.share) * aoe(p.chain), text: (p) => `heals ${p.pct}% of his own max HP; ${p.share}% of what overflows strikes a chain of ${p.chain} enemies, the healthiest first` },
-{ id: "breakingWave", cat: "damage", game: "breakingWave (Unity: Tide)", label: "Wave: more vs high HP, drains meter", params: [P("mult", "% target max HP", 14, 1, 50), P("drain", "% turn meter per 1% HP lost", 200, 0, 500, 10)],
+{ id: "breakingWave", cat: "damage", game: "breakingWave (Unity: Tide)", label: "Wave: more vs high HP, drains meter", params: [P("mult", "% target max HP", 14, 1, 50), P("drain", "% of the HP share lost, as turn meter", 200, 0, 500, 10)],
   value: (p) => tgtHp(p.mult) * 1.1 + pct(p.mult) * pct(p.drain) * K.allyTurn * K.tempoCap, text: (p) => `damage of ${p.mult}% of the target's max HP at full HP (half that at none); it loses ${p.drain}% turn meter for each 1% of HP it lost` },
 { id: "skullSpirit", cat: "buff", game: "skullSpirit (Unity: Gravok)", label: "Skull spirit repeats his hits", params: [P("share", "% of each hit", 40, 5, 100, 5), P("turns", "turns", 2, 1, 4)],
   value: (p) => pct(p.share) * K.allyTurn * p.turns * 0.9, text: (p) => `a skull spirit for ${p.turns} turns: each of his skill hits lands again at ${p.share}%` },
