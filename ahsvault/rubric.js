@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-09.25";
+  const VERSION = "2026-12-09.26";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -729,7 +729,7 @@
       value: (p) => pct(p.amt) * K.hit * K.packStrike * 1.2, text: (p) => `+${p.amt}% damage to its Pack Strikes` },
     // Blindeyes (Unity): Confused. Half its skills land on the wrong side (its attacks on its own allies, its support on yours); never on a boss.
     { id: "confused", cat: "control", game: "confused (Unity: Blindeyes)", label: "Confused (half its skills hit its own side)", params: [TURNS(1, 3)],
-      chance: true, value: (p) => K.allyTurn * p.turns * 0.75, text: (p) => `Confused ${turnsTxt(p.turns)} (half its skills land on its own side)` },
+      chance: true, value: (p) => K.allyTurn * p.turns * 0.45, text: (p) => `Confused ${turnsTxt(p.turns)} (half its skills land on its own side)` },
     { id: "prophecy", cat: "debuff", game: "prophecy (Unity: Seer)", label: "Its Confused always misfires", params: [],
       value: () => 35, text: () => `its Confused always misfires` },
     { id: "confession", cat: "debuff", game: "confession (Unity: Inquisitor)", label: "Its Confused is locked (no cleanse, no countdown)", params: [TURNS(2, 3)],
@@ -737,7 +737,7 @@
     { id: "extendConfused", cat: "debuff", game: "extendConfused (Unity: Witness)", label: "Extend Confused", params: [P("turns", "extra turns", 1, 1, 3)],
       value: (p) => p.turns * 20, text: (p) => `Confused on the target lasts ${plural(p.turns, "turn")} longer` },
     { id: "gaze", cat: "buff", game: "gaze (Unity: Shudder)", label: "Gaze (enemies that hit it may be Confused)", params: [P("chance", "% to Confuse an enemy that hits it", 60, 10, 100, 5), TURNS(2, 3)],
-      value: (p) => pct(p.chance) * p.turns * K.allyTurn * 0.5, text: (p) => `${turnsTxt(p.turns)}, an enemy that hits it has a ${p.chance}% chance to be Confused for a turn` },
+      value: (p) => pct(p.chance) * p.turns * K.allyTurn * 0.3, text: (p) => `${turnsTxt(p.turns)}, an enemy that hits it has a ${p.chance}% chance to be Confused for a turn` },
     { id: "turnBlades", cat: "control", game: "turnBlades (Unity: Quathris)", label: "Every Confused enemy strikes its own side", params: [P("pp", "PP (hand-set)", 120, 20, 600, 10)],
       value: (p) => Number(p.pp), text: () => `every Confused enemy at once strikes its own side with its skill 1` },
     { id: "masquerade", cat: "control", game: "masquerade (Unity: Morpheus)", label: "The target casts its heaviest ready skill for your side", params: [P("pp", "PP (hand-set)", 150, 20, 600, 10)],
