@@ -1209,10 +1209,9 @@
     const rows = Math.max(BLANK_LINES, lines.length);
     const names = state.characters.map((c) => c.name).sort((a, b) => a.localeCompare(b));
     // A slot holds a hero, the player (MC: whichever portrait they chose), or one portrait by its code.
-    const mcs = state.mc || [], known = new Set([...names, MC_PLAYER, ...mcs.map((m) => m.id)]);
+    const known = new Set([...names, MC_PLAYER]); // MC is the one player option: the game puts the player's chosen m-### in its place
     const nameOpts = (cur) => `<option value="">—</option>`
-      + `<optgroup label="Player"><option value="${MC_PLAYER}"${cur === MC_PLAYER ? " selected" : ""}>MC · the player's portrait</option>`
-      + mcs.map((m) => `<option value="${esc(m.id)}"${m.id === cur ? " selected" : ""}>${esc(mcLabel(m))}</option>`).join("") + `</optgroup>`
+      + `<optgroup label="Player"><option value="${MC_PLAYER}"${cur === MC_PLAYER ? " selected" : ""}>MC · the player's portrait</option></optgroup>`
       + `<optgroup label="Heroes">` + [...names, ...(cur && !known.has(cur) ? [cur] : [])]
         .map((n) => `<option${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("") + `</optgroup>`;
     const slotRow = (k) => `<div class="slotpick"><b>${k}</b><select data-slot="${k}">${nameOpts(sc.slots[k])}</select></div>`;

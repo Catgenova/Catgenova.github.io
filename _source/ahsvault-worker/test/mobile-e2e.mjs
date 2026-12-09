@@ -230,7 +230,7 @@ await step("phone: installable (manifest, icons, theme)", async () => {
 });
 
 await step("no page errors", async () => { assert.deepEqual(page.errors, [], page.errors.join("\n")); });
-await step("phone: the MC tab adds a portrait, and narration offers the player and the portraits", async () => {
+await step("phone: the MC tab adds a portrait, and narration offers MC as the only player option", async () => {
   await page.goto("http://localhost:8080/ahsvault/#/mc");
   await page.waitForSelector(".tile");
   assert.equal(await page.locator(".tile").count(), 3);
@@ -246,7 +246,8 @@ await step("phone: the MC tab adds a portrait, and narration offers the player a
   assert.equal(await page.inputValue("[data-slot=L2]"), "MC");
   assert.equal(await page.inputValue("[data-slot=R2]"), "m-002");
   const opts = await page.$$eval("[data-slot=L1] option", (o) => o.map((x) => x.value));
-  assert.deepEqual(opts.slice(0, 6), ["", "MC", "m-001", "m-002", "m-003", "m-004"]);
+  assert.deepEqual(opts.slice(0, 2), ["", "MC"]);
+  assert.ok(!opts.includes("m-001"), "MC is the only player option: no portrait codes to pick");
   assert.ok(opts.includes("Aniani"));
   const speakers = await page.$$eval(".line [data-speaker]", (s) => [...s[0].options].map((x) => x.value));
   assert.ok(speakers.includes("MC") && speakers.includes("m-002"), "the player can speak");

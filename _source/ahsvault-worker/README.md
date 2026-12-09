@@ -71,8 +71,9 @@ label for the team; the game and narration go by the code, which never changes.
   `portrait_laugh`, `portrait_react`, `portrait_mad`.
 - **In the game** players choose one of `m-001`–`m-008` as their profile portrait when they start, and unlock the
   others from achievements; hero portraits are no longer offered.
-- **In narration** a dialogue slot, speaker or emoter can be **MC** (whichever portrait the player chose) or one
-  portrait by its code, as well as a hero. A hero can't be named `MC` or like a code.
+- **In narration** a dialogue slot, speaker or emoter can be **MC**, as well as a hero. MC is a variable: the game puts
+  the player's chosen portrait (their `m-###`) in its place, so the codes themselves aren't offered. A hero can't be
+  named `MC` or like a code.
 - **Deleting** a portrait removes its row and sends its art to the Drive trash; narration naming it keeps the code.
 - **API**: `POST /api/mc { name? }`, `PUT /api/mc/<id> { name }`, `DELETE /api/mc/<id>`; art through
   `/api/assets/<id>/<slot>` as for heroes. `/api/state` and `/export/manifest` carry `mc` (id, name, updated; no
