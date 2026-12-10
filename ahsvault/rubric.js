@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-09.29";
+  const VERSION = "2026-12-10.30";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -179,6 +179,7 @@
     "target-confused": { label: "Target is Confused", up: 0.35 },
     "target-buffed": { label: "Target has a buff", up: 0.45 },
     "target-buffs-2": { label: "Target has 2+ buffs", up: 0.25 },
+    "target-sticky": { label: "Target is Sticky", up: 0.6 },
     "target-demonmarked": { label: "Target has a Demon Mark", up: 0.5 },
     "slower-than-target": { label: "Caster is slower than the target (Stillwind)", up: 0.6 },
     "target-hurried": { label: "Target is Hurried", up: 0.35 },
@@ -764,6 +765,19 @@
       chance: true, value: (p) => Number(p.pp), text: (p) => `strung up ${turnsTxt(p.turns)}: every buff it holds or gains is copied to his strongest ally; at the end its buffs are cut and it takes ${p.mult}% ATK for each` },
     { id: "verdict", cat: "damage", game: "verdict (Unity: Seward)", label: "Dead Hand's Verdict (the newest buff off every enemy)", params: [P("mult", "% ATK to all per buff seized", 30, 5, 200, 5), P("count", "buffs seized to Ward his side", 4, 1, 7), TURNS(1, 3)],
       value: (p) => K.hit * pct(p.mult) * 5 + 25, text: (p) => `seizes the newest buff from every enemy: all enemies take ${p.mult}% ATK for each, and with ${p.count} or more his side is Warded ${turnsTxt(p.turns)}` },
+    // Cinderhive (Unity): Sticky (never expires, can't be removed) and Bees, the sect's own reflect.
+    { id: "sticky", cat: "debuff", game: "sticky (Unity: Cinderhive)", label: "Sticky (permanent: +8% Bee damage, -3% crit chance each, to 10)", params: [P("count", "Sticky", 1, 1, 5)],
+      chance: true, value: (p) => p.count * 16, text: (p) => `${p.count} Sticky (it never wears off and can't be removed: +8% damage from Bees and -3% crit chance each, up to 10)` },
+    { id: "bees", cat: "buff", game: "bees (Unity: Cinderhive)", label: "Bees (an enemy whose skill hits the holder is stung)", params: [P("pct", "% ATK a sting", 40, 5, 300, 5), TURNS(2, 4), P("def", "1: % DEF instead", 0, 0, 1)],
+      value: (p) => K.hit * pct(p.pct) * 0.5 * p.turns, text: (p) => `Bees ${turnsTxt(p.turns)}: an enemy whose skill hits the holder is stung for ${p.pct}% of this hero's ${p.def > 0 ? "DEF" : "ATK"}` },
+    { id: "cinderBees", cat: "buff", game: "cinderBees (Unity: Rusk)", label: "Cinder Bees (stings leave Sticky)", params: [P("pct", "% ATK a sting", 40, 5, 300, 5), TURNS(2, 4), P("sticky", "Sticky a sting leaves", 1, 1, 3), P("def", "1: % DEF instead", 0, 0, 1), P("pp", "PP (hand-set)", 180, 20, 600, 10)],
+      value: (p) => Number(p.pp), text: (p) => `Bees ${turnsTxt(p.turns)} (${p.pct}% of this hero's ${p.def > 0 ? "DEF" : "ATK"} a sting), and each sting leaves ${p.sticky} Sticky` },
+    { id: "waxTomb", cat: "damage", game: "waxTomb (Unity: Waximus)", label: "Wax Tomb (stuns a target with enough Sticky)", params: [P("mult", "% ATK", 180, 5, 1000, 5), P("need", "Sticky needed", 5, 1, 10)],
+      value: (p) => K.hit * pct(p.mult) + 60, text: (p) => `${p.mult}% ATK; a target with ${p.need} or more Sticky is stunned for a turn` },
+    { id: "queenSwarm", cat: "damage", game: "queenSwarm (Unity: Ambrelle)", label: "The Queen's swarm (a sting per Sticky on each enemy)", params: [P("per", "% ATK a sting", 12, 1, 100, 1), P("pp", "PP (hand-set)", 240, 20, 800, 10)],
+      value: (p) => Number(p.pp), text: (p) => `the swarm stings each enemy once for every Sticky on it (${p.per}% ATK a sting)` },
+    { id: "burnComb", cat: "damage", game: "burnComb (Unity: Varn)", label: "Burn the Comb (grows with Sticky and spreads half)", params: [P("mult", "% ATK", 150, 5, 1000, 5), P("per", "% ATK more per Sticky", 10, 0, 100, 1)],
+      value: (p) => K.hit * pct(p.mult + p.per * 4) + 50, text: (p) => `${p.mult}% ATK, +${p.per}% for each Sticky on the target, and half its Sticky spreads to every other enemy` },
     // Demonmark (Unity): Demon Marks (the next crit on the holder bursts them for crit damage) and the skills that set a crit up.
     { id: "demonMark", cat: "debuff", game: "demonMark (Unity: Demonmark)", label: "Demon Mark (a crit bursts them: +25% crit damage each)", params: [P("count", "marks", 1, 1, 5), TURNS(3, 4)],
       chance: true, value: (p) => p.count * 14, text: (p) => `${plural(p.count, "Demon Mark")} ${turnsTxt(p.turns)} (the next crit on it bursts them: +25% crit damage each)` },
