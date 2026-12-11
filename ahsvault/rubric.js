@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-10.32";
+  const VERSION = "2026-12-10.33";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -180,6 +180,7 @@
     "target-buffed": { label: "Target has a buff", up: 0.45 },
     "target-buffs-2": { label: "Target has 2+ buffs", up: 0.25 },
     "target-sticky": { label: "Target is Sticky", up: 0.6 },
+    "caster-thawed": { label: "This hero is Thawed", up: 0.4 },
     "target-demonmarked": { label: "Target has a Demon Mark", up: 0.5 },
     "slower-than-target": { label: "Caster is slower than the target (Stillwind)", up: 0.6 },
     "target-hurried": { label: "Target is Hurried", up: 0.35 },
@@ -778,6 +779,15 @@
       value: (p) => Number(p.pp), text: (p) => `the swarm stings each enemy once for every Sticky on it (${p.per}% ATK a sting)` },
     { id: "burnComb", cat: "damage", game: "burnComb (Unity: Varn)", label: "Burn the Comb (grows with Sticky and spreads half)", params: [P("mult", "% ATK", 150, 5, 1000, 5), P("per", "% ATK more per Sticky", 10, 0, 100, 1)],
       value: (p) => K.hit * pct(p.mult + p.per * 4) + 50, text: (p) => `${p.mult}% ATK, +${p.per}% for each Sticky on the target, and half its Sticky spreads to every other enemy` },
+    // Frostburrow (Unity): Hibernating (the hero freezes itself) and Thawed.
+    { id: "hibernate", cat: "buff", game: "hibernate (Unity: Frostburrow)", label: "Hibernate (no turns, less damage, heals; wakes Thawed)", params: [TURNS(1, 3), P("heal", "% max HP each turn slept", 15, 0, 50), P("wake", "% more damage after waking", 40, 0, 200, 5)],
+      value: (p) => healPP(p.heal) * p.turns * 0.5 + K.hit * pct(p.wake) * 0.5, text: (p) => `hibernate ${turnsTxt(p.turns)}: no turns, 50% less damage taken and ${p.heal}% max HP healed each turn; on waking, Thawed (+${p.wake}% damage on the next skill) and half a turn` },
+    { id: "denAmbush", cat: "damage", game: "denAmbush (Unity: Scrape)", label: "Out of the Den (lands twice when Thawed)", params: [P("mult", "% ATK", 150, 5, 1000, 5), P("again", "% ATK again when Thawed", 90, 0, 500, 5)],
+      value: (p) => K.hit * pct(p.mult + p.again * 0.5), text: (p) => `${p.mult}% ATK, and ${p.again}% again when Thawed` },
+    { id: "breakIce", cat: "damage", game: "breakIce (Unity: Glacius)", label: "Break the Ice (wakes every hibernating ally)", params: [P("mult", "% ATK", 120, 5, 1000, 5), P("heal", "% max HP for each ally woken", 10, 0, 50)],
+      value: (p) => K.hit * pct(p.mult) + healPP(p.heal) + 40, text: (p) => `${p.mult}% ATK, and every hibernating ally wakes at once and heals ${p.heal}% max HP` },
+    { id: "thawBurrow", cat: "damage", game: "thawBurrow (Unity: Nivara)", label: "Thaw the Burrow (harder per ally hibernating or Thawed)", params: [P("mult", "% ATK", 90, 5, 1000, 5), P("per", "% ATK more per ally", 20, 0, 100, 1)],
+      value: (p) => K.hit * pct(p.mult + p.per * 2), text: (p) => `${p.mult}% ATK, +${p.per}% for each ally hibernating or Thawed` },
     // Blessbone (Unity): shares of HP.
     { id: "damageCurHp", cat: "damage", game: "damageCurHp (Unity: Blessbone)", label: "Damage (% target current HP)", params: [P("pct", "% target current HP", 15, 1, 50), P("cap", "% ATK at most", 200, 5, 1000, 5), P("hp", "1: the cap is % own max HP", 0, 0, 1)],
       value: (p) => tgtHp(p.pct * 0.6), text: (p) => `damage equal to ${p.pct}% of the target's current HP (at most ${p.cap}% of this hero's ${p.hp > 0 ? "max HP" : "ATK"})` },
