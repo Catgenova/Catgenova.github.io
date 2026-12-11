@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-10.33";
+  const VERSION = "2026-12-10.34";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -181,6 +181,7 @@
     "target-buffs-2": { label: "Target has 2+ buffs", up: 0.25 },
     "target-sticky": { label: "Target is Sticky", up: 0.6 },
     "caster-thawed": { label: "This hero is Thawed", up: 0.4 },
+    "target-pinned": { label: "Target has a Pin", up: 0.6 },
     "target-demonmarked": { label: "Target has a Demon Mark", up: 0.5 },
     "slower-than-target": { label: "Caster is slower than the target (Stillwind)", up: 0.6 },
     "target-hurried": { label: "Target is Hurried", up: 0.35 },
@@ -779,6 +780,15 @@
       value: (p) => Number(p.pp), text: (p) => `the swarm stings each enemy once for every Sticky on it (${p.per}% ATK a sting)` },
     { id: "burnComb", cat: "damage", game: "burnComb (Unity: Varn)", label: "Burn the Comb (grows with Sticky and spreads half)", params: [P("mult", "% ATK", 150, 5, 1000, 5), P("per", "% ATK more per Sticky", 10, 0, 100, 1)],
       value: (p) => K.hit * pct(p.mult + p.per * 4) + 50, text: (p) => `${p.mult}% ATK, +${p.per}% for each Sticky on the target, and half its Sticky spreads to every other enemy` },
+    // Stormstitch (Unity): Pins, and the lightning that finds them.
+    { id: "pin", cat: "debuff", game: "pin (Unity: Stormstitch)", label: "Pins (6 call lightning)", params: [P("count", "Pins", 1, 1, 6)],
+      chance: true, value: (p) => p.count * K.hit * 0.12, text: (p) => `${p.count} Pin(s) (at 6, lightning strikes the target for 150% ATK and the Pins go)` },
+    { id: "threaded", cat: "buff", game: "threaded (Unity: Canophel)", label: "Threaded (skill hits leave extra Pins)", params: [P("pins", "extra Pins a hit", 1, 1, 3), TURNS(2, 4)],
+      value: (p) => p.pins * p.turns * K.hit * 0.2, text: (p) => `Threaded ${turnsTxt(p.turns)}: each skill hit leaves ${p.pins} more Pin(s)` },
+    { id: "callStorm", cat: "damage", game: "callStorm (Unity: Hemlock)", label: "Call the Storm (a strike per Pin, the Pins stay)", params: [P("per", "% ATK per Pin", 30, 1, 200, 1)],
+      value: (p) => K.hit * pct(p.per * 1.5), text: (p) => `lightning strikes each enemy for ${p.per}% ATK for every Pin on it (the Pins stay)` },
+    { id: "tearApart", cat: "damage", game: "tearApart (Unity: Cuddles)", label: "Tear It Apart (a flurry, a Pin with each hit)", params: [P("mult", "% ATK a hit", 55, 5, 500, 5), P("hits", "hits", 4, 2, 8)],
+      value: (p) => K.hit * pct(p.mult) * p.hits + p.hits * K.hit * 0.12, text: (p) => `${p.hits} hits of ${p.mult}% ATK, a Pin with each` },
     // Frostburrow (Unity): Hibernating (the hero freezes itself) and Thawed.
     { id: "hibernate", cat: "buff", game: "hibernate (Unity: Frostburrow)", label: "Hibernate (no turns, less damage, heals; wakes Thawed)", params: [TURNS(1, 3), P("heal", "% max HP each turn slept", 15, 0, 50), P("wake", "% more damage after waking", 40, 0, 200, 5)],
       value: (p) => healPP(p.heal) * p.turns * 0.5 + K.hit * pct(p.wake) * 0.5, text: (p) => `hibernate ${turnsTxt(p.turns)}: no turns, 50% less damage taken and ${p.heal}% max HP healed each turn; on waking, Thawed (+${p.wake}% damage on the next skill) and half a turn` },
