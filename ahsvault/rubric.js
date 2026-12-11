@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-10.30";
+  const VERSION = "2026-12-10.31";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -778,6 +778,15 @@
       value: (p) => Number(p.pp), text: (p) => `the swarm stings each enemy once for every Sticky on it (${p.per}% ATK a sting)` },
     { id: "burnComb", cat: "damage", game: "burnComb (Unity: Varn)", label: "Burn the Comb (grows with Sticky and spreads half)", params: [P("mult", "% ATK", 150, 5, 1000, 5), P("per", "% ATK more per Sticky", 10, 0, 100, 1)],
       value: (p) => K.hit * pct(p.mult + p.per * 4) + 50, text: (p) => `${p.mult}% ATK, +${p.per}% for each Sticky on the target, and half its Sticky spreads to every other enemy` },
+    // Blessbone (Unity): shares of HP.
+    { id: "damageCurHp", cat: "damage", game: "damageCurHp (Unity: Blessbone)", label: "Damage (% target current HP)", params: [P("pct", "% target current HP", 15, 1, 50), P("cap", "% ATK at most", 200, 5, 1000, 5), P("hp", "1: the cap is % own max HP", 0, 0, 1)],
+      value: (p) => tgtHp(p.pct * 0.6), text: (p) => `damage equal to ${p.pct}% of the target's current HP (at most ${p.cap}% of this hero's ${p.hp > 0 ? "max HP" : "ATK"})` },
+    { id: "communion", cat: "heal", game: "communion (Unity: Ossimar)", label: "Communion (shares the party's HP out, then heals)", params: [P("pct", "% max HP", 14, 1, 60)],
+      value: (p) => healPP(p.pct) + 15, text: (p) => `share the party's HP out evenly, then heal ${p.pct}% max HP` },
+    { id: "reckoning", cat: "damage", game: "reckoning (Unity: Vitaurus)", label: "Reckoning (% own max HP, more against a fuller target)", params: [P("mult", "% own max HP", 6, 1, 40), P("per", "% more per 10% HP the target has", 8, 0, 30)],
+      value: (p) => K.hit * pct(p.mult) * K.hpPerAtk * (1 + p.per / 100 * 6), text: (p) => `${p.mult}% of own max HP, +${p.per}% for each 10% HP the target has` },
+    { id: "ascension", cat: "damage", game: "ascension (Unity: Seraphine)", label: "Ascension (harder for each ally at or over a line of HP)", params: [P("mult", "% ATK", 100, 5, 1000, 5), P("per", "% ATK more per ally", 20, 0, 100, 1), P("line", "% HP", 70, 10, 100, 5)],
+      value: (p) => K.hit * pct(p.mult + p.per * 3), text: (p) => `${p.mult}% ATK, +${p.per}% for each ally at ${p.line}% HP or more` },
     // Demonmark (Unity): Demon Marks (the next crit on the holder bursts them for crit damage) and the skills that set a crit up.
     { id: "demonMark", cat: "debuff", game: "demonMark (Unity: Demonmark)", label: "Demon Mark (a crit bursts them: +25% crit damage each)", params: [P("count", "marks", 1, 1, 5), TURNS(3, 4)],
       chance: true, value: (p) => p.count * 14, text: (p) => `${plural(p.count, "Demon Mark")} ${turnsTxt(p.turns)} (the next crit on it bursts them: +25% crit damage each)` },
