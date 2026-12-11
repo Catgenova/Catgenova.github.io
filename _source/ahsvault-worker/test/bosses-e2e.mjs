@@ -145,6 +145,7 @@ await step("a stage's kit is built in the kit builder and kept on the boss", asy
   await pg.press('.bl-part[data-part="s1"] [data-p="mult"]', "Tab");
   await pg.click("#blsave");
   await until(() => google.tab("Bosses")[1][5]);
+  await until(async () => (await pg.textContent("#blsave")) === "Saved");
   const saved = JSON.parse(google.tab("Bosses")[1][5]);
   assert.equal(saved.skills.s1.name, "Sunder"); assert.equal(saved.skills.s1.effects[0].params.mult, 250);
   assert.equal(google.tab("Bosses")[1][4] || "", ""); assert.equal(google.tab("Bosses")[1][6] || "", "");
