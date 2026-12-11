@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-10.31";
+  const VERSION = "2026-12-10.32";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -783,6 +783,10 @@
       value: (p) => tgtHp(p.pct * 0.6), text: (p) => `damage equal to ${p.pct}% of the target's current HP (at most ${p.cap}% of this hero's ${p.hp > 0 ? "max HP" : "ATK"})` },
     { id: "communion", cat: "heal", game: "communion (Unity: Ossimar)", label: "Communion (shares the party's HP out, then heals)", params: [P("pct", "% max HP", 14, 1, 60)],
       value: (p) => healPP(p.pct) + 15, text: (p) => `share the party's HP out evenly, then heal ${p.pct}% max HP` },
+    { id: "requiem", cat: "heal", game: "requiem (Unity: Lyressa)", label: "Requiem (heals a share of missing HP)", params: [P("pct", "% of missing HP", 35, 5, 100, 5)],
+      value: (p) => healPP(p.pct * 0.4), multiOverheal: true, text: (p) => `heal ${p.pct}% of the HP the target is missing` },
+    { id: "secondWind", cat: "heal", game: "secondWind (Unity: Auregor)", label: "Second Wind (lifts the most hurt ally to a line, shields all)", params: [P("pct", "% max HP shield", 12, 1, 60), P("line", "% HP", 50, 10, 100, 5), TURNS(2, 4)],
+      value: (p) => healPP(p.pct) + 12, text: (p) => `bring the ally with the least HP up to ${p.line}% HP, and shield ${p.pct}% max HP ${turnsTxt(p.turns)}` },
     { id: "reckoning", cat: "damage", game: "reckoning (Unity: Vitaurus)", label: "Reckoning (% own max HP, more against a fuller target)", params: [P("mult", "% own max HP", 6, 1, 40), P("per", "% more per 10% HP the target has", 8, 0, 30)],
       value: (p) => K.hit * pct(p.mult) * K.hpPerAtk * (1 + p.per / 100 * 6), text: (p) => `${p.mult}% of own max HP, +${p.per}% for each 10% HP the target has` },
     { id: "ascension", cat: "damage", game: "ascension (Unity: Seraphine)", label: "Ascension (harder for each ally at or over a line of HP)", params: [P("mult", "% ATK", 100, 5, 1000, 5), P("per", "% ATK more per ally", 20, 0, 100, 1), P("line", "% HP", 70, 10, 100, 5)],
