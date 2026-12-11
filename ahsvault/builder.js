@@ -25,7 +25,13 @@
   const n0 = (x) => (Math.round(x * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 });
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const chars = () => ((V.state() && V.state().characters) || []).slice().sort((a, b) => a.name.localeCompare(b.name));
-  const charOf = (id) => chars().find((c) => c.id === id);
+  // A boss stage (b-001-2, from the Bosses tab) is built here like a hero: its kit is kept on the boss's row, not the
+  // Kits tab, it has no star budget to answer to, and no skill icons or battle effects of its own yet.
+  const isBoss = (id) => /^b-\d{3,6}-[123]$/.test(String(id));
+  const bossStages = () => ((V.state() && V.state().bosses) || []).flatMap((b) => [1, 2, 3].map((n) =>
+    ({ id: `${b.id}-${n}`, name: `${b.name || b.id} · stage ${n}`, stars: 5, class: "", boss: b.id, stage: n, kit: (b.kits || [])[n - 1] || null, updated: b.updated })));
+  const bossKits = () => bossStages().filter((x) => x.kit).map((x) => ({ char: x.id, name: x.name, stars: 5, kit: x.kit, updated: x.updated, updatedBy: "" }));
+  const charOf = (id) => chars().find((c) => c.id === id) || (isBoss(id) ? bossStages().find((c) => c.id === id) : undefined);
   // A save is identified by its time and who made it: times are whole seconds,
   // so two people saving in the same second still count as different saves.
   const stampOf = (rec) => (rec ? `${rec.updated}|${rec.updatedBy}` : "");
@@ -51,7 +57,7 @@
     root = el;
     root.innerHTML = `<p class="muted"><span class="spinner"></span> Loading kits…</p>`;
     // Always the latest: someone else may have saved since this page loaded.
-    try { kits = (await V.api("/api/kits")).kits; const st = V.state(); if (st) st.kits = kits; }
+    try { kits = (await V.api("/api/kits")).kits; const st = V.state(); if (st) st.kits = kits; kits = kits.concat(bossKits()); }
     catch (e) { if (root) root.innerHTML = `<div class="panel">Couldn't load saved kits: ${esc(e.message)}</div>`; return; }
     // The skills' battle effects: without them (an older worker) the builder still opens, on the defaults.
     try { fxAll = (await V.api("/api/fx")).fx || []; } catch { fxAll = []; }
@@ -99,7 +105,7 @@
   // project (Tools/skill-gifs.sh) and uploaded with the export key. It shows the saved kit and effects of that day.
   function clipBox(k) {
     const a = hero ? V.assetsOf(hero)["fx_" + k] : null, clip = a && a.clip;
-    if (!clip) return `<div class="bl-up"><p class="muted small">No battle preview rendered for this skill yet.</p>${hero ? V.clipAskHTML(hero) : ""}</div>`;
+    if (!clip) return `<div class="bl-up"><p class="muted small">No battle preview rendered for this skill yet.</p>${hero && !isBoss(hero) ? V.clipAskHTML(hero) : ""}</div>`;
     const stale = V.clipStale(hero, clip);
     return `<details class="bl-up bl-clip" open>
       <summary>Battle preview · <b>${esc(new Date(clip.modifiedTime).toLocaleDateString())}</b> ${stale ? `<b class="clip-stale">out of date</b> <span class="muted">the kit or its effects were saved after this clip was made</span>` : `<span class="muted">the skill as the game played it that day, against training dummies</span>`}</summary>
@@ -127,9 +133,9 @@
         <span class="bl-fxex">${FX.extras.map(([v, l]) => `<label><input type="checkbox" data-fxextra="${v}"${(r.extras || []).includes(v) ? " checked" : ""}> ${esc(l)}</label>`).join("")}</span>
       </div>
       <div class="bl-upbar">
-        <button type="button" class="tiny primary" data-fxsave${hero ? "" : " disabled"}>Save effects</button>
+        <button type="button" class="tiny primary" data-fxsave${hero && !isBoss(hero) ? "" : " disabled"}>Save effects</button>
         <button type="button" class="tiny" data-fxclear${set ? "" : " disabled"}>Back to default</button>
-        <span class="muted small" data-fxstate>${hero ? (fxDirty() ? "Unsaved changes." : "") : "Pick a hero to save effects."}</span>
+        <span class="muted small" data-fxstate>${isBoss(hero) ? "Battle effects aren't kept for boss stages yet." : hero ? (fxDirty() ? "Unsaved changes." : "") : "Pick a hero to save effects."}</span>
       </div>
     </details>`;
   }
@@ -190,7 +196,7 @@
       <h2>Kit builder</h2>
       <div class="bl-bar">
         <div><label for="blh">Hero</label>
-          <select id="blh"><option value="">Scratch kit (not saved)</option>${chars().map((x) => `<option value="${esc(x.id)}"${x.id === hero ? " selected" : ""}>${esc(x.name)} · ${x.stars}★${kits.some((k) => k.char === x.id) ? " · built" : ""}</option>`).join("")}</select></div>
+          <select id="blh"><option value="">Scratch kit (not saved)</option>${chars().map((x) => `<option value="${esc(x.id)}"${x.id === hero ? " selected" : ""}>${esc(x.name)} · ${x.stars}★${kits.some((k) => k.char === x.id) ? " · built" : ""}</option>`).join("")}${bossStages().length ? `<optgroup label="Bosses">${bossStages().map((x) => `<option value="${esc(x.id)}"${x.id === hero ? " selected" : ""}>${esc(x.name)}${x.kit ? " · built" : ""}</option>`).join("")}</optgroup>` : ""}</select></div>
         <div><label for="bls">Stars</label>
           <select id="bls">${[1, 2, 3, 4, 5].map((s) => `<option value="${s}"${s === kit.stars ? " selected" : ""}>${s}★</option>`).join("")}</select></div>
         <div class="bl-acts">
@@ -198,7 +204,7 @@
           <button id="blsave" class="primary" type="button"${hero ? "" : " disabled"}>Save kit</button>
         </div>
       </div>
-      <p class="muted small" id="blstate">${c && c.stars !== kit.stars ? `${esc(c.name)} is ${c.stars}★ on the Characters tab; this kit is scored as ${kit.stars}★. ` : ""}${rec ? `Saved by ${esc(rec.updatedBy.split("@")[0])}, ${esc(new Date(rec.updated).toLocaleString())}.` : hero ? "Not built yet." : "Pick a hero to save this kit to them."}</p>
+      <p class="muted small" id="blstate">${c && c.boss ? `A boss stage: the score is shown for comparison only, a boss answers to no star budget. <a href="#/bosses/${esc(c.boss)}">Back to the boss</a>. ` : c && c.stars !== kit.stars ? `${esc(c.name)} is ${c.stars}★ on the Characters tab; this kit is scored as ${kit.stars}★. ` : ""}${rec ? (rec.updatedBy ? `Saved by ${esc(rec.updatedBy.split("@")[0])}, ${esc(new Date(rec.updated).toLocaleString())}.` : "Saved.") : hero ? "Not built yet." : "Pick a hero to save this kit to them."}</p>
       <div class="bl-score" id="blscore"></div>
       <div id="blres">${resPanel()}</div>
       <div class="bl-parts">${PARTS.map(([k, label]) => partCard(k, label)).join("")}</div>
@@ -369,6 +375,7 @@
   function iconTile(k, label) {
     const a = iconAsset(k);
     if (!hero) return `<span class="bl-icon none" title="Pick a hero to upload icons">Icon</span>`;
+    if (isBoss(hero)) return `<span class="bl-icon none" title="Boss stages have no skill icons yet">Icon</span>`;
     if (k === "positional" && !a) {
       const d = V.positionalIcon(hero, kit.positional.role);
       if (d) return `<span class="bl-iconwrap"><button type="button" class="bl-icon dflt" data-icon="${k}" title="The ${esc(R.ROLES[kit.positional.role].label)} icon, used by every hero of this role. Click to upload ${esc(charOf(hero).name)}'s own instead." aria-label="Upload ${esc(charOf(hero).name)}'s own positional icon">
@@ -808,8 +815,25 @@
     if (focusEff !== undefined) { const el = root.querySelector(`.bl-part[data-part="${k}"] .bl-eff[data-i="${focusEff}"] select`); if (el) el.focus(); }
   }
 
+  // A boss stage's kit goes to its boss's row (the Bosses tab).
+  async function saveBoss() {
+    const c = charOf(hero);
+    busy = true; score();
+    try {
+      const r = await V.api(`/api/bosses/${encodeURIComponent(c.boss)}/kit/${c.stage}`, { method: "PUT", json: { kit } });
+      const st = V.state();
+      if (st) st.bosses = (st.bosses || []).map((b) => (b.id === r.boss.id ? r.boss : b));
+      kits = kits.filter((k) => !isBoss(k.char)).concat(bossKits());
+      loadedAt = stampOf(kits.find((k) => k.char === hero));
+      saved = JSON.stringify(kit);
+      V.toast(`Saved the kit of ${c.name}`);
+      busy = false; render();
+    } catch (e) { busy = false; score(); V.toast(e.message, true); }
+  }
+
   async function save() {
     if (!hero || busy) return;
+    if (isBoss(hero)) return saveBoss();
     // Saving over a kit someone else saved (or one saved since this was opened) asks first.
     let latest = null;
     try { latest = ((await V.api("/api/kits")).kits || []).find((k) => k.char === hero); } catch { /* checked server-side anyway */ }

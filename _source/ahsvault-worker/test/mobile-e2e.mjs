@@ -132,6 +132,7 @@ const ROUTES = [
   ["character", "#/c/c001", "#cform"],
   ["new-character", "#/new", "#cform"],
   ["mc", "#/mc", ".tile"],
+  ["bosses", "#/bosses", "#addboss"],
   ["mc-portrait", "#/mc/m-001", "#mcform"],
   ["narration", "#/scenes", ".panel, .scenes, table"],
   ["scene", "#/scene/1-1/pre", "form"],

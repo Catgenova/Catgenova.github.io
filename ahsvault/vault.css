@@ -851,3 +851,10 @@ p.clip-stale, .clip-ask { margin: 6px 0 0; }
 .envfull { margin-top: 10px; background: #0c0d10; border-radius: 2px; min-height: 120px; }
 .envfull img { display: block; width: 100%; height: auto; }
 @media (max-width: 800px) { .tiles.envtiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .envpage { grid-template-columns: minmax(0, 1fr); } }
+
+/* The Bosses tab: the boss's name form, then one panel per stage. */
+.boss-form { max-width: 560px; margin-bottom: 16px; }
+.boss-stage { margin-bottom: 16px; }
+.boss-h { margin: 14px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #9aa0a6); }
+.boss-kit { flex-wrap: wrap; gap: 8px; }
+.boss-kitline { display: flex; flex-wrap: wrap; gap: 6px; }

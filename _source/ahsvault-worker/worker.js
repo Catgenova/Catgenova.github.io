@@ -66,7 +66,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-09 Environments";
+const BUILD = "2026-12-12 Bosses";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -95,6 +95,17 @@ export const MC_COLS = ["ID", "Name", "Created By", "Updated"];
 export const isMcId = (id) => /^m-\d{3,6}$/.test(String(id));
 // In narration, a slot or speaker is a hero's name, one portrait's code (m-001), or MC: whichever portrait the player chose.
 export const MC_PLAYER = "MC";
+// The Bosses tab: one row per boss (b-001, b-002…). A boss has three stages; each stage has its own kit (kept on the
+// boss's row) and its own art, uploaded like a hero's under the stage's code (b-001-1, b-001-2, b-001-3). "Portrait"
+// is the bust's idle (portrait_idle, as for heroes): a sheet, not the old single-image "portrait" slot.
+export const BOSS_STAGES = [1, 2, 3];
+export const BOSS_ANIMATIONS = ["idle", "idle1", "skill1", "skill2", "skill3"];
+export const BOSS_PORTRAITS = ["portrait_idle", "portrait_laugh", "portrait_mad", "portrait_talk", "portrait_react"];
+export const BOSS_SLOTS = [...BOSS_ANIMATIONS, ...BOSS_PORTRAITS];
+export const BOSS_COLS = ["ID", "Name", "Created By", "Updated", "Stage 1 Kit", "Stage 2 Kit", "Stage 3 Kit"];
+export const isBossId = (id) => /^b-\d{3,6}$/.test(String(id));
+export const isBossStageId = (id) => /^b-\d{3,6}-[123]$/.test(String(id));
+const bossOfStage = (id) => String(id).replace(/-[123]$/, "");
 // The Environments tab: one full-resolution background per row, coded e-001, e-002…
 export const ENV_COLS = ["ID", "Name", "File", "Created By", "Updated"];
 export const isEnvId = (id) => /^e-\d{3,6}$/.test(String(id));
@@ -188,7 +199,7 @@ async function route(request, env, url) {
   if (path === "/" && method === "GET") {
     const connected = !!(await kvOf(env).get("google:refresh"));
     return new Response(`AH Vault worker, build ${BUILD}. Google account ${connected ? "connected" : "NOT connected: open /setup"}.\n` +
-      `Art slots: ${SLOTS.join(", ")}\nMC slots: ${MC_SLOTS.join(", ")}\n`,
+      `Art slots: ${SLOTS.join(", ")}\nMC slots: ${MC_SLOTS.join(", ")}\nBoss slots (each of 3 stages): ${BOSS_SLOTS.join(", ")}\n`,
       { headers: { "Content-Type": "text/plain" } });
   }
   if (path === "/setup" && method === "GET") return setupStart(env, url);
@@ -219,6 +230,10 @@ async function route(request, env, url) {
   if (parts[0] === "mc" && parts.length === 1 && method === "POST") return json(await createMc(g, await request.json().catch(() => ({})), user), 201);
   if (parts[0] === "mc" && parts.length === 2 && method === "PUT") return json(await updateMc(g, parts[1], await request.json()));
   if (parts[0] === "mc" && parts.length === 2 && method === "DELETE") return json(await deleteMc(g, parts[1]));
+  if (parts[0] === "bosses" && parts.length === 1 && method === "POST") return json(await createBoss(g, await request.json().catch(() => ({})), user), 201);
+  if (parts[0] === "bosses" && parts.length === 2 && method === "PUT") return json(await updateBoss(g, parts[1], await request.json()));
+  if (parts[0] === "bosses" && parts.length === 2 && method === "DELETE") return json(await deleteBoss(g, parts[1]));
+  if (parts[0] === "bosses" && parts.length === 4 && parts[2] === "kit" && method === "PUT") return json(await saveBossKit(g, parts[1], parts[3], await request.json(), user));
   if (parts[0] === "env" && parts.length === 1 && method === "POST") return json(await createEnv(g, await request.json().catch(() => ({})), user), 201);
   if (parts[0] === "env" && parts.length === 2 && method === "PUT") return json(await updateEnv(g, parts[1], await request.json()));
   if (parts[0] === "env" && parts.length === 2 && method === "DELETE") return json(await deleteEnv(g, parts[1]));
@@ -728,10 +743,11 @@ async function listAssets(g, char, slot) {
 }
 
 async function getState(g) {
-  const [data, assets, kits, fx, clipRequests, mc, env] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits), readFx(g).catch(() => []), readClipRequests(g), readMc(g), readEnv(g)]);
+  const [data, assets, kits, fx, clipRequests, mc, env, bosses] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits), readFx(g).catch(() => []), readClipRequests(g), readMc(g), readEnv(g), readBosses(g)]);
   return {
     ...data,
     mc,
+    bosses: bosses.map(({ row, ...x }) => x),
     env: env.map(({ row, ...x }) => x),
     assets,
     kits,
@@ -819,6 +835,96 @@ async function deleteMc(g, id) {
   // The folder goes last: trashing it first would take its files out of reach of the list above on a retry.
   for (const f of files.sort((a, b) => (a.mimeType === FOLDER_MIME) - (b.mimeType === FOLDER_MIME))) await g.patchFile(f.id, { trashed: true });
   await logChange(g, { area: "MC", action: "deleted", target: id, summary: `Deleted portrait ${id}${old.name ? ` (${old.name})` : ""}; its art went to the Drive trash`, link: "#/mc" });
+  return { ok: true, deleted: id, trashed: files.length };
+}
+
+// ------------------------------------------------------------------ Bosses
+//
+// One row per boss on the Sheet's Bosses tab, with its three stages' kits as JSON (the hero kit format). Each
+// stage's art sits in Drive under Bosses/<id>/<id>-<stage>/, uploaded and listed like a hero's, with the stage's
+// code (b-001-2) where a hero's id goes.
+
+const parseKit = (text) => { try { const k = JSON.parse(String(text || "")); return k && typeof k === "object" ? k : null; } catch { return null; } };
+
+async function readBosses(g) {
+  await ensureTab(g, "Bosses", BOSS_COLS);
+  const [rows] = await g.sheetsGet(["Bosses!A2:G"]);
+  return rows.map((r, i) => ({ row: i + 2, id: String(cell(r[0])), name: String(cell(r[1])), createdBy: String(cell(r[2])), updated: String(cell(r[3])),
+    kits: BOSS_STAGES.map((n) => parseKit(cell(r[3 + n]))) }))
+    .filter((b) => isBossId(b.id));
+}
+const bossToRow = (b) => [b.id, b.name, b.createdBy, b.updated, ...BOSS_STAGES.map((n) => (b.kits[n - 1] ? JSON.stringify(b.kits[n - 1]) : ""))];
+const bossName = (v) => String(v === undefined || v === null ? "" : v).trim().slice(0, 60);
+const bossOut = ({ row, ...b }) => b;
+
+// The Drive folder the bosses' folders live in, made the first time one is added.
+async function bossRoot(g) {
+  await g.setup();
+  if (g.cfg.bossesId) return g.cfg.bossesId;
+  const found = await g.listFiles("appProperties has { key='ahsvault' and value='bossroot' } and trashed=false");
+  const folder = found[0] || await g.createFolder("Bosses", g.cfg.rootId, { ahsvault: "bossroot" });
+  g.cfg = { ...g.cfg, bossesId: folder.id };
+  await g.kv.put("cfg", JSON.stringify(g.cfg));
+  return folder.id;
+}
+// A boss's own folder (its stages' folders go inside), made again if it was lost.
+async function bossFolder(g, id) {
+  const found = await g.listFiles(`appProperties has { key='char' and value='${id}' } and appProperties has { key='ahsvault' and value='bossfolder' } and trashed=false`);
+  return found[0] || g.createFolder(id, await bossRoot(g), { ahsvault: "bossfolder", char: id });
+}
+
+async function createBoss(g, input, user) {
+  const list = await readBosses(g);
+  const next = list.reduce((m, o) => Math.max(m, Number(o.id.replace(/\D/g, "")) || 0), 0) + 1;
+  const b = { id: "b-" + String(next).padStart(3, "0"), name: bossName(input && input.name), createdBy: user, updated: now(), kits: [null, null, null] };
+  await bossFolder(g, b.id);
+  await g.sheetsAppend("Bosses!A:G", [bossToRow(b)]);
+  await logChange(g, { area: "Bosses", action: "created", target: b.id, summary: `Added boss ${b.id}${b.name ? ` (${b.name})` : ""}`, link: `#/bosses/${b.id}` });
+  return { boss: b };
+}
+
+async function updateBoss(g, id, input) {
+  const list = await readBosses(g);
+  const old = list.find((o) => o.id === id);
+  if (!old) throw new HttpError(404, "no boss " + id);
+  const b = { ...old, name: bossName(input && input.name), updated: now() };
+  await g.sheetsUpdate([{ range: `Bosses!A${old.row}:G${old.row}`, values: [bossToRow(b)] }]);
+  if (b.name !== old.name) await logChange(g, { area: "Bosses", action: "renamed", target: id, summary: `${id}: ${old.name || "no name"} → ${b.name || "no name"}`, link: `#/bosses/${id}` });
+  return { boss: bossOut(b) };
+}
+
+// Saves one stage's kit ({ kit }, the hero kit format; { kit: null } clears it).
+async function saveBossKit(g, id, stage, body, user) {
+  const n = Number(stage);
+  if (!BOSS_STAGES.includes(n)) throw new HttpError(400, "a boss has stages 1, 2 and 3");
+  const list = await readBosses(g);
+  const old = list.find((o) => o.id === id);
+  if (!old) throw new HttpError(404, "no boss " + id);
+  const kit = (body || {}).kit;
+  if (kit !== null && (!kit || typeof kit !== "object" || Array.isArray(kit) || typeof kit.skills !== "object")) throw new HttpError(400, "send the kit as { kit: { skills, passive, positional } }");
+  if (kit && JSON.stringify(kit).length > KIT_MAX) throw new HttpError(413, "that kit is too big to save");
+  const b = { ...old, kits: old.kits.map((k, i) => (i === n - 1 ? kit : k)), updated: now() };
+  await g.sheetsUpdate([{ range: `Bosses!A${old.row}:G${old.row}`, values: [bossToRow(b)] }]);
+  await logChange(g, { area: "Bosses", action: kit ? (old.kits[n - 1] ? "edited kit" : "built kit") : "cleared kit", target: id,
+    summary: `${kit ? (old.kits[n - 1] ? "Edited" : "Built") : "Cleared"} ${old.name || id}'s stage ${n} kit`, link: `#/bosses/${id}`, by: user });
+  return { boss: bossOut(b) };
+}
+
+// Removes a boss: its row (and so its kits), and every stage's art to the Drive trash.
+async function deleteBoss(g, id) {
+  const list = await readBosses(g);
+  const old = list.find((o) => o.id === id);
+  if (!old) throw new HttpError(404, "no boss " + id);
+  const info = await g.call(`${SHEETS}/${g.cfg.sheetId}?fields=sheets.properties`);
+  const tab = info.sheets.find((x) => x.properties.title === "Bosses");
+  await g.call(`${SHEETS}/${g.cfg.sheetId}:batchUpdate`, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ requests: [{ deleteDimension: { range: { sheetId: tab.properties.sheetId, dimension: "ROWS", startIndex: old.row - 1, endIndex: old.row } } }] }) });
+  let files = [];
+  for (const owner of [...BOSS_STAGES.map((n) => `${id}-${n}`), id])
+    files = files.concat(await g.listFiles(`appProperties has { key='char' and value='${owner}' } and trashed=false`));
+  // Folders go last: trashing one first would take its files out of reach of the lists above on a retry.
+  for (const f of files.sort((a, b) => (a.mimeType === FOLDER_MIME) - (b.mimeType === FOLDER_MIME))) await g.patchFile(f.id, { trashed: true });
+  await logChange(g, { area: "Bosses", action: "deleted", target: id, summary: `Deleted boss ${id}${old.name ? ` (${old.name})` : ""}; its art went to the Drive trash`, link: "#/bosses" });
   return { ok: true, deleted: id, trashed: files.length };
 }
 
@@ -1073,11 +1179,15 @@ const SHEET_MIME = "image/png";
 const PORTRAIT_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
 
 async function uploadAsset(g, id, slot, form, user) {
-  const mc = isMcId(id);
-  if (!(mc ? MC_SLOTS : SLOTS).includes(slot)) throw new HttpError(400, "unknown slot " + slot);
-  if (!mc && !/^c\d{1,6}$/.test(id)) throw new HttpError(400, "bad character id");
+  const mc = isMcId(id), boss = isBossStageId(id);
+  if (!(mc ? MC_SLOTS : boss ? BOSS_SLOTS : SLOTS).includes(slot)) throw new HttpError(400, "unknown slot " + slot);
+  if (!mc && !boss && !/^c\d{1,6}$/.test(id)) throw new HttpError(400, "bad character id");
   await g.setup();
   let folder = await charFolder(g, id);
+  if (!folder && boss) {
+    if (!(await readBosses(g)).some((o) => o.id === bossOfStage(id))) throw new HttpError(404, "no boss " + bossOfStage(id));
+    folder = await g.createFolder(id, (await bossFolder(g, bossOfStage(id))).id, { ahsvault: "charfolder", char: id });
+  }
   if (!folder && mc) {
     if (!(await readMc(g)).some((o) => o.id === id)) throw new HttpError(404, "no portrait " + id);
     folder = await g.createFolder(id, await mcRoot(g), { ahsvault: "charfolder", char: id });
@@ -1157,8 +1267,8 @@ async function uploadAsset(g, id, slot, form, user) {
   }
   const had = existing.some((f) => f.kind === "sheet");
   await logChange(g, { area: "Art", action: had ? "replaced" : "uploaded", target: id,
-    summary: `${had ? "Replaced" : "Uploaded"} ${SLOT_LABEL[slot]} for ${mc ? id : artName(form, id)} (${m.frameCount} frames, ${m.fps} fps)`,
-    link: mc ? `#/mc/${id}` : `#/c/${id}`, drive: driveLink(out[0]) });
+    summary: `${had ? "Replaced" : "Uploaded"} ${SLOT_LABEL[slot]} for ${mc ? id : boss ? `boss ${bossOfStage(id)} stage ${id.slice(-1)}` : artName(form, id)} (${m.frameCount} frames, ${m.fps} fps)`,
+    link: mc ? `#/mc/${id}` : boss ? `#/bosses/${bossOfStage(id)}` : `#/c/${id}`, drive: driveLink(out[0]) });
   return { files: out };
 }
 
@@ -1170,15 +1280,15 @@ const artName = (form, id) => String(form.get("name") || id).slice(0, 60);
 const driveLink = (f) => (f && f.id ? `https://drive.google.com/file/d/${f.id}/view` : "");
 
 async function deleteAsset(g, id, slot, name) {
-  const mc = isMcId(id);
-  if (!(mc ? MC_SLOTS : SLOTS).includes(slot)) throw new HttpError(400, "unknown slot " + slot);
+  const mc = isMcId(id), boss = isBossStageId(id);
+  if (!(mc ? MC_SLOTS : boss ? BOSS_SLOTS : SLOTS).includes(slot)) throw new HttpError(400, "unknown slot " + slot);
   await g.setup();
   const files = await listAssets(g, id, slot);
   for (const f of files) await g.patchFile(f.id, { trashed: true });
   if (files.length) {
     const icon = ICONS.includes(slot);
     await logChange(g, { area: icon ? "Skills" : "Art", action: "removed", target: id,
-      summary: `Removed ${SLOT_LABEL[slot]} from ${mc ? id : String(name || id).slice(0, 60)} (to the Drive trash)`, link: mc ? `#/mc/${id}` : icon ? `#/skills/builder/${id}` : `#/c/${id}` });
+      summary: `Removed ${SLOT_LABEL[slot]} from ${mc ? id : boss ? `boss ${bossOfStage(id)} stage ${id.slice(-1)}` : String(name || id).slice(0, 60)} (to the Drive trash)`, link: mc ? `#/mc/${id}` : boss ? `#/bosses/${bossOfStage(id)}` : icon ? `#/skills/builder/${id}` : `#/c/${id}` });
   }
   return { trashed: files.length };
 }
@@ -1695,7 +1805,11 @@ function approvedNarration(data) {
 }
 
 async function exportManifest(g) {
-  const [data, assets, kits, sects, fx, mc, env] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits), readSects(g), listFx(g).then((r) => r.fx), readMc(g), readEnv(g)]);
+  const [data, allAssets, kits, sects, fx, mc, env, bosses] = await Promise.all([readAll(g), g.setup().then(() => listAssets(g)), listKits(g).then((r) => r.kits), readSects(g), listFx(g).then((r) => r.fx), readMc(g), readEnv(g), readBosses(g)]);
+  // Boss art is listed apart (bossAssets), so a game that doesn't read bosses yet downloads none of it.
+  const assets = allAssets.filter((a) => !isBossStageId(a.char)), bossAssets = allAssets.filter((a) => isBossStageId(a.char));
+  const assetOut = (a) => ({ id: a.id, char: a.char, slot: a.slot, kind: a.kind, name: a.name, mimeType: a.mimeType,
+    modifiedTime: a.modifiedTime, size: a.size, ...(a.meta ? { meta: a.meta } : {}), ...(a.width ? { width: a.width, height: a.height } : {}) });
   return {
     format: "ahsvault-export", version: 1, build: BUILD, exportedAt: now(),
     // Only approved scenes go to the game; drafts and scenes waiting for review stay in the vault.
@@ -1712,8 +1826,12 @@ async function exportManifest(g) {
     fx: fx.map(({ updatedBy, updated, ...x }) => x),
     // Every vault file: spritesheet PNGs (kind "sheet", with frame meta), their
     // Unity meta JSON ("meta"), WebP previews ("preview"), icons ("icon").
-    assets: assets.map((a) => ({ id: a.id, char: a.char, slot: a.slot, kind: a.kind, name: a.name, mimeType: a.mimeType,
-      modifiedTime: a.modifiedTime, size: a.size, ...(a.meta ? { meta: a.meta } : {}), ...(a.width ? { width: a.width, height: a.height } : {}) })),
+    assets: assets.map(assetOut),
+    // The Bosses tab: each boss's three stages, with the stage's kit (null until built) and the code its art is
+    // filed under in bossAssets (char = b-001-2; slots idle, idle1, skill1–3, portrait_idle, portrait_laugh,
+    // portrait_mad, portrait_talk, portrait_react).
+    bosses: bosses.map((b) => ({ id: b.id, name: b.name, updated: b.updated, stages: BOSS_STAGES.map((n) => ({ stage: n, art: `${b.id}-${n}`, kit: b.kits[n - 1] })) })),
+    bossAssets: bossAssets.map(assetOut),
   };
 }
 

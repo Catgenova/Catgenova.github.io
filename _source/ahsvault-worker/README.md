@@ -88,6 +88,33 @@ label for the team; the game and narration go by the code, which never changes.
   `/api/assets/<id>/<slot>` as for heroes. `/api/state` and `/export/manifest` carry `mc` (id, name, updated; no
   emails in the export), and the portraits' files are in `assets` under their code.
 
+## Bosses (the Bosses tab, the Sheet's Bosses tab)
+
+A boss gets a code (`b-001`, `b-002`…) that never changes, and a name. Each
+boss has **three stages**, and each stage has its own kit and its own art.
+
+- **Sheet:** one row per boss on the **Bosses** tab: ID · Name · Created By ·
+  Updated · Stage 1 Kit · Stage 2 Kit · Stage 3 Kit (each kit as JSON, in the
+  heroes' kit format). Boss kits are not on the Kits tab.
+- **Kits:** a stage's **Build kit** opens the kit builder on that stage
+  (`#/skills/builder/b-001-2`). The score is shown for comparison only: a
+  boss answers to no star budget. Stages have no skill icons or battle-effect
+  recipes yet.
+- **Art:** ten slots per stage, uploaded and sliced like a hero's:
+  `idle`, `idle1`, `skill1`, `skill2`, `skill3`, and the portraits
+  `portrait_idle` (shown as "Portrait"), `portrait_laugh`, `portrait_mad`,
+  `portrait_talk`, `portrait_react`. Files go to Drive under
+  `Bosses/b-001/b-001-2/` as `b-001-2_<slot>.png` (+ `.json`, + preview).
+- **API:** `POST /api/bosses`, `PUT|DELETE /api/bosses/<id>`,
+  `PUT /api/bosses/<id>/kit/<1-3>` (`{ kit }`, or `{ kit: null }` to clear),
+  and art through `/api/assets/<id>-<stage>/<slot>`.
+- **Export:** the manifest has `bosses` (each with `stages: [{ stage, art,
+  kit }]`) and `bossAssets` (the stages' files, `char` = the stage's `art`
+  code). Boss files are kept out of `assets`, so a game that doesn't read
+  bosses yet downloads none of them.
+- Deleting a boss removes its row and kits, and sends every stage's art to
+  the Drive trash.
+
 ## Art tasks (the Sheet's Tasks tab)
 
 The Tasks tab on the site is a board of art requests with four columns:
@@ -422,7 +449,7 @@ copies:
 
 ## Testing locally
 
-`test/e2e.mjs` (plus `storymap-e2e.mjs`, `tasks-e2e.mjs`, `chat-log-e2e.mjs`, `skills-e2e.mjs`, `mobile-e2e.mjs` (every page at phone size: nothing may scroll sideways), and the browserless `columns-migration.mjs` and `export.mjs`) runs the Worker and the page against a fake Google
+`test/e2e.mjs` (plus `storymap-e2e.mjs`, `tasks-e2e.mjs`, `chat-log-e2e.mjs`, `skills-e2e.mjs`, `mobile-e2e.mjs` (every page at phone size: nothing may scroll sideways), `bosses-e2e.mjs`, and the browserless `columns-migration.mjs`, `export.mjs` and `bosses.mjs`) runs the Worker and the page against a fake Google
 (`test/mock-google.mjs`) in headless Chromium. It covers setup, sign-in
 refusals, characters, spritesheet upload, renames and narration:
 

@@ -32,7 +32,7 @@ jobs:
           NODE_PATH: ${{ runner.temp }}/pw/node_modules
         run: |
           mkdir -p "$RUNNER_TEMP/shots"
-          for t in export append-columns columns-migration e2e storymap-e2e sects-e2e skills-e2e; do
+          for t in export bosses append-columns columns-migration e2e storymap-e2e sects-e2e skills-e2e bosses-e2e; do
             echo "== $t"; node "_source/ahsvault-worker/test/$t.mjs" "" "$RUNNER_TEMP/shots"
           done
       - name: Deploy to Cloudflare

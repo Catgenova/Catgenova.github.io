@@ -17,6 +17,13 @@
   const MC_BUST_LABEL = { portrait_idle: "Idle", portrait_idle1: "Idle 1", portrait_idle2: "Idle 2", portrait_idle3: "Idle 3", portrait_idle4: "Idle 4",
     portrait_talk: "Talk", portrait_laugh: "Laugh", portrait_react: "React", portrait_mad: "Mad" };
   // In narration: "MC" is whichever portrait the player chose; a code (m-001) is that portrait whoever plays.
+  // The Bosses tab: each boss (b-001…) has three stages, and each stage its own art, filed under the stage's code
+  // (b-001-2) with these slots (the Worker's BOSS_SLOTS). "Portrait" is the bust's idle sheet.
+  const BOSS_ANIMS = ["idle", "idle1", "skill1", "skill2", "skill3"];
+  const BOSS_PORTRAITS = ["portrait_idle", "portrait_laugh", "portrait_mad", "portrait_talk", "portrait_react"];
+  const BOSS_SLOTS = [...BOSS_ANIMS, ...BOSS_PORTRAITS];
+  const BOSS_BUST_LABEL = { portrait_idle: "Portrait", portrait_laugh: "Portrait laugh", portrait_mad: "Portrait mad", portrait_talk: "Portrait talk", portrait_react: "Portrait react" };
+  const BOSS_STAGES = [1, 2, 3];
   const MC_PLAYER = "MC";
   const isMc = (id) => /^m-\d{3,6}$/.test(String(id));
   const isBust = (slot) => String(slot).startsWith("portrait_");
@@ -246,7 +253,7 @@
     if (!session) return signIn();
     const hash = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
     const [page, a, b] = hash.split("/");
-    const navKey = page === "mc" ? "mc" : page === "env" ? "env" : page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : page === "chat" ? "chat" : page === "log" ? "log" : page === "skills" ? "skills" : page === "moderation" ? "moderation" : page === "liveops" ? "liveops" : page === "herousage" ? "herousage" : page === "sects" ? "sects" : "characters";
+    const navKey = page === "mc" ? "mc" : page === "env" ? "env" : page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : page === "chat" ? "chat" : page === "log" ? "log" : page === "skills" ? "skills" : page === "moderation" ? "moderation" : page === "liveops" ? "liveops" : page === "herousage" ? "herousage" : page === "sects" ? "sects" : page === "bosses" ? "bosses" : "characters";
     setNav(navKey);
     try {
       if (!state) app.innerHTML = `<p class="muted center pad"><span class="spinner"></span> Loading the vault…</p>`;
@@ -256,6 +263,7 @@
       if (page === "new") return characterForm(null);
       if (page === "c" && a) return characterView(a);
       if (page === "mc") return a ? mcPage(a) : mcView();
+      if (page === "bosses") return a ? bossPage(a) : bossesView();
       if (page === "env") return a ? envPage(a) : envView();
       if (page === "scenes") return scenesView();
       if (page === "scene") return sceneEditor(a === "new" ? null : a, b);
@@ -834,6 +842,127 @@
 
   const mcLabel = (m) => (m.name ? `${m.id} · ${m.name}` : m.id);
   const mcHave = (id) => { const a = assetsOf(id); return MC_SLOTS.filter((s) => a[s] && a[s].sheet).length; };
+
+  // ---------------------------------------------------------------- Bosses
+
+  const bossLabel = (b) => (b.name ? `${b.id} · ${b.name}` : b.id);
+  const stageId = (id, n) => `${id}-${n}`;
+  const bossHave = (id) => BOSS_STAGES.reduce((sum, n) => { const a = assetsOf(stageId(id, n)); return sum + BOSS_SLOTS.filter((s) => a[s] && a[s].sheet).length; }, 0);
+  const bossKitCount = (b) => (b.kits || []).filter(Boolean).length;
+
+  function bossesView() {
+    const list = state.bosses || [];
+    const tile = (b) => {
+      // The tile shows the first stage that has art: its battle idle first, else any sheet.
+      let pick = null;
+      for (const n of BOSS_STAGES) {
+        const a = assetsOf(stageId(b.id, n));
+        const sheetOf = (s) => (a[s] && a[s].sheet ? { preview: a[s].preview, sheet: a[s].sheet } : null);
+        pick = BOSS_SLOTS.map(sheetOf).find(Boolean);
+        if (pick) break;
+      }
+      return `<a class="tile" href="#/bosses/${esc(b.id)}">
+        <div class="${floorCls("")}">${artInner(pick || {}) || '<span class="muted small" style="align-self:center">No art</span>'}</div>
+        <div class="nm"><span>${esc(b.name || b.id)}</span></div>
+        <div class="sub"><span>${esc(b.id)} · ${bossKitCount(b)}/3 kits</span><span>${bossHave(b.id)}/${BOSS_SLOTS.length * 3}</span></div></a>`;
+    };
+    app.innerHTML = `
+      <div class="head"><h1>Bosses</h1><span class="mono muted small">${list.length} boss${list.length === 1 ? "" : "es"}</span><span class="spacer"></span>
+        <button class="primary" id="addboss">+ Add boss</button></div>
+      <p class="muted small">Each boss gets a code (b-001, b-002…) and has three stages. Every stage has its own kit and its own art: five battle animations and five portraits.</p>
+      ${list.length ? `<div class="panel"><div class="tiles" id="tiles">${list.map(tile).join("")}</div></div>`
+        : `<div class="panel center pad muted">No bosses yet. Add the first: it becomes b-001.</div>`}`;
+    $("#addboss").onclick = async (e) => {
+      e.target.disabled = true;
+      try {
+        const res = await api("/api/bosses", { method: "POST", json: {} });
+        await load(true);
+        toast(`Added ${res.boss.id}`);
+        if (stillOn("#/bosses")) location.hash = "#/bosses/" + res.boss.id;
+      } catch (err) { toast(err.message, true); e.target.disabled = false; }
+    };
+    hydrate();
+  }
+
+  function bossPage(id) {
+    const list = state.bosses || [];
+    const b = list.find((x) => x.id === id);
+    if (!b) { app.innerHTML = `<div class="panel center pad">No boss ${esc(id)}. <a href="#/bosses">Back</a></div>`; return; }
+    const here = location.hash;
+    const again = () => { if (stillOn(here)) bossPage(id); };
+    const at = list.indexOf(b);
+    const prev = at > 0 ? list[at - 1].id : "", next = at < list.length - 1 ? list[at + 1].id : "";
+    // The upload and mirror dialogs take a hero: a stage stands in as one, and comes back to this page.
+    const stageAs = (n) => ({ id: stageId(id, n), name: `${b.name || id} stage ${n}`, element: "", reopen: () => bossPage(id), anims: BOSS_ANIMS });
+    const kitLine = (kit) => {
+      if (!kit) return `<span class="muted">No kit yet.</span>`;
+      const part = (label, p) => (p && (p.name || (p.effects || []).length) ? `<span class="chip">${label}: ${esc(p.name || "unnamed")}</span>` : "");
+      return [part("Skill 1", (kit.skills || {}).s1), part("Skill 2", (kit.skills || {}).s2), part("Skill 3", (kit.skills || {}).s3), part("Passive", kit.passive), part("Positional", kit.positional)].join(" ") || `<span class="muted">An empty kit.</span>`;
+    };
+    const stage = (n) => {
+      const sid = stageId(id, n), a = assetsOf(sid), kit = (b.kits || [])[n - 1];
+      const have = BOSS_SLOTS.filter((s) => a[s] && a[s].sheet).length;
+      return `<section class="panel boss-stage" data-stage="${n}">
+        <div class="row"><h2 style="margin:0">Stage ${n}</h2><span class="mono muted small">${esc(sid)} · ${have}/${BOSS_SLOTS.length} art</span><span class="spacer"></span>
+          ${BOSS_ANIMS.some((s) => a[s] && a[s].sheet) ? `<button data-mirror title="For art drawn facing left: flip every frame so it faces right">Mirror…</button>` : ""}</div>
+        <h3 class="boss-h">Kit</h3>
+        <div class="row boss-kit"><span class="boss-kitline">${kitLine(kit)}</span><span class="spacer"></span>
+          ${kit ? `<button class="danger" data-clearkit>Clear</button>` : ""}<a class="btn${kit ? "" : " primary"}" href="#/skills/builder/${esc(sid)}">${kit ? "Edit kit" : "Build kit"}</a></div>
+        <h3 class="boss-h">Battle animations</h3>
+        <div class="slots">${BOSS_ANIMS.map((s) => animSlotHTML(s, a[s], "")).join("")}</div>
+        <h3 class="boss-h">Portraits</h3>
+        <div class="slots">${BOSS_PORTRAITS.map((s) => animSlotHTML(s, a[s], "", BOSS_BUST_LABEL)).join("")}</div>
+      </section>`;
+    };
+    app.innerHTML = `
+      <div class="head">
+        <span class="crumbs"><a href="#/bosses">Bosses</a><span class="sep">/</span><h1>${esc(b.name || id)}</h1>
+          <span class="mono muted small">${esc(id)}</span></span>
+        <span class="spacer"></span><span class="mono muted small">${bossKitCount(b)}/3 kits · ${bossHave(id)}/${BOSS_SLOTS.length * 3} art</span>
+        ${prev ? `<a class="btn" href="#/bosses/${esc(prev)}" aria-label="Previous boss">‹</a>` : ""}${next ? `<a class="btn" href="#/bosses/${esc(next)}" aria-label="Next boss">›</a>` : ""}</div>
+      <form class="panel boss-form" id="bossform">
+        <div class="field"><label for="bossname">Name</label><input id="bossname" name="name" maxlength="60" value="${esc(b.name)}" placeholder="The boss's name" autocomplete="off"></div>
+        <p class="muted small">The game goes by the code, <b>${esc(id)}</b>, which never changes; a stage's art is filed under <b>${esc(id)}-1</b>, <b>-2</b> and <b>-3</b>.</p>
+        <div class="row end"><button type="button" class="danger" id="bossdel">Delete</button><span class="spacer"></span><button class="primary" type="submit">Save</button></div></form>
+      ${BOSS_STAGES.map(stage).join("")}`;
+    $("#bossform").onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = e.submitter; btn.disabled = true;
+      try { await api("/api/bosses/" + id, { method: "PUT", json: { name: $("#bossname").value } }); await load(true); toast("Saved"); again(); }
+      catch (err) { toast(err.message, true); btn.disabled = false; }
+    };
+    $("#bossdel").onclick = async () => {
+      const n = bossHave(id), k = bossKitCount(b);
+      if (!(await confirmBox({ title: `Delete ${bossLabel(b)}?`,
+        body: `Its row leaves the Sheet with its ${k} kit${k === 1 ? "" : "s"}, and its ${n} sheet${n === 1 ? "" : "s"} go to the Drive trash (restorable for 30 days). The kits can't be brought back.` }))) return;
+      try { await api("/api/bosses/" + id, { method: "DELETE" }); await load(true); toast("Deleted"); if (stillOn(here)) location.hash = "#/bosses"; }
+      catch (err) { toast(err.message, true); }
+    };
+    const stageOf = (el) => Number(el.closest("[data-stage]").dataset.stage);
+    for (const btn of $$("[data-upload]")) btn.onclick = () => uploadDialog(stageAs(stageOf(btn)), btn.dataset.upload);
+    for (const btn of $$("[data-mirror]")) btn.onclick = () => mirrorDialog(stageAs(stageOf(btn)));
+    for (const btn of $$("[data-clearkit]")) btn.onclick = async () => {
+      const n = stageOf(btn);
+      if (!(await confirmBox({ title: `Clear stage ${n}'s kit?`, body: "The kit is removed from the boss's row. It can't be brought back.", ok: "Clear" }))) return;
+      btn.disabled = true;
+      try { await api(`/api/bosses/${id}/kit/${n}`, { method: "PUT", json: { kit: null } }); await load(true); toast("Cleared"); }
+      catch (err) { toast(err.message, true); }
+      again();
+    };
+    for (const btn of $$("[data-remove]")) btn.onclick = async () => {
+      const slot = btn.dataset.remove, n = stageOf(btn), sid = stageId(id, n), a = assetsOf(sid);
+      if (!(await confirmBox({
+        title: `Remove stage ${n}'s ${BOSS_BUST_LABEL[slot] || ANIM_LABEL[slot]}?`,
+        body: "The spritesheet, its Unity JSON and its preview go to the Drive trash. You can restore them from there for 30 days.",
+        media: artBox(a[slot] && { preview: a[slot].preview, sheet: a[slot].sheet }, "", "", isBust(slot)), ok: "Remove",
+      }))) return;
+      btn.disabled = true;
+      try { await api(`/api/assets/${sid}/${slot}`, { method: "DELETE" }); await load(true); toast("Removed"); }
+      catch (err) { toast(err.message, true); }
+      again();
+    };
+    hydrate();
+  }
 
   // ---------------------------------------------------------------- Environments
   //
