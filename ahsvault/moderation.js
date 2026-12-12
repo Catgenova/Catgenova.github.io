@@ -139,7 +139,7 @@
           <div>${esc(x.message.length > 140 ? x.message.slice(0, 140) + "…" : x.message)}</div></summary>
         <div class="muted small">${x.source === "server"
           ? `${esc(x.type)}${x.path ? ` · ${esc(x.path)}` : ""} · in ${Number(x.phones)} half-minute${x.phones == 1 ? "" : "s"} · last on machine ${esc(x.device || "?")} · release ${esc(x.version)} · first ${esc(when(x.first_at))}`
-          : `${esc(x.type)} · ${Number(x.phones)} report${x.phones == 1 ? "" : "s"} · last on ${esc(x.device || "?")} (${esc(x.platform)}) · first ${esc(when(x.first_at))}`}</div>
+          : `${esc(x.type)} · ${Number(x.phones)} report${x.phones == 1 ? "" : "s"}${x.signed_in === false ? ` · <span class="md-flag" title="No signed-in phone has sent this error: anyone can send one without an account, so it may not be real.">signed-out phones only</span>` : ""} · last on ${esc(x.device || "?")} (${esc(x.platform)}) · first ${esc(when(x.first_at))}`}</div>
         ${x.message.length > 140 ? `<div class="md-text">${esc(x.message)}</div>` : ""}
         <pre class="md-raw muted small" style="white-space:pre-wrap">${esc(x.stack || "")}</pre></details>`).join("")
       : `<p class="muted">No errors from phones or the server in the last 7 days.</p>`;
