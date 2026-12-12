@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-10.34";
+  const VERSION = "2026-12-12.35";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -811,6 +811,15 @@
       value: (p) => K.hit * pct(p.mult) * K.hpPerAtk * (1 + p.per / 100 * 6), text: (p) => `${p.mult}% of own max HP, +${p.per}% for each 10% HP the target has` },
     { id: "ascension", cat: "damage", game: "ascension (Unity: Seraphine)", label: "Ascension (harder for each ally at or over a line of HP)", params: [P("mult", "% ATK", 100, 5, 1000, 5), P("per", "% ATK more per ally", 20, 0, 100, 1), P("line", "% HP", 70, 10, 100, 5)],
       value: (p) => K.hit * pct(p.mult + p.per * 3), text: (p) => `${p.mult}% ATK, +${p.per}% for each ally at ${p.line}% HP or more` },
+    // Ghostfire (Unity): the dead and their ghosts (a fallen ally back for a few turns at a share of its stats, untouchable, still counted dead).
+    { id: "crackedVessel", cat: "heal", game: "crackedVessel (Unity: Urn)", label: "Cracked Vessel (a shield that bursts when it ends)", params: [P("pct", "% max HP shield", 20, 1, 60), P("per", "% more per dead ally", 8, 0, 30), P("mult", "% DEF to every enemy when it ends", 60, 5, 400, 5), TURNS(2, 4)],
+      value: (p) => healPP(p.pct + p.per * 1.5) * K.shieldDecay + K.hit * pct(p.mult) * K.defPerAtk * 2.5, text: (p) => `shield ${p.pct}% max HP, +${p.per}% for each dead ally, ${turnsTxt(p.turns)}; when it breaks or runs out it bursts for ${p.mult}% DEF damage on every enemy` },
+    { id: "tendGhosts", cat: "buff", game: "tendGhosts (Unity: Cindara)", label: "Tend ghosts (each ghost stays longer, once)", params: [P("turns", "more turns", 1, 1, 3)],
+      value: (p) => p.turns * 25, text: (p) => `a ghost stays ${plural(p.turns, "turn")} longer, once` },
+    { id: "rememberThem", cat: "heal", game: "rememberThem (Unity: Memory)", label: "Remember Them (a fallen ally rises as a ghost again)", params: [P("pct", "% of its stats", 75, 10, 100, 5), TURNS(3, 5)],
+      value: (p) => 60 + p.turns * p.pct * 0.35, text: (p) => `the ally who fell longest ago rises as a ghost ${turnsTxt(p.turns)} at ${p.pct}% of its stats; with none to call, the ghosts' turns are set back to ${p.turns}` },
+    { id: "mourning", cat: "buff", game: "mourning (Unity: Ghostfire)", label: "Mourning (+ATK and speed per dead ally)", params: [P("amt", "% ATK and speed per dead ally", 8, 1, 30), P("stacks", "dead allies at most", 4, 1, 6), TURNS()],
+      value: (p) => pct(p.amt) * K.allyTurn * p.turns * (K.assist + K.tempoCap) * 1.5, text: (p) => `+${p.amt}% ATK and speed for each dead ally (up to ${p.stacks}) ${turnsTxt(p.turns)}` },
     // Demonmark (Unity): Demon Marks (the next crit on the holder bursts them for crit damage) and the skills that set a crit up.
     { id: "demonMark", cat: "debuff", game: "demonMark (Unity: Demonmark)", label: "Demon Mark (a crit bursts them: +25% crit damage each)", params: [P("count", "marks", 1, 1, 5), TURNS(3, 4)],
       chance: true, value: (p) => p.count * 14, text: (p) => `${plural(p.count, "Demon Mark")} ${turnsTxt(p.turns)} (the next crit on it bursts them: +25% crit damage each)` },
@@ -1152,6 +1161,7 @@
     "caster-debuffs": { label: "Debuffs on the caster", per: "debuff on the caster", typical: 1 },
     "charges": { label: "Charges it holds (mirrors, notes, stacks)", per: "charge held", typical: 3 },
     "deaths": { label: "Deaths this battle (both sides)", per: "death this battle", typical: 2 },
+    "dead-allies": { label: "Dead allies (ghosts count)", per: "dead ally", typical: 1.5 },
     "living-allies": { label: "Living allies (counting itself)", per: "living ally", typical: 5.5 },
     "raised-allies": { label: "Raised dead on its side", per: "raised body", typical: 0.8 },
     "enemy-corpses": { label: "Enemy corpses to raise on", per: "enemy corpse", typical: 1 },
