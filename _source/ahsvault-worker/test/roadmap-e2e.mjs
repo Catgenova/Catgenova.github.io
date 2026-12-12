@@ -118,12 +118,23 @@ await step("the tab shows the bar, its four benchmarks and the three sections", 
   assert.equal(await pg.$$eval('input[data-key^="narr:"]', (els) => els.length), 120);
   assert.equal(await pg.$$eval('input[data-key^="narr:c10:"]', (els) => els.length), 12);
   assert.equal(await pg.$$eval('input[data-key^="prod:tester:"]', (els) => els.length), 25);
+  assert.deepEqual(await pg.$$eval('select[data-race="cryst"] option', (els) => els.map((e) => e.textContent)), ["Avian", "Bear", "Boar", "Cat", "Drake", "Human", "Wolf", "New race…"]);
   await shot(pg, "rm-01-empty");
 });
 
 await step("a tick is saved, moves the bar and shows for the other person", async () => {
+  // While the save is on its way the tick wears a spinner and a "Saving…" badge shows; both go when it lands.
+  let release; const held = new Promise((r) => { release = r; });
+  await pg.route("**/api/roadmap", async (r) => { if (r.request().method() === "PUT") await held; await r.continue(); });
   await pg.click('label:has(input[data-key="hero:cryst:design"])');
+  await pg.waitForSelector('.rm-box.saving input[data-key="hero:cryst:design"]', { state: "attached" });
+  assert.ok((await pg.textContent(".rm-saving")).includes("Saving"));
+  await shot(pg, "rm-01b-saving");
+  release();
   await until(async () => (await N("GET", "/api/roadmap")).body.checks["hero:cryst:design"]);
+  await pg.waitForSelector(".rm-saving", { state: "detached" });
+  assert.equal(await pg.$$eval(".rm-box.saving", (els) => els.length), 0);
+  await pg.unroute("**/api/roadmap");
   assert.ok((await pg.textContent(".ab-bar")).includes(`1 of ${total} goals`));
   const other = await open(erik);
   await other.goto("http://localhost:8080/ahsvault/#/roadmap");
@@ -146,9 +157,9 @@ await step("the benchmarks light as the bar passes them", async () => {
 });
 
 await step("a sect is filed under a race from the page", async () => {
-  await pg.selectOption('select[data-race="chiseldrake"]', "Human");
-  await until(async () => (await N("GET", "/api/roadmap")).body.races.chiseldrake === "Human");
-  await until(async () => (await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub h3", (els) => els.map((e) => e.firstChild.textContent.trim()))).join() === "Cat,Human");
+  await pg.selectOption('select[data-race="chiseldrake"]', "Drake");
+  await until(async () => (await N("GET", "/api/roadmap")).body.races.chiseldrake === "Drake");
+  await until(async () => (await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub h3", (els) => els.map((e) => e.firstChild.textContent.trim()))).join() === "Cat,Drake,Human");
 });
 
 await step("on a phone nothing scrolls sideways", async () => {

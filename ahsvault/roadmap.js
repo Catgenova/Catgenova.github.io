@@ -38,8 +38,11 @@
     emberpride: "Cat", nightbane: "Cat", stillwater: "Cat", sunpulse: "Cat", zephyrclaw: "Cat",
   };
   const NO_RACE = "No race yet";
+  // Always offered in a sect's race drop-down, whether or not a sect is filed under them yet.
+  const RACES = ["Avian", "Bear", "Boar", "Cat", "Drake", "Human", "Wolf"];
 
   let V, root = null, doc = { checks: {}, races: {} }, timer = 0, busy = 0;
+  const saving = new Map(); // goal key or "race:<sect>" → saves of it on their way to the Worker
 
   const esc = (s) => String(s === undefined || s === null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const sectKey = (s) => String(s || "").toLowerCase().replace(/[^a-z]/g, "");
@@ -92,7 +95,7 @@
     const store = STORE.map(([id, label]) => ({ key: `prod:store:${id}`, label }));
     const testers = Array.from({ length: TESTERS }, (_, i) => `prod:tester:${i + 1}`);
     return {
-      races: [...new Set(all.map((s) => s.race).filter((r) => r !== NO_RACE))].sort(), heroes, chapters, store, testers,
+      races: [...new Set([...RACES, ...all.map((s) => s.race).filter((r) => r !== NO_RACE)])].sort(), heroes, chapters, store, testers,
       heroKeys: heroes.flatMap((r) => r.keys), narrKeys: chapters.flatMap((c) => c.keys), prodKeys: [...store.map((s) => s.key), ...testers],
     };
   }
@@ -104,7 +107,7 @@
   function box(key, label) {
     const c = doc.checks[key];
     const when = c ? `${label}: ticked by ${c.by || "someone"}${c.at ? " on " + new Date(c.at).toLocaleDateString() : ""}` : label;
-    return `<label class="rm-box" title="${esc(when)}"><input type="checkbox" data-key="${esc(key)}"${c ? " checked" : ""} aria-label="${esc(label)}"><span></span></label>`;
+    return `<label class="rm-box${saving.has(key) ? " saving" : ""}" title="${esc(saving.has(key) ? label + ": saving…" : when)}"><input type="checkbox" data-key="${esc(key)}"${c ? " checked" : ""} aria-label="${esc(label)}"><span></span></label>`;
   }
 
   function draw() {
@@ -125,7 +128,7 @@
           <tbody>${r.rows.map((s) => `<tr>
             <th class="rm-name"><span class="rm-el el-${esc(s.element)}" title="${esc(s.element)}"></span><a href="#/sects/${esc(s.key)}">${esc(s.name)}</a><small>${esc(s.element || "no element")} · ${s.heroes} hero${s.heroes === 1 ? "" : "es"}</small></th>
             ${HERO_COLS.map(([id, label]) => `<td>${box(`hero:${s.key}:${id}`, `${s.name}: ${label}`)}</td>`).join("")}
-            <td class="rm-race"><select data-race="${esc(s.key)}" aria-label="${esc(s.name)}'s race">
+            <td class="rm-race${saving.has("race:" + s.key) ? " saving" : ""}"><select data-race="${esc(s.key)}" aria-label="${esc(s.name)}'s race">
               ${s.race === NO_RACE ? `<option value="" selected>Choose…</option>` : ""}
               ${m.races.map((x) => `<option${x === s.race ? " selected" : ""}>${esc(x)}</option>`).join("")}
               <option value="+">New race…</option>
@@ -166,6 +169,7 @@
       <section class="rm-main"><h2>Heroes ${count(m.heroKeys)} ${mini(m.heroKeys)}</h2>${heroes || `<p class="muted pad">No sects yet: heroes with a sect on the Characters tab appear here.</p>`}</section>
       <section class="rm-main"><h2>Narration ${count(m.narrKeys)} ${mini(m.narrKeys)}</h2>${narration}</section>
       <section class="rm-main"><h2>Production ${count(m.prodKeys)} ${mini(m.prodKeys)}</h2>${production}</section>
+      ${saving.size ? `<div class="rm-saving" role="status"><span class="spinner"></span> Saving${saving.size > 1 ? ` ${saving.size} changes` : ""}…</div>` : ""}
     </div>`;
     window.scrollTo(0, keep);
 
@@ -186,14 +190,18 @@
   // Shows the change at once, then sends it; the Worker's answer is the roadmap as it now stands (with other people's ticks).
   async function save(body, apply) {
     const before = JSON.stringify(doc);
+    const marks = [...Object.keys(body.set || {}), ...Object.keys(body.races || {}).map((k) => "race:" + k)];
+    const mark = (d) => { for (const k of marks) { const n = (saving.get(k) || 0) + d; if (n > 0) saving.set(k, n); else saving.delete(k); } };
+    mark(1);
     apply(); draw();
     busy++;
     try {
       const res = await V.api("/api/roadmap", { method: "PUT", json: body });
-      busy--;
-      if (!busy) { doc = { checks: res.checks || {}, races: res.races || {} }; draw(); }
+      busy--; mark(-1);
+      if (!busy) doc = { checks: res.checks || {}, races: res.races || {} };
+      draw();
     } catch (e) {
-      busy--;
+      busy--; mark(-1);
       doc = JSON.parse(before);
       V.toast("Couldn't save that: " + e.message, "err");
       draw();

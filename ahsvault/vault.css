@@ -916,3 +916,10 @@ p.clip-stale, .clip-ask { margin: 6px 0 0; }
   .rm-list { columns: 1; }
   .rm-table .rm-name small { display: block; margin-left: 17px; }
 }
+.rm-box { position: relative; }
+.rm-box.saving span { opacity: .45; }
+.rm-box.saving::after { content: ""; position: absolute; inset: 2px; border: 2px solid var(--gold); border-top-color: transparent; border-radius: 50%; animation: rm-spin .7s linear infinite; }
+.rm-race.saving select { opacity: .5; }
+.rm-saving { position: fixed; right: 18px; bottom: 18px; z-index: 30; display: flex; align-items: center; gap: 8px; padding: 8px 14px; background: var(--panel-2); border: 1px solid var(--gold); border-radius: 18px; color: var(--ink); font-size: 13px; box-shadow: 0 4px 14px rgba(0, 0, 0, .45); }
+@keyframes rm-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rm-box.saving::after { animation: none; } }
