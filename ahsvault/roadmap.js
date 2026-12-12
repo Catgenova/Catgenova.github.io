@@ -106,7 +106,13 @@
     const races = [...new Set(all.map((s) => s.race))].sort((a, b) => (a === NO_RACE) - (b === NO_RACE) || a.localeCompare(b));
     const heroes = races.map((race) => {
       const rows = all.filter((s) => s.race === race);
-      return { race, rows, keys: rows.flatMap((s) => HERO_COLS.map(([id]) => `hero:${s.key}:${id}`)) };
+      // A race is owed a sect of every element: one it lacks is an Empty row, whose goals count and can't be ticked
+      // until the sect exists.
+      if (race !== NO_RACE) {
+        for (const e of ELEMENTS) if (!rows.some((s) => s.element === e)) rows.push({ empty: true, key: `${sectKey(race)}_${e}`, element: e, name: "Empty" });
+        rows.sort((a, b) => ELEMENTS.indexOf(a.element) - ELEMENTS.indexOf(b.element) || (a.empty ? 1 : 0) - (b.empty ? 1 : 0) || a.name.localeCompare(b.name));
+      }
+      return { race, rows, keys: rows.flatMap((s) => HERO_COLS.map(([id]) => `hero:${s.empty ? "empty" : s.key}:${s.empty ? s.key + "_" + id : id}`)) };
     });
     const chapters = Array.from({ length: CHAPTERS }, (_, i) => ({ n: i + 1, keys: Array.from({ length: BATTLES }, (_, b) => `narr:c${i + 1}:b${b + 1}`) }));
     const store = STORE.map(([id, label]) => ({ key: `prod:store:${id}`, label }));
@@ -143,7 +149,11 @@
         <h3>${esc(r.race)} ${count(r.keys)} ${mini(r.keys)}</h3>
         <div class="rm-scroll"><table class="rm-table">
           <thead><tr><th class="rm-name">Sect</th>${HERO_COLS.map(([, label, tip]) => `<th title="${esc(tip)}">${esc(label)}${label === "Design" ? `<small>at least 1 idle</small>` : ""}</th>`).join("")}<th class="rm-race">Race</th></tr></thead>
-          <tbody>${r.rows.map((s) => `<tr>
+          <tbody>${r.rows.map((s) => s.empty ? `<tr class="rm-empty">
+            <th class="rm-name"><span class="rm-el el-${esc(s.element)}" title="${esc(s.element)}"></span>Empty<small>${esc(s.element)} · no ${esc(r.race)} sect of this element yet</small></th>
+            ${HERO_COLS.map(([, label]) => `<td><label class="rm-box off" title="${esc(`${label}: no ${s.element} ${r.race} sect yet`)}"><input type="checkbox" disabled aria-label="${esc(`Empty ${s.element} ${r.race} sect: ${label}`)}"><span></span></label></td>`).join("")}
+            <td class="rm-race"></td>
+          </tr>` : `<tr>
             <th class="rm-name"><span class="rm-el el-${esc(s.element)}" title="${esc(s.element)}"></span><a href="#/sects/${esc(s.key)}">${esc(s.name)}</a><small>${esc(s.element || "no element")} · ${s.heroes} hero${s.heroes === 1 ? "" : "es"}</small></th>
             ${HERO_COLS.map(([id, label]) => `<td>${box(`hero:${s.key}:${id}`, `${s.name}: ${label}`)}</td>`).join("")}
             <td class="rm-race${saving.has("race:" + s.key) ? " saving" : ""}"><select data-race="${esc(s.key)}" aria-label="${esc(s.name)}'s race">

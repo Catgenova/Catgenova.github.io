@@ -101,7 +101,7 @@ async function open(s, width = 1280) {
 }
 const shot = async (p, n) => { if (shots) await p.screenshot({ path: path.join(shots, n + ".png"), fullPage: true }); };
 const pg = await open(nick);
-const total = 3 * 5 + 120 + 14 + 25;
+const total = 3 * 5 + 2 * 4 * 5 + 120 + 14 + 25; // three sects, and four Empty rows for each of the two races
 
 await step("the tab shows the bar, its four benchmarks and the three sections", async () => {
   await pg.goto("http://localhost:8080/ahsvault/#/roadmap");
@@ -115,6 +115,13 @@ await step("the tab shows the bar, its four benchmarks and the three sections", 
   assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub h3", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Cat", "Human", "No race yet"]);
   assert.equal(await pg.$$eval('input[data-key^="hero:cryst:"]', (els) => els.length), 5);
   assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub:first-of-type thead th", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Sect", "Design", "Kit", "Balance", "Battle Art", "Portraits", "Race"]);
+  // A race's missing elements are Empty rows: they count, and can't be ticked.
+  assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub:first-of-type tbody tr", (els) => els.map((e) => e.querySelector("th").firstElementChild.title + ":" + (e.classList.contains("rm-empty") ? "empty" : "sect"))), ["fire:sect", "wind:empty", "water:empty", "dark:empty", "light:empty"]);
+  assert.equal(await pg.$$eval(".rm-empty input", (els) => els.filter((e) => e.disabled && !e.checked).length), 40);
+  assert.ok((await pg.textContent(".rm-main:nth-of-type(1) .rm-sub:first-of-type h3")).includes("0/25"));
+  assert.equal(await pg.$$eval(".rm-main:nth-of-type(3) .rm-sub:last-of-type .rm-empty, .rm-sub:nth-of-type(3) .rm-empty", (els) => els.length), 0, "no Empty rows under No race yet");
+  await pg.click(".rm-empty .rm-box", { force: true });
+  assert.equal(await pg.$$eval(".rm-empty input:checked", (els) => els.length), 0);
   assert.equal(await pg.$$eval('input[data-key^="narr:"]', (els) => els.length), 120);
   assert.equal(await pg.$$eval('input[data-key^="narr:c10:"]', (els) => els.length), 12);
   assert.equal(await pg.$$eval('input[data-key^="prod:tester:"]', (els) => els.length), 25);
@@ -167,7 +174,7 @@ await step("ticks made faster than they save all land, one save at a time", asyn
 
 await step("the benchmarks light as the bar passes them", async () => {
   const keys = await pg.$$eval("input[data-key]", (els) => els.map((e) => e.dataset.key));
-  assert.equal(keys.length, total);
+  assert.equal(keys.length, total - 40, "every goal but the Empty rows' can be ticked");
   const set = Object.fromEntries(keys.slice(0, Math.ceil(total * 0.5)).map((k) => [k, true]));
   await N("PUT", "/api/roadmap", { set });
   await pg.reload();
@@ -182,6 +189,8 @@ await step("a sect is filed under a race from the page", async () => {
   await pg.selectOption('select[data-race="chiseldrake"]', "Drake");
   await until(async () => (await N("GET", "/api/roadmap")).body.races.chiseldrake === "Drake");
   await until(async () => (await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub h3", (els) => els.map((e) => e.firstChild.textContent.trim()))).join() === "Cat,Drake,Human");
+  // Drake has a light sect now, and is owed the other four.
+  assert.equal(await pg.$$eval(".rm-empty", (els) => els.length), 12);
 });
 
 await step("on a phone nothing scrolls sideways", async () => {
