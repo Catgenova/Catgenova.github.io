@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-12.35";
+  const VERSION = "2026-12-12.36";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -177,6 +177,7 @@
     "flood-high": { label: "The side's Flood is 50 or more", up: 0.4 },
     "target-tithed": { label: "Target is Tithed", up: 0.45 },
     "target-confused": { label: "Target is Confused", up: 0.35 },
+    "target-silenced": { label: "Target is Silenced", up: 0.35 },
     "target-buffed": { label: "Target has a buff", up: 0.45 },
     "target-buffs-2": { label: "Target has 2+ buffs", up: 0.25 },
     "target-sticky": { label: "Target is Sticky", up: 0.6 },
@@ -820,6 +821,13 @@
       value: (p) => 60 + p.turns * p.pct * 0.35, text: (p) => `the ally who fell longest ago rises as a ghost ${turnsTxt(p.turns)} at ${p.pct}% of its stats; with none to call, the ghosts' turns are set back to ${p.turns}` },
     { id: "mourning", cat: "buff", game: "mourning (Unity: Ghostfire)", label: "Mourning (+ATK and speed per dead ally)", params: [P("amt", "% ATK and speed per dead ally", 8, 1, 30), P("stacks", "dead allies at most", 4, 1, 6), TURNS()],
       value: (p) => pct(p.amt) * K.allyTurn * p.turns * (K.assist + K.tempoCap) * 1.5, text: (p) => `+${p.amt}% ATK and speed for each dead ally (up to ${p.stacks}) ${turnsTxt(p.turns)}` },
+    // Whisperpack (Unity): the silencers. Silence is the game's "basic attack only".
+    { id: "stillGlass", cat: "buff", game: "stillGlass (Unity: Myrr)", label: "Still Glass (swallows the first S2 or S3 that reaches him between his turns)", params: [TURNS(2, 3), P("cut", "% weaker", 50, 10, 80, 5), P("silence", "turns its caster is silenced", 1, 1, 2)],
+      value: (p) => p.turns * (pct(p.cut) * 40 + 20 * p.silence), text: (p) => `${turnsTxt(p.turns)}, the first second or third skill that reaches him between his turns is swallowed: ${p.cut}% weaker, none of its effects land on him, and its caster is silenced for ${plural(p.silence, "turn")}` },
+    { id: "stopper", cat: "control", game: "stopper (Unity: Vossamir)", label: "Stoppered (aims at the readiest third skill, resets it, silences)", params: [P("turns", "turns silenced", 1, 1, 3), P("gain", "% turn meter to allies on a kill", 15, 0, 50, 5)],
+      chance: true, value: (p) => 40 * p.turns + 45 + p.gain * 0.5, text: (p) => `aimed at the enemy whose third skill is nearest ready: that skill goes back to its full cooldown and the enemy is silenced for ${plural(p.turns, "turn")}; if the skill kills, every ally gains ${p.gain}% turn meter` },
+    { id: "moonless", cat: "debuff", game: "moonless (Unity: Kairo)", label: "Moonless (the target's sect bonuses are off)", params: [TURNS(2, 3)],
+      value: (p) => 22 * p.turns, text: (p) => `its sect bonuses are off ${turnsTxt(p.turns)}` },
     // Demonmark (Unity): Demon Marks (the next crit on the holder bursts them for crit damage) and the skills that set a crit up.
     { id: "demonMark", cat: "debuff", game: "demonMark (Unity: Demonmark)", label: "Demon Mark (a crit bursts them: +25% crit damage each)", params: [P("count", "marks", 1, 1, 5), TURNS(3, 4)],
       chance: true, value: (p) => p.count * 14, text: (p) => `${plural(p.count, "Demon Mark")} ${turnsTxt(p.turns)} (the next crit on it bursts them: +25% crit damage each)` },
