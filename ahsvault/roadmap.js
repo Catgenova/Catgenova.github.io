@@ -14,7 +14,13 @@
     ["battleart", "Battle Art", "The battle animations are done"],
     ["portraits", "Portraits", "The dialogue portraits are done"],
   ];
-  const CHAPTERS = 10, BATTLES = 12, TESTERS = 25, DUNGEON_BOSSES = 5;
+  const CHAPTERS = 10, BATTLES = 12, TESTERS = 25;
+  // Bosses that are owed and not made yet: so many Empty rows each (counted, not tickable), under the heroes' five marks.
+  const SLOT_SECTIONS = [["eboss", "Elemental Bosses", "elemental boss", 5], ["dboss", "Dungeon Bosses", "dungeon boss", 5], ["wboss", "World Bosses", "world boss", 5], ["gboss", "Guild Bosses", "guild boss", 5]];
+  // The game's Unity scenes (ahsummoners-unity, Assets/AHS/Scenes), in build order: add a new scene here.
+  const SCENES = ["Boot", "MainMenu", "Campaign", "Battle", "Summon", "Quests", "Heroes", "Formation", "Challenge", "Settings", "Shop", "Passes", "Blacksmith", "Arena", "Events", "Stories",
+    "Mail", "Notifications", "Profile", "Menu", "Archives", "Festival", "Raid", "Guild", "WorldBoss", "Social"];
+  const UI_COLS = [["background", "Background"], ["wireframe", "Wireframe"], ["buttons", "Buttons"]];
   const STORES = [["event", "Event Store"], ["gem", "Gem Store"], ["cash", "Cash Store"]];
   const STORE_COLS = [["content", "Content"], ["balance", "Balance"], ["cost", "Cost"]];
   const STORE = [
@@ -130,14 +136,14 @@
     }
     bosses.push(...bossList.filter((b) => b.race === NO_RACE));
     const bossKeys = bosses.flatMap((b) => HERO_COLS.map(([id]) => (b.empty ? `boss:empty:${b.key}_${id}` : `boss:${String(b.id).toLowerCase()}:${id}`)));
-    // Dungeon bosses: five are owed and none is built, so five Empty rows (counted, not tickable).
-    const dungeonKeys = Array.from({ length: DUNGEON_BOSSES }, (_, i) => HERO_COLS.map(([id]) => `dboss:empty:${i + 1}_${id}`)).flat();
+    const slots = SLOT_SECTIONS.map(([id, title, what, n]) => ({ id, title, what, n, keys: Array.from({ length: n }, (_, i) => HERO_COLS.map(([c]) => `${id}:empty:${i + 1}_${c}`)).flat() }));
+    const uiKeys = SCENES.flatMap((sc) => UI_COLS.map(([c]) => `ui:${sc.toLowerCase()}:${c}`));
     const econKeys = STORES.flatMap(([sid]) => STORE_COLS.map(([cid]) => `econ:${sid}:${cid}`));
     const chapters = Array.from({ length: CHAPTERS }, (_, i) => ({ n: i + 1, keys: Array.from({ length: BATTLES }, (_, b) => `narr:c${i + 1}:b${b + 1}`) }));
     const store = STORE.map(([id, label]) => ({ key: `prod:store:${id}`, label }));
     const testers = Array.from({ length: TESTERS }, (_, i) => `prod:tester:${i + 1}`);
     return {
-      races: allRaces, heroes, bosses, bossKeys, dungeonKeys, econKeys, chapters, store, testers,
+      races: allRaces, heroes, bosses, bossKeys, slots, slotKeys: slots.flatMap((x) => x.keys), uiKeys, econKeys, chapters, store, testers,
       heroKeys: heroes.flatMap((r) => r.keys), narrKeys: chapters.flatMap((c) => c.keys), prodKeys: [...store.map((s) => s.key), ...testers],
     };
   }
@@ -157,7 +163,7 @@
     doc = current();
     const keep = window.scrollY;
     const m = model();
-    const all = [...m.heroKeys, ...m.bossKeys, ...m.dungeonKeys, ...m.narrKeys, ...m.econKeys, ...m.prodKeys];
+    const all = [...m.heroKeys, ...m.bossKeys, ...m.slotKeys, ...m.narrKeys, ...m.uiKeys, ...m.econKeys, ...m.prodKeys];
     const p = all.length ? (done(all) / all.length) * 100 : 0;
     const shown = Math.floor(p);
     const stage = [...MARKS].reverse().find(([at]) => p >= at);
@@ -203,14 +209,26 @@
         </table></div>
       </section>`;
 
-    const dungeonRows = `<section class="rm-sub">
+    const slotRows = (x) => `<section class="rm-sub">
         <div class="rm-scroll"><table class="rm-table">
           <thead><tr><th class="rm-name">Boss</th>${HERO_COLS.map(([, label]) => `<th>${esc(label)}</th>`).join("")}<th class="rm-race"></th></tr></thead>
-          <tbody>${Array.from({ length: DUNGEON_BOSSES }, (_, i) => `<tr class="rm-empty">
-            <th class="rm-name">Empty<small>dungeon boss ${i + 1} · not made yet</small></th>
-            ${HERO_COLS.map(([, label]) => `<td><label class="rm-box off" title="${esc(`${label}: dungeon boss ${i + 1} isn't made yet`)}"><input type="checkbox" disabled aria-label="${esc(`Empty dungeon boss ${i + 1}: ${label}`)}"><span></span></label></td>`).join("")}
+          <tbody>${Array.from({ length: x.n }, (_, i) => `<tr class="rm-empty">
+            <th class="rm-name">Empty<small>${esc(x.what)} ${i + 1} · not made yet</small></th>
+            ${HERO_COLS.map(([, label]) => `<td><label class="rm-box off" title="${esc(`${label}: ${x.what} ${i + 1} isn't made yet`)}"><input type="checkbox" disabled aria-label="${esc(`Empty ${x.what} ${i + 1}: ${label}`)}"><span></span></label></td>`).join("")}
             <td class="rm-race"></td>
           </tr>`).join("")}</tbody>
+        </table></div>
+      </section>`;
+    const slotSections = m.slots.map((x) => `<section class="rm-main" data-section="${x.id}"><h2>${esc(x.title)} ${count(x.keys)} ${mini(x.keys)}</h2>${slotRows(x)}</section>`).join("");
+
+    const ui = `<section class="rm-sub">
+        <div class="rm-scroll"><table class="rm-table rm-ui">
+          <thead><tr><th class="rm-name">Scene</th>${UI_COLS.map(([, label]) => `<th>${esc(label)}</th>`).join("")}<th></th></tr></thead>
+          <tbody>${SCENES.map((sc) => { const keys = UI_COLS.map(([c]) => `ui:${sc.toLowerCase()}:${c}`); return `<tr>
+            <th class="rm-name">${esc(sc)}</th>
+            ${UI_COLS.map(([c, label]) => `<td>${box(`ui:${sc.toLowerCase()}:${c}`, `${sc}: ${label}`)}</td>`).join("")}
+            <td class="rm-tail">${count(keys)}</td>
+          </tr>`; }).join("")}</tbody>
         </table></div>
       </section>`;
 
@@ -253,8 +271,9 @@
       </div>
       <section class="rm-main"><h2>Heroes ${count(m.heroKeys)} ${mini(m.heroKeys)}</h2>${heroes || `<p class="muted pad">No sects yet: heroes with a sect on the Characters tab appear here.</p>`}</section>
       <section class="rm-main"><h2>Loot Bosses ${count(m.bossKeys)} ${mini(m.bossKeys)}</h2>${bossRows}</section>
-      <section class="rm-main"><h2>Dungeon Bosses ${count(m.dungeonKeys)} ${mini(m.dungeonKeys)}</h2>${dungeonRows}</section>
+      ${slotSections}
       <section class="rm-main"><h2>Narration ${count(m.narrKeys)} ${mini(m.narrKeys)}</h2>${narration}</section>
+      <section class="rm-main" data-section="ui"><h2>UI ${count(m.uiKeys)} ${mini(m.uiKeys)}</h2>${ui}</section>
       <section class="rm-main"><h2>Economy ${count(m.econKeys)} ${mini(m.econKeys)}</h2>${economy}</section>
       <section class="rm-main"><h2>Production ${count(m.prodKeys)} ${mini(m.prodKeys)}</h2>${production}</section>
       ${saving.size ? `<div class="rm-saving" role="status"><span class="spinner"></span> Saving${saving.size > 1 ? ` ${saving.size} changes` : ""}… keep going, nothing is lost</div>` : ""}

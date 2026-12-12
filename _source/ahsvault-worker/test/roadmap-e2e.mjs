@@ -107,8 +107,9 @@ const shot = async (p, n) => { if (shots) await p.screenshot({ path: path.join(s
 const pg = await open(nick);
 // Three sects and four Empty rows for each of their two races; seven races of loot bosses (Rime and six Empty rows);
 // five Empty dungeon bosses; narration; three stores of three; the Play Store.
-const untickable = 2 * 4 * 5 + 6 * 5 + 5 * 5;
-const total = 3 * 5 + 2 * 4 * 5 + 7 * 5 + 5 * 5 + 120 + 9 + 14 + 25;
+// (and four kinds of boss with five Empty rows each, and 26 scenes of three UI marks)
+const untickable = 2 * 4 * 5 + 6 * 5 + 4 * 5 * 5;
+const total = 3 * 5 + 2 * 4 * 5 + 7 * 5 + 4 * 5 * 5 + 120 + 26 * 3 + 9 + 14 + 25;
 
 await step("the tab shows the bar, its four benchmarks and the three sections", async () => {
   await pg.goto("http://localhost:8080/ahsvault/#/roadmap");
@@ -116,7 +117,7 @@ await step("the tab shows the bar, its four benchmarks and the three sections", 
   assert.equal(await pg.textContent(".rm-pct b"), "0%");
   assert.deepEqual(await pg.$$eval(".rm-mark b", (els) => els.map((e) => e.textContent)), ["Pre-alpha", "Alpha", "Beta", "Launch"]);
   assert.deepEqual(await pg.$$eval(".rm-mark small", (els) => els.map((e) => e.textContent)), ["25%", "50%", "75%", "100%"]);
-  assert.deepEqual(await pg.$$eval(".rm-main h2", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Heroes", "Loot Bosses", "Dungeon Bosses", "Narration", "Economy", "Production"]);
+  assert.deepEqual(await pg.$$eval(".rm-main h2", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Heroes", "Loot Bosses", "Elemental Bosses", "Dungeon Bosses", "World Bosses", "Guild Bosses", "Narration", "UI", "Economy", "Production"]);
   assert.ok((await pg.textContent(".ab-bar")).includes(`0 of ${total} goals`));
   // Heroes: a subsection a race, a row a sect, five ticks a row. Chiseldrake has no race on record.
   assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub h3", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Cat", "Human", "No race yet"]);
@@ -131,9 +132,15 @@ await step("the tab shows the bar, its four benchmarks and the three sections", 
   assert.equal(await pg.$$eval(`input[data-key^="boss:${rimeId}:"]`, (els) => els.length), 5);
   assert.ok((await pg.textContent(".rm-main:nth-of-type(2) h2")).includes("0/35"));
   // Dungeon bosses: five Empty rows. Economy: three stores of Content, Balance, Cost.
-  assert.equal(await pg.$$eval(".rm-main:nth-of-type(3) tr.rm-empty", (els) => els.length), 5);
-  assert.ok((await pg.textContent(".rm-main:nth-of-type(3) h2")).includes("0/25"));
-  assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(5) .rm-sub h3", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Event Store", "Gem Store", "Cash Store"]);
+  for (const id of ["eboss", "dboss", "wboss", "gboss"]) {
+    assert.equal(await pg.$$eval(`.rm-main[data-section="${id}"] tr.rm-empty`, (els) => els.length), 5, id);
+    assert.ok((await pg.textContent(`.rm-main[data-section="${id}"] h2`)).includes("0/25"), id);
+  }
+  // UI: a row a Unity scene, with Background, Wireframe and Buttons.
+  assert.deepEqual(await pg.$$eval('.rm-main[data-section="ui"] thead th', (els) => els.map((e) => e.textContent)), ["Scene", "Background", "Wireframe", "Buttons", ""]);
+  assert.equal(await pg.$$eval('.rm-main[data-section="ui"] tbody tr', (els) => els.length), 26);
+  assert.deepEqual(await pg.$$eval('input[data-key^="ui:mainmenu:"]', (els) => els.map((e) => e.dataset.key)), ["ui:mainmenu:background", "ui:mainmenu:wireframe", "ui:mainmenu:buttons"]);
+  assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(9) .rm-sub h3", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Event Store", "Gem Store", "Cash Store"]);
   assert.deepEqual(await pg.$$eval('input[data-key^="econ:"]', (els) => els.map((e) => e.dataset.key)), ["econ:event:content", "econ:event:balance", "econ:event:cost", "econ:gem:content", "econ:gem:balance", "econ:gem:cost", "econ:cash:content", "econ:cash:balance", "econ:cash:cost"]);
   assert.ok((await pg.textContent(".rm-main:nth-of-type(1) .rm-sub:first-of-type h3")).includes("0/25"));
   assert.equal(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub:nth-of-type(3) .rm-empty", (els) => els.length), 0, "no Empty rows under No race yet");
@@ -193,8 +200,8 @@ await step("the benchmarks light as the bar passes them", async () => {
   const keys = await pg.$$eval("input[data-key]", (els) => els.map((e) => e.dataset.key));
   assert.equal(keys.length, total - untickable, "every goal but the Empty rows' can be ticked");
   // Every goal weighs the same: half of them is half the bar.
-  const set = Object.fromEntries(keys.slice(0, Math.ceil(total * 0.5)).map((k) => [k, true]));
-  await N("PUT", "/api/roadmap", { set });
+  const half = keys.slice(0, Math.ceil(total * 0.5));
+  for (let i = 0; i < half.length; i += 150) assert.equal((await N("PUT", "/api/roadmap", { set: Object.fromEntries(half.slice(i, i + 150).map((k) => [k, true])) })).status, 200); // 200 changes a save at most
   await pg.reload();
   await pg.waitForSelector(".rm-mark.hit");
   assert.deepEqual(await pg.$$eval(".rm-mark.hit b", (els) => els.map((e) => e.textContent)), ["Pre-alpha", "Alpha"]);

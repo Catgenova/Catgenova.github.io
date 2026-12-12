@@ -929,3 +929,4 @@ p.clip-stale, .clip-ask { margin: 6px 0 0; }
 .rm-box.off:hover span { border-color: var(--line-2); }
 .rm-list.rm-row { columns: auto; display: flex; flex-wrap: wrap; }
 .rm-list.rm-row li { min-width: 160px; }
+.rm-ui .rm-name { width: 200px; }
