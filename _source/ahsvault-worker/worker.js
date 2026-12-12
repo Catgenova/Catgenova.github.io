@@ -2166,7 +2166,7 @@ async function saveRoadmap(g, body, user) {
   if (!set.length && !races.length) throw new HttpError(400, "nothing to save");
   if (set.length > 200 || races.length > 200) throw new HttpError(400, "too many changes at once");
   for (const [k, v] of set) if (!ROADMAP_KEY.test(k) || k.length > 80 || typeof v !== "boolean") throw new HttpError(400, "bad goal");
-  for (const [k, v] of races) if (!/^[a-z]{1,40}$/.test(k) || typeof v !== "string") throw new HttpError(400, "bad race");
+  for (const [k, v] of races) if (!/^[a-z][a-z0-9_-]{0,39}$/.test(k) || typeof v !== "string") throw new HttpError(400, "bad race"); // a sect's key, or boss_<id>
   const doc = await readRoadmap(g);
   const at = now(), name = (g.who && g.who.name) || user.split("@")[0];
   let ticked = 0, cleared = 0;

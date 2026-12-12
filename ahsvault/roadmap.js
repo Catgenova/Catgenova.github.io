@@ -1,7 +1,8 @@
 // AH Vault roadmap: how far the game is toward launch. A progress bar over every goal (benchmarks at 25, 50, 75 and
 // 100%: pre-alpha, alpha, beta, launch), then the goals as a chart to tick: Heroes (each race, then each sect of it:
 // design, kit, balance, battle art, portraits), Narration (ten chapters of twelve battles) and Production (the Play
-// Store's steps and its 25 tester slots). A narration battle counts 3 toward the bar, every other goal 1. The ticks are kept by the Worker
+// Store's steps and its 25 tester slots). Every goal weighs the same. Loot Bosses sits under Heroes: a boss a race
+// (from the Bosses tab), the same five marks, and an Empty row for a race with no boss yet. The ticks are kept by the Worker
 // (/api/roadmap, a roadmap.json in the vault's Drive folder); the sects come from the Characters tab.
 (function () {
   "use strict";
@@ -13,7 +14,9 @@
     ["battleart", "Battle Art", "The battle animations are done"],
     ["portraits", "Portraits", "The dialogue portraits are done"],
   ];
-  const CHAPTERS = 10, BATTLES = 12, TESTERS = 25;
+  const CHAPTERS = 10, BATTLES = 12, TESTERS = 25, DUNGEON_BOSSES = 5;
+  const STORES = [["event", "Event Store"], ["gem", "Gem Store"], ["cash", "Cash Store"]];
+  const STORE_COLS = [["content", "Content"], ["balance", "Balance"], ["cost", "Cost"]];
   const STORE = [
     ["account", "Developer account verified"],
     ["app", "App created in the Play Console"],
@@ -38,6 +41,8 @@
     emberpride: "Cat", nightbane: "Cat", stillwater: "Cat", sunpulse: "Cat", zephyrclaw: "Cat",
   };
   const NO_RACE = "No race yet";
+  const KNOWN_BOSS_RACE = { rime: "Bear" }; // by name, until it is filed from the page
+  const bossRaceKey = (id) => "boss_" + String(id).toLowerCase().replace(/[^a-z0-9-]/g, "");
   // Always offered in a sect's race drop-down, whether or not a sect is filed under them yet.
   const RACES = ["Avian", "Bear", "Boar", "Cat", "Drake", "Human", "Wolf"];
 
@@ -114,19 +119,29 @@
       }
       return { race, rows, keys: rows.flatMap((s) => HERO_COLS.map(([id]) => `hero:${s.empty ? "empty" : s.key}:${s.empty ? s.key + "_" + id : id}`)) };
     });
+    // Loot bosses: every race is owed one. A race's bosses, or an Empty row; bosses with no race last.
+    const bossList = (V.state().bosses || []).map((b) => ({ id: b.id, name: b.name || b.id, raceKey: bossRaceKey(b.id),
+      race: doc.races[bossRaceKey(b.id)] || KNOWN_BOSS_RACE[sectKey(b.name)] || NO_RACE }));
+    const allRaces = [...new Set([...RACES, ...all.map((s) => s.race), ...bossList.map((b) => b.race)].filter((r) => r !== NO_RACE))].sort();
+    const bosses = [];
+    for (const race of allRaces) {
+      const mine = bossList.filter((b) => b.race === race).sort((a, b) => a.name.localeCompare(b.name));
+      if (mine.length) bosses.push(...mine); else bosses.push({ empty: true, race, key: sectKey(race) });
+    }
+    bosses.push(...bossList.filter((b) => b.race === NO_RACE));
+    const bossKeys = bosses.flatMap((b) => HERO_COLS.map(([id]) => (b.empty ? `boss:empty:${b.key}_${id}` : `boss:${String(b.id).toLowerCase()}:${id}`)));
+    // Dungeon bosses: five are owed and none is built, so five Empty rows (counted, not tickable).
+    const dungeonKeys = Array.from({ length: DUNGEON_BOSSES }, (_, i) => HERO_COLS.map(([id]) => `dboss:empty:${i + 1}_${id}`)).flat();
+    const econKeys = STORES.flatMap(([sid]) => STORE_COLS.map(([cid]) => `econ:${sid}:${cid}`));
     const chapters = Array.from({ length: CHAPTERS }, (_, i) => ({ n: i + 1, keys: Array.from({ length: BATTLES }, (_, b) => `narr:c${i + 1}:b${b + 1}`) }));
     const store = STORE.map(([id, label]) => ({ key: `prod:store:${id}`, label }));
     const testers = Array.from({ length: TESTERS }, (_, i) => `prod:tester:${i + 1}`);
     return {
-      races: [...new Set([...RACES, ...all.map((s) => s.race).filter((r) => r !== NO_RACE)])].sort(), heroes, chapters, store, testers,
+      races: allRaces, heroes, bosses, bossKeys, dungeonKeys, econKeys, chapters, store, testers,
       heroKeys: heroes.flatMap((r) => r.keys), narrKeys: chapters.flatMap((c) => c.keys), prodKeys: [...store.map((s) => s.key), ...testers],
     };
   }
   const done = (keys) => keys.filter((k) => doc.checks[k]).length;
-  // What a goal is worth toward the bar: a narration battle 3, everything else 1.
-  const NARR_WEIGHT = 3;
-  const weight = (k) => (k.startsWith("narr:") ? NARR_WEIGHT : 1);
-  const points = (keys, ticked) => keys.reduce((n, k) => n + (!ticked || doc.checks[k] ? weight(k) : 0), 0);
   const pct = (keys) => (keys.length ? Math.floor((done(keys) / keys.length) * 100) : 0);
   const count = (keys) => `<span class="rm-count">${done(keys)}/${keys.length}</span>`;
   const mini = (keys) => `<span class="rm-mini" aria-hidden="true"><i style="width:${keys.length ? (done(keys) / keys.length) * 100 : 0}%"></i></span>`;
@@ -142,8 +157,8 @@
     doc = current();
     const keep = window.scrollY;
     const m = model();
-    const all = [...m.heroKeys, ...m.narrKeys, ...m.prodKeys];
-    const p = all.length ? (points(all, true) / points(all)) * 100 : 0;
+    const all = [...m.heroKeys, ...m.bossKeys, ...m.dungeonKeys, ...m.narrKeys, ...m.econKeys, ...m.prodKeys];
+    const p = all.length ? (done(all) / all.length) * 100 : 0;
     const shown = Math.floor(p);
     const stage = [...MARKS].reverse().find(([at]) => p >= at);
     const next = MARKS.find(([at]) => p < at);
@@ -168,6 +183,44 @@
           </tr>`).join("")}</tbody>
         </table></div>
       </section>`).join("");
+
+    const bossRows = `<section class="rm-sub">
+        <div class="rm-scroll"><table class="rm-table">
+          <thead><tr><th class="rm-name">Boss</th>${HERO_COLS.map(([, label]) => `<th>${esc(label)}</th>`).join("")}<th class="rm-race">Race</th></tr></thead>
+          <tbody>${m.bosses.map((b) => b.empty ? `<tr class="rm-empty">
+            <th class="rm-name">Empty<small>${esc(b.race)} · no ${esc(b.race)} boss yet</small></th>
+            ${HERO_COLS.map(([, label]) => `<td><label class="rm-box off" title="${esc(`${label}: no ${b.race} boss yet`)}"><input type="checkbox" disabled aria-label="${esc(`Empty ${b.race} boss: ${label}`)}"><span></span></label></td>`).join("")}
+            <td class="rm-race"></td>
+          </tr>` : `<tr>
+            <th class="rm-name"><a href="#/bosses/${esc(b.id)}">${esc(b.name)}</a><small>${esc(b.race)}</small></th>
+            ${HERO_COLS.map(([id, label]) => `<td>${box(`boss:${String(b.id).toLowerCase()}:${id}`, `${b.name}: ${label}`)}</td>`).join("")}
+            <td class="rm-race${saving.has("race:" + b.raceKey) ? " saving" : ""}"><select data-race="${esc(b.raceKey)}" aria-label="${esc(b.name)}'s race">
+              ${b.race === NO_RACE ? `<option value="" selected>Choose…</option>` : ""}
+              ${m.races.map((x) => `<option${x === b.race ? " selected" : ""}>${esc(x)}</option>`).join("")}
+              <option value="+">New race…</option>
+            </select></td>
+          </tr>`).join("")}</tbody>
+        </table></div>
+      </section>`;
+
+    const dungeonRows = `<section class="rm-sub">
+        <div class="rm-scroll"><table class="rm-table">
+          <thead><tr><th class="rm-name">Boss</th>${HERO_COLS.map(([, label]) => `<th>${esc(label)}</th>`).join("")}<th class="rm-race"></th></tr></thead>
+          <tbody>${Array.from({ length: DUNGEON_BOSSES }, (_, i) => `<tr class="rm-empty">
+            <th class="rm-name">Empty<small>dungeon boss ${i + 1} · not made yet</small></th>
+            ${HERO_COLS.map(([, label]) => `<td><label class="rm-box off" title="${esc(`${label}: dungeon boss ${i + 1} isn't made yet`)}"><input type="checkbox" disabled aria-label="${esc(`Empty dungeon boss ${i + 1}: ${label}`)}"><span></span></label></td>`).join("")}
+            <td class="rm-race"></td>
+          </tr>`).join("")}</tbody>
+        </table></div>
+      </section>`;
+
+    const economy = STORES.map(([sid, name]) => {
+      const keys = STORE_COLS.map(([cid]) => `econ:${sid}:${cid}`);
+      return `<section class="rm-sub">
+        <h3>${esc(name)} ${count(keys)} ${mini(keys)}</h3>
+        <ul class="rm-list rm-row">${STORE_COLS.map(([cid, label]) => `<li>${box(`econ:${sid}:${cid}`, `${name}: ${label}`)}<span>${esc(label)}</span></li>`).join("")}</ul>
+      </section>`;
+    }).join("");
 
     const narration = `<section class="rm-sub">
         <div class="rm-scroll"><table class="rm-table rm-narr">
@@ -199,7 +252,10 @@
         </div>
       </div>
       <section class="rm-main"><h2>Heroes ${count(m.heroKeys)} ${mini(m.heroKeys)}</h2>${heroes || `<p class="muted pad">No sects yet: heroes with a sect on the Characters tab appear here.</p>`}</section>
-      <section class="rm-main"><h2>Narration ${count(m.narrKeys)} ${mini(m.narrKeys)} <span class="rm-count">each battle counts ${NARR_WEIGHT} toward the bar</span></h2>${narration}</section>
+      <section class="rm-main"><h2>Loot Bosses ${count(m.bossKeys)} ${mini(m.bossKeys)}</h2>${bossRows}</section>
+      <section class="rm-main"><h2>Dungeon Bosses ${count(m.dungeonKeys)} ${mini(m.dungeonKeys)}</h2>${dungeonRows}</section>
+      <section class="rm-main"><h2>Narration ${count(m.narrKeys)} ${mini(m.narrKeys)}</h2>${narration}</section>
+      <section class="rm-main"><h2>Economy ${count(m.econKeys)} ${mini(m.econKeys)}</h2>${economy}</section>
       <section class="rm-main"><h2>Production ${count(m.prodKeys)} ${mini(m.prodKeys)}</h2>${production}</section>
       ${saving.size ? `<div class="rm-saving" role="status"><span class="spinner"></span> Saving${saving.size > 1 ? ` ${saving.size} changes` : ""}… keep going, nothing is lost</div>` : ""}
     </div>`;

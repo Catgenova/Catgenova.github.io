@@ -927,3 +927,5 @@ p.clip-stale, .clip-ask { margin: 6px 0 0; }
 .rm-box.off { cursor: not-allowed; }
 .rm-box.off span { background: repeating-linear-gradient(45deg, var(--well), var(--well) 4px, var(--panel-2) 4px, var(--panel-2) 8px); border-style: dashed; }
 .rm-box.off:hover span { border-color: var(--line-2); }
+.rm-list.rm-row { columns: auto; display: flex; flex-wrap: wrap; }
+.rm-list.rm-row li { min-width: 160px; }

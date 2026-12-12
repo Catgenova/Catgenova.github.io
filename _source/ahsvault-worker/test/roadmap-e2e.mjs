@@ -68,6 +68,8 @@ await N("POST", "/api/characters", { name: "Aniani", element: "water", stars: 5,
 await N("POST", "/api/characters", { name: "Brine", element: "water", stars: 3, sect: "Cryst" });
 await N("POST", "/api/characters", { name: "Rock", element: "light", stars: 4, sect: "Chiseldrake" });
 await N("POST", "/api/characters", { name: "Ember", element: "fire", stars: 4, sect: "Emberpride" });
+const rime = (await N("POST", "/api/bosses", { name: "Rime" })).body;
+const rimeId = (rime.boss || rime).id;
 
 await step("the roadmap API starts empty, keeps ticks and races, refuses bad keys", async () => {
   assert.deepEqual((await N("GET", "/api/roadmap")).body, { checks: {}, races: {} });
@@ -81,7 +83,9 @@ await step("the roadmap API starts empty, keeps ticks and races, refuses bad key
   const b = await E("PUT", "/api/roadmap", { set: { "narr:c1:b1": false, "prod:tester:25": true }, races: { chiseldrake: "  Golem " } });
   assert.deepEqual(Object.keys(b.body.checks).sort(), ["hero:cryst:kit", "prod:tester:25"]);
   assert.deepEqual(b.body.races, { chiseldrake: "Golem" });
-  await E("PUT", "/api/roadmap", { set: { "prod:tester:25": false, "hero:cryst:kit": false }, races: { chiseldrake: "" } });
+  assert.deepEqual((await E("PUT", "/api/roadmap", { races: { ["boss_" + rimeId]: "Wolf" } })).body.races, { chiseldrake: "Golem", ["boss_" + rimeId]: "Wolf" });
+  assert.equal((await E("PUT", "/api/roadmap", { races: { "Boss 1": "Wolf" } })).status, 400);
+  await E("PUT", "/api/roadmap", { set: { "prod:tester:25": false, "hero:cryst:kit": false }, races: { chiseldrake: "", ["boss_" + rimeId]: "" } });
   assert.deepEqual((await N("GET", "/api/roadmap")).body, { checks: {}, races: {} });
   const log = (await N("GET", "/api/log")).body.entries.filter((e) => e.area === "Roadmap");
   assert.equal(log.length, 2, "one Sitelog line a person, not one a tick");
@@ -101,7 +105,10 @@ async function open(s, width = 1280) {
 }
 const shot = async (p, n) => { if (shots) await p.screenshot({ path: path.join(shots, n + ".png"), fullPage: true }); };
 const pg = await open(nick);
-const total = 3 * 5 + 2 * 4 * 5 + 120 + 14 + 25; // three sects, and four Empty rows for each of the two races
+// Three sects and four Empty rows for each of their two races; seven races of loot bosses (Rime and six Empty rows);
+// five Empty dungeon bosses; narration; three stores of three; the Play Store.
+const untickable = 2 * 4 * 5 + 6 * 5 + 5 * 5;
+const total = 3 * 5 + 2 * 4 * 5 + 7 * 5 + 5 * 5 + 120 + 9 + 14 + 25;
 
 await step("the tab shows the bar, its four benchmarks and the three sections", async () => {
   await pg.goto("http://localhost:8080/ahsvault/#/roadmap");
@@ -109,7 +116,7 @@ await step("the tab shows the bar, its four benchmarks and the three sections", 
   assert.equal(await pg.textContent(".rm-pct b"), "0%");
   assert.deepEqual(await pg.$$eval(".rm-mark b", (els) => els.map((e) => e.textContent)), ["Pre-alpha", "Alpha", "Beta", "Launch"]);
   assert.deepEqual(await pg.$$eval(".rm-mark small", (els) => els.map((e) => e.textContent)), ["25%", "50%", "75%", "100%"]);
-  assert.deepEqual(await pg.$$eval(".rm-main h2", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Heroes", "Narration", "Production"]);
+  assert.deepEqual(await pg.$$eval(".rm-main h2", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Heroes", "Loot Bosses", "Dungeon Bosses", "Narration", "Economy", "Production"]);
   assert.ok((await pg.textContent(".ab-bar")).includes(`0 of ${total} goals`));
   // Heroes: a subsection a race, a row a sect, five ticks a row. Chiseldrake has no race on record.
   assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub h3", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Cat", "Human", "No race yet"]);
@@ -117,9 +124,19 @@ await step("the tab shows the bar, its four benchmarks and the three sections", 
   assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub:first-of-type thead th", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Sect", "Design", "Kit", "Balance", "Battle Art", "Portraits", "Race"]);
   // A race's missing elements are Empty rows: they count, and can't be ticked.
   assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub:first-of-type tbody tr", (els) => els.map((e) => e.querySelector("th").firstElementChild.title + ":" + (e.classList.contains("rm-empty") ? "empty" : "sect"))), ["fire:sect", "wind:empty", "water:empty", "dark:empty", "light:empty"]);
-  assert.equal(await pg.$$eval(".rm-empty input", (els) => els.filter((e) => e.disabled && !e.checked).length), 40);
+  assert.equal(await pg.$$eval(".rm-empty input", (els) => els.filter((e) => e.disabled && !e.checked).length), untickable);
+  // Loot bosses: a row a race. Rime is the Bear's; the other six races are Empty rows.
+  assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(2) tbody tr", (els) => els.map((e) => e.querySelector("th").textContent.replace(/\s+/g, " ").trim())),
+    ["EmptyAvian · no Avian boss yet", "RimeBear", "EmptyBoar · no Boar boss yet", "EmptyCat · no Cat boss yet", "EmptyDrake · no Drake boss yet", "EmptyHuman · no Human boss yet", "EmptyWolf · no Wolf boss yet"]);
+  assert.equal(await pg.$$eval(`input[data-key^="boss:${rimeId}:"]`, (els) => els.length), 5);
+  assert.ok((await pg.textContent(".rm-main:nth-of-type(2) h2")).includes("0/35"));
+  // Dungeon bosses: five Empty rows. Economy: three stores of Content, Balance, Cost.
+  assert.equal(await pg.$$eval(".rm-main:nth-of-type(3) tr.rm-empty", (els) => els.length), 5);
+  assert.ok((await pg.textContent(".rm-main:nth-of-type(3) h2")).includes("0/25"));
+  assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(5) .rm-sub h3", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Event Store", "Gem Store", "Cash Store"]);
+  assert.deepEqual(await pg.$$eval('input[data-key^="econ:"]', (els) => els.map((e) => e.dataset.key)), ["econ:event:content", "econ:event:balance", "econ:event:cost", "econ:gem:content", "econ:gem:balance", "econ:gem:cost", "econ:cash:content", "econ:cash:balance", "econ:cash:cost"]);
   assert.ok((await pg.textContent(".rm-main:nth-of-type(1) .rm-sub:first-of-type h3")).includes("0/25"));
-  assert.equal(await pg.$$eval(".rm-main:nth-of-type(3) .rm-sub:last-of-type .rm-empty, .rm-sub:nth-of-type(3) .rm-empty", (els) => els.length), 0, "no Empty rows under No race yet");
+  assert.equal(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub:nth-of-type(3) .rm-empty", (els) => els.length), 0, "no Empty rows under No race yet");
   await pg.click(".rm-empty .rm-box", { force: true });
   assert.equal(await pg.$$eval(".rm-empty input:checked", (els) => els.length), 0);
   assert.equal(await pg.$$eval('input[data-key^="narr:"]', (els) => els.length), 120);
@@ -174,15 +191,9 @@ await step("ticks made faster than they save all land, one save at a time", asyn
 
 await step("the benchmarks light as the bar passes them", async () => {
   const keys = await pg.$$eval("input[data-key]", (els) => els.map((e) => e.dataset.key));
-  assert.equal(keys.length, total - 40, "every goal but the Empty rows' can be ticked");
-  // A narration battle counts 3, the rest 1: 94 points of goals and 360 of narration. One battle alone is 3 of 454.
-  const points = (total - 120) + 120 * 3;
-  await N("PUT", "/api/roadmap", { set: { "narr:c1:b1": true, "narr:c1:b2": true } });
-  await pg.reload(); await pg.waitForSelector(".rm-bar");
-  assert.equal(await pg.textContent(".rm-pct b"), Math.floor(6 / points * 100) + "%");
-  assert.ok(Math.abs(parseFloat(await pg.$eval(".rm-track i", (e) => e.style.width)) - 6 / points * 100) < 0.001);
-  // Half the points: 76 narration battles (228) is just over half of 454.
-  const set = Object.fromEntries(keys.filter((k) => k.startsWith("narr:")).slice(0, 76).map((k) => [k, true]));
+  assert.equal(keys.length, total - untickable, "every goal but the Empty rows' can be ticked");
+  // Every goal weighs the same: half of them is half the bar.
+  const set = Object.fromEntries(keys.slice(0, Math.ceil(total * 0.5)).map((k) => [k, true]));
   await N("PUT", "/api/roadmap", { set });
   await pg.reload();
   await pg.waitForSelector(".rm-mark.hit");
@@ -197,7 +208,11 @@ await step("a sect is filed under a race from the page", async () => {
   await until(async () => (await N("GET", "/api/roadmap")).body.races.chiseldrake === "Drake");
   await until(async () => (await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub h3", (els) => els.map((e) => e.firstChild.textContent.trim()))).join() === "Cat,Drake,Human");
   // Drake has a light sect now, and is owed the other four.
-  assert.equal(await pg.$$eval(".rm-empty", (els) => els.length), 12);
+  assert.equal(await pg.$$eval(".rm-main:nth-of-type(1) .rm-empty", (els) => els.length), 12);
+  // And a boss is filed under a race the same way: Rime to the Wolves leaves the Bears an Empty row.
+  await pg.selectOption(`select[data-race="boss_${rimeId}"]`, "Wolf");
+  await until(async () => (await N("GET", "/api/roadmap")).body.races["boss_" + rimeId] === "Wolf");
+  await until(async () => (await pg.$$eval(".rm-main:nth-of-type(2) tbody tr", (els) => els.map((e) => e.querySelector("th").firstChild.textContent.trim()))).join() === "Empty,Empty,Empty,Empty,Empty,Empty,Rime");
 });
 
 await step("on a phone nothing scrolls sideways", async () => {
