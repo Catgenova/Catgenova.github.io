@@ -16,8 +16,13 @@ Your account is deleted at once.
 
 {% if site.contact_email != "" %}Email [{{ site.contact_email }}](mailto:{{ site.contact_email }}?subject=Delete%20my%20AH%20Summoners%20account)
 from the email address you signed up with (or your Google account's address),
-with your username. We'll delete the account within 30 days and reply when
-it's done.{% else %}Contact details are coming soon.{% endif %}
+with your username.
+
+We then reply to the address on the account with a confirmation code, and
+delete the account only after you answer that message with the code. This is
+so nobody else can have your account deleted by pretending to write from your
+address. Once you confirm, we delete the account within 30 days and reply when
+it's done. A request we can't confirm this way is not acted on.{% else %}Contact details are coming soon.{% endif %}
 
 ## What is deleted
 
