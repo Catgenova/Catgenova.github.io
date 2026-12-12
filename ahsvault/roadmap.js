@@ -22,6 +22,9 @@
     "Mail", "Notifications", "Profile", "Menu", "Archives", "Festival", "Raid", "Guild", "WorldBoss", "Social"];
   const EVENTS = [["winter", "Winter"], ["newyear", "New Year's"], ["valentines", "Valentines"], ["spring", "Spring"], ["summer", "Summer"], ["fall", "Fall"], ["halloween", "Halloween"]];
   const EVENT_COLS = [["boss", "Boss"], ["currency", "Currency"], ["store", "Store"]];
+  // The MC's portraits: the eight a player starts with, then twelve more to earn.
+  const MC_ROWS = [...Array.from({ length: 8 }, (_, i) => [`starter${i + 1}`, `Starter ${i + 1}`]), ...Array.from({ length: 12 }, (_, i) => [`extra${i + 1}`, `Additional ${i + 1}`])];
+  const MC_COLS = [["condition", "Condition"], ["design", "Design"], ["battleart", "Battle Art"], ["portraits", "Portraits"]];
   const UI_COLS = [["background", "Background"], ["wireframe", "Wireframe"], ["buttons", "Buttons"]];
   const STORES = [["event", "Event Store"], ["gem", "Gem Store"], ["cash", "Cash Store"]];
   const STORE_COLS = [["content", "Content"], ["balance", "Balance"], ["cost", "Cost"]];
@@ -140,13 +143,14 @@
     const bossKeys = bosses.flatMap((b) => HERO_COLS.map(([id]) => (b.empty ? `boss:empty:${b.key}_${id}` : `boss:${String(b.id).toLowerCase()}:${id}`)));
     const slots = SLOT_SECTIONS.map(([id, title, what, n]) => ({ id, title, what, n, keys: Array.from({ length: n }, (_, i) => HERO_COLS.map(([c]) => `${id}:empty:${i + 1}_${c}`)).flat() }));
     const eventKeys = EVENTS.flatMap(([e]) => EVENT_COLS.map(([c]) => `event:${e}:${c}`));
+    const mcKeys = MC_ROWS.flatMap(([r]) => MC_COLS.map(([c]) => `mc:${r}:${c}`));
     const uiKeys = SCENES.flatMap((sc) => UI_COLS.map(([c]) => `ui:${sc.toLowerCase()}:${c}`));
     const econKeys = STORES.flatMap(([sid]) => STORE_COLS.map(([cid]) => `econ:${sid}:${cid}`));
     const chapters = Array.from({ length: CHAPTERS }, (_, i) => ({ n: i + 1, keys: Array.from({ length: BATTLES }, (_, b) => `narr:c${i + 1}:b${b + 1}`) }));
     const store = STORE.map(([id, label]) => ({ key: `prod:store:${id}`, label }));
     const testers = Array.from({ length: TESTERS }, (_, i) => `prod:tester:${i + 1}`);
     return {
-      races: allRaces, heroes, bosses, bossKeys, slots, slotKeys: slots.flatMap((x) => x.keys), uiKeys, eventKeys, econKeys, chapters, store, testers,
+      races: allRaces, heroes, bosses, bossKeys, slots, slotKeys: slots.flatMap((x) => x.keys), uiKeys, mcKeys, eventKeys, econKeys, chapters, store, testers,
       heroKeys: heroes.flatMap((r) => r.keys), narrKeys: chapters.flatMap((c) => c.keys), prodKeys: [...store.map((s) => s.key), ...testers],
     };
   }
@@ -166,7 +170,7 @@
     doc = current();
     const keep = window.scrollY;
     const m = model();
-    const all = [...m.heroKeys, ...m.bossKeys, ...m.slotKeys, ...m.narrKeys, ...m.uiKeys, ...m.eventKeys, ...m.econKeys, ...m.prodKeys];
+    const all = [...m.heroKeys, ...m.mcKeys, ...m.bossKeys, ...m.slotKeys, ...m.narrKeys, ...m.uiKeys, ...m.eventKeys, ...m.econKeys, ...m.prodKeys];
     const p = all.length ? (done(all) / all.length) * 100 : 0;
     const shown = Math.floor(p);
     const stage = [...MARKS].reverse().find(([at]) => p >= at);
@@ -243,6 +247,17 @@
       </section>`;
     }).join("");
 
+    const mc = `<section class="rm-sub">
+        <div class="rm-scroll"><table class="rm-table rm-ui">
+          <thead><tr><th class="rm-name">MC</th>${MC_COLS.map(([, label]) => `<th>${esc(label)}</th>`).join("")}<th></th></tr></thead>
+          <tbody>${MC_ROWS.map(([rid, name]) => { const keys = MC_COLS.map(([c]) => `mc:${rid}:${c}`); return `<tr>
+            <th class="rm-name">${esc(name)}</th>
+            ${MC_COLS.map(([c, label]) => `<td>${box(`mc:${rid}:${c}`, `${name}: ${label}`)}</td>`).join("")}
+            <td class="rm-tail">${count(keys)}</td>
+          </tr>`; }).join("")}</tbody>
+        </table></div>
+      </section>`;
+
     const economy = STORES.map(([sid, name]) => {
       const keys = STORE_COLS.map(([cid]) => `econ:${sid}:${cid}`);
       return `<section class="rm-sub">
@@ -281,7 +296,8 @@
         </div>
       </div>
       <section class="rm-main"><h2>Heroes ${count(m.heroKeys)} ${mini(m.heroKeys)}</h2>${heroes || `<p class="muted pad">No sects yet: heroes with a sect on the Characters tab appear here.</p>`}</section>
-      <section class="rm-main"><h2>Loot Bosses ${count(m.bossKeys)} ${mini(m.bossKeys)}</h2>${bossRows}</section>
+      <section class="rm-main" data-section="mc"><h2>MC ${count(m.mcKeys)} ${mini(m.mcKeys)}</h2>${mc}</section>
+      <section class="rm-main" data-section="loot"><h2>Loot Bosses ${count(m.bossKeys)} ${mini(m.bossKeys)}</h2>${bossRows}</section>
       ${slotSections}
       <section class="rm-main"><h2>Narration ${count(m.narrKeys)} ${mini(m.narrKeys)}</h2>${narration}</section>
       <section class="rm-main" data-section="ui"><h2>UI ${count(m.uiKeys)} ${mini(m.uiKeys)}</h2>${ui}</section>

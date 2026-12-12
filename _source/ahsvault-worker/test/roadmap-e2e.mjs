@@ -109,7 +109,7 @@ const pg = await open(nick);
 // five Empty dungeon bosses; narration; three stores of three; the Play Store.
 // (and four kinds of boss with five Empty rows each, and 26 scenes of three UI marks)
 const untickable = 2 * 4 * 5 + 6 * 5 + 4 * 5 * 5;
-const total = 3 * 5 + 2 * 4 * 5 + 7 * 5 + 4 * 5 * 5 + 120 + 26 * 3 + 7 * 3 + 9 + 14 + 25; // … and seven events of three marks
+const total = 3 * 5 + 2 * 4 * 5 + 7 * 5 + 4 * 5 * 5 + 120 + 26 * 3 + 7 * 3 + 20 * 4 + 9 + 14 + 25; // … and seven events of three marks
 
 await step("the tab shows the bar, its four benchmarks and the three sections", async () => {
   await pg.goto("http://localhost:8080/ahsvault/#/roadmap");
@@ -117,7 +117,7 @@ await step("the tab shows the bar, its four benchmarks and the three sections", 
   assert.equal(await pg.textContent(".rm-pct b"), "0%");
   assert.deepEqual(await pg.$$eval(".rm-mark b", (els) => els.map((e) => e.textContent)), ["Pre-alpha", "Alpha", "Beta", "Launch"]);
   assert.deepEqual(await pg.$$eval(".rm-mark small", (els) => els.map((e) => e.textContent)), ["25%", "50%", "75%", "100%"]);
-  assert.deepEqual(await pg.$$eval(".rm-main h2", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Heroes", "Loot Bosses", "Elemental Bosses", "Dungeon Bosses", "World Bosses", "Guild Bosses", "Narration", "UI", "Events", "Economy", "Production"]);
+  assert.deepEqual(await pg.$$eval(".rm-main h2", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Heroes", "MC", "Loot Bosses", "Elemental Bosses", "Dungeon Bosses", "World Bosses", "Guild Bosses", "Narration", "UI", "Events", "Economy", "Production"]);
   assert.ok((await pg.textContent(".ab-bar")).includes(`0 of ${total} goals`));
   // Heroes: a subsection a race, a row a sect, five ticks a row. Chiseldrake has no race on record.
   assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub h3", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Cat", "Human", "No race yet"]);
@@ -127,10 +127,10 @@ await step("the tab shows the bar, its four benchmarks and the three sections", 
   assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub:first-of-type tbody tr", (els) => els.map((e) => e.querySelector("th").firstElementChild.title + ":" + (e.classList.contains("rm-empty") ? "empty" : "sect"))), ["fire:sect", "wind:empty", "water:empty", "dark:empty", "light:empty"]);
   assert.equal(await pg.$$eval(".rm-empty input", (els) => els.filter((e) => e.disabled && !e.checked).length), untickable);
   // Loot bosses: a row a race. Rime is the Bear's; the other six races are Empty rows.
-  assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(2) tbody tr", (els) => els.map((e) => e.querySelector("th").textContent.replace(/\s+/g, " ").trim())),
+  assert.deepEqual(await pg.$$eval(".rm-main[data-section=loot] tbody tr", (els) => els.map((e) => e.querySelector("th").textContent.replace(/\s+/g, " ").trim())),
     ["EmptyAvian · no Avian boss yet", "RimeBear", "EmptyBoar · no Boar boss yet", "EmptyCat · no Cat boss yet", "EmptyDrake · no Drake boss yet", "EmptyHuman · no Human boss yet", "EmptyWolf · no Wolf boss yet"]);
   assert.equal(await pg.$$eval(`input[data-key^="boss:${rimeId}:"]`, (els) => els.length), 5);
-  assert.ok((await pg.textContent(".rm-main:nth-of-type(2) h2")).includes("0/35"));
+  assert.ok((await pg.textContent(".rm-main[data-section=loot] h2")).includes("0/35"));
   // Dungeon bosses: five Empty rows. Economy: three stores of Content, Balance, Cost.
   for (const id of ["eboss", "dboss", "wboss", "gboss"]) {
     assert.equal(await pg.$$eval(`.rm-main[data-section="${id}"] tr.rm-empty`, (els) => els.length), 5, id);
@@ -140,6 +140,11 @@ await step("the tab shows the bar, its four benchmarks and the three sections", 
   assert.deepEqual(await pg.$$eval('.rm-main[data-section="ui"] thead th', (els) => els.map((e) => e.textContent)), ["Scene", "Background", "Wireframe", "Buttons", ""]);
   assert.equal(await pg.$$eval('.rm-main[data-section="ui"] tbody tr', (els) => els.length), 26);
   assert.deepEqual(await pg.$$eval('input[data-key^="ui:mainmenu:"]', (els) => els.map((e) => e.dataset.key)), ["ui:mainmenu:background", "ui:mainmenu:wireframe", "ui:mainmenu:buttons"]);
+  // MC: eight starters and twelve more, four marks each.
+  assert.deepEqual(await pg.$$eval('.rm-main[data-section="mc"] thead th', (els) => els.map((e) => e.textContent)), ["MC", "Condition", "Design", "Battle Art", "Portraits", ""]);
+  const mcRows = await pg.$$eval('.rm-main[data-section="mc"] tbody th', (els) => els.map((e) => e.textContent));
+  assert.deepEqual([mcRows.length, mcRows[0], mcRows[7], mcRows[8], mcRows[19]], [20, "Starter 1", "Starter 8", "Additional 1", "Additional 12"]);
+  assert.equal(await pg.$$eval('input[data-key^="mc:"]', (els) => els.length), 80);
   assert.deepEqual(await pg.$$eval('.rm-main[data-section="events"] .rm-sub h3', (els) => els.map((e) => e.firstChild.textContent.trim())), ["Winter", "New Year's", "Valentines", "Spring", "Summer", "Fall", "Halloween"]);
   assert.deepEqual(await pg.$$eval('input[data-key^="event:newyear:"]', (els) => els.map((e) => e.dataset.key)), ["event:newyear:boss", "event:newyear:currency", "event:newyear:store"]);
   assert.equal(await pg.$$eval('input[data-key^="event:"]', (els) => els.length), 21);
@@ -222,7 +227,7 @@ await step("a sect is filed under a race from the page", async () => {
   // And a boss is filed under a race the same way: Rime to the Wolves leaves the Bears an Empty row.
   await pg.selectOption(`select[data-race="boss_${rimeId}"]`, "Wolf");
   await until(async () => (await N("GET", "/api/roadmap")).body.races["boss_" + rimeId] === "Wolf");
-  await until(async () => (await pg.$$eval(".rm-main:nth-of-type(2) tbody tr", (els) => els.map((e) => e.querySelector("th").firstChild.textContent.trim()))).join() === "Empty,Empty,Empty,Empty,Empty,Empty,Rime");
+  await until(async () => (await pg.$$eval(".rm-main[data-section=loot] tbody tr", (els) => els.map((e) => e.querySelector("th").firstChild.textContent.trim()))).join() === "Empty,Empty,Empty,Empty,Empty,Empty,Rime");
 });
 
 await step("on a phone nothing scrolls sideways", async () => {
