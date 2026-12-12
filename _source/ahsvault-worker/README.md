@@ -464,7 +464,7 @@ The Roadmap tab (`ahsvault/roadmap.js`) shows how far the game is toward launch:
 with benchmarks at 25, 50, 75 and 100% (pre-alpha, alpha, beta, launch), then the goals to tick. Heroes: a subsection
 a race, a row a sect (from the Characters tab), with Design (at least one idle), Kit, Balance, Battle Art and
 Portraits. Narration: ten chapters of twelve battles. Production: the Play Store's steps and its 25 tester slots.
-Every goal weighs the same. The ticks are made by hand; nothing is worked out from the vault's art or kits.
+A narration battle counts 3 toward the bar, every other goal 1. The ticks are made by hand; nothing is worked out from the vault's art or kits.
 
 The Worker keeps the ticks in `roadmap.json` in the vault's Drive folder (`GET`/`PUT /api/roadmap`): which goal keys
 are ticked, by whose name and when, and the race each sect is filed under. The vault has no race field, so sects the

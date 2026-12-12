@@ -1,7 +1,7 @@
 // AH Vault roadmap: how far the game is toward launch. A progress bar over every goal (benchmarks at 25, 50, 75 and
 // 100%: pre-alpha, alpha, beta, launch), then the goals as a chart to tick: Heroes (each race, then each sect of it:
 // design, kit, balance, battle art, portraits), Narration (ten chapters of twelve battles) and Production (the Play
-// Store's steps and its 25 tester slots). Every goal weighs the same. The ticks are kept by the Worker
+// Store's steps and its 25 tester slots). A narration battle counts 3 toward the bar, every other goal 1. The ticks are kept by the Worker
 // (/api/roadmap, a roadmap.json in the vault's Drive folder); the sects come from the Characters tab.
 (function () {
   "use strict";
@@ -123,6 +123,10 @@
     };
   }
   const done = (keys) => keys.filter((k) => doc.checks[k]).length;
+  // What a goal is worth toward the bar: a narration battle 3, everything else 1.
+  const NARR_WEIGHT = 3;
+  const weight = (k) => (k.startsWith("narr:") ? NARR_WEIGHT : 1);
+  const points = (keys, ticked) => keys.reduce((n, k) => n + (!ticked || doc.checks[k] ? weight(k) : 0), 0);
   const pct = (keys) => (keys.length ? Math.floor((done(keys) / keys.length) * 100) : 0);
   const count = (keys) => `<span class="rm-count">${done(keys)}/${keys.length}</span>`;
   const mini = (keys) => `<span class="rm-mini" aria-hidden="true"><i style="width:${keys.length ? (done(keys) / keys.length) * 100 : 0}%"></i></span>`;
@@ -139,7 +143,7 @@
     const keep = window.scrollY;
     const m = model();
     const all = [...m.heroKeys, ...m.narrKeys, ...m.prodKeys];
-    const p = all.length ? (done(all) / all.length) * 100 : 0;
+    const p = all.length ? (points(all, true) / points(all)) * 100 : 0;
     const shown = Math.floor(p);
     const stage = [...MARKS].reverse().find(([at]) => p >= at);
     const next = MARKS.find(([at]) => p < at);
@@ -195,7 +199,7 @@
         </div>
       </div>
       <section class="rm-main"><h2>Heroes ${count(m.heroKeys)} ${mini(m.heroKeys)}</h2>${heroes || `<p class="muted pad">No sects yet: heroes with a sect on the Characters tab appear here.</p>`}</section>
-      <section class="rm-main"><h2>Narration ${count(m.narrKeys)} ${mini(m.narrKeys)}</h2>${narration}</section>
+      <section class="rm-main"><h2>Narration ${count(m.narrKeys)} ${mini(m.narrKeys)} <span class="rm-count">each battle counts ${NARR_WEIGHT} toward the bar</span></h2>${narration}</section>
       <section class="rm-main"><h2>Production ${count(m.prodKeys)} ${mini(m.prodKeys)}</h2>${production}</section>
       ${saving.size ? `<div class="rm-saving" role="status"><span class="spinner"></span> Saving${saving.size > 1 ? ` ${saving.size} changes` : ""}… keep going, nothing is lost</div>` : ""}
     </div>`;

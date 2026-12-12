@@ -175,7 +175,14 @@ await step("ticks made faster than they save all land, one save at a time", asyn
 await step("the benchmarks light as the bar passes them", async () => {
   const keys = await pg.$$eval("input[data-key]", (els) => els.map((e) => e.dataset.key));
   assert.equal(keys.length, total - 40, "every goal but the Empty rows' can be ticked");
-  const set = Object.fromEntries(keys.slice(0, Math.ceil(total * 0.5)).map((k) => [k, true]));
+  // A narration battle counts 3, the rest 1: 94 points of goals and 360 of narration. One battle alone is 3 of 454.
+  const points = (total - 120) + 120 * 3;
+  await N("PUT", "/api/roadmap", { set: { "narr:c1:b1": true, "narr:c1:b2": true } });
+  await pg.reload(); await pg.waitForSelector(".rm-bar");
+  assert.equal(await pg.textContent(".rm-pct b"), Math.floor(6 / points * 100) + "%");
+  assert.ok(Math.abs(parseFloat(await pg.$eval(".rm-track i", (e) => e.style.width)) - 6 / points * 100) < 0.001);
+  // Half the points: 76 narration battles (228) is just over half of 454.
+  const set = Object.fromEntries(keys.filter((k) => k.startsWith("narr:")).slice(0, 76).map((k) => [k, true]));
   await N("PUT", "/api/roadmap", { set });
   await pg.reload();
   await pg.waitForSelector(".rm-mark.hit");
