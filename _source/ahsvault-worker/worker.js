@@ -66,7 +66,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-12 Bosses";
+const BUILD = "2026-12-12 Boss death and stage-up slots";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -99,9 +99,12 @@ export const MC_PLAYER = "MC";
 // boss's row) and its own art, uploaded like a hero's under the stage's code (b-001-1, b-001-2, b-001-3). "Portrait"
 // is the bust's idle (portrait_idle, as for heroes): a sheet, not the old single-image "portrait" slot.
 export const BOSS_STAGES = [1, 2, 3];
-export const BOSS_ANIMATIONS = ["idle", "idle1", "skill1", "skill2", "skill3"];
+// "stageup" is the change into the next stage, so the last stage has none (bossSlots).
+export const BOSS_ANIMATIONS = ["idle", "idle1", "skill1", "skill2", "skill3", "death", "stageup"];
 export const BOSS_PORTRAITS = ["portrait_idle", "portrait_laugh", "portrait_mad", "portrait_talk", "portrait_react"];
 export const BOSS_SLOTS = [...BOSS_ANIMATIONS, ...BOSS_PORTRAITS];
+/** The art slots of one stage ("b-001-2" or 2): every boss slot, without "stageup" on the last stage. */
+export const bossSlots = (stage) => BOSS_SLOTS.filter((s) => s !== "stageup" || Number(String(stage).split("-").pop()) < Math.max(...[].concat(BOSS_STAGES)));
 export const BOSS_COLS = ["ID", "Name", "Created By", "Updated", "Stage 1 Kit", "Stage 2 Kit", "Stage 3 Kit"];
 export const isBossId = (id) => /^b-\d{3,6}$/.test(String(id));
 export const isBossStageId = (id) => /^b-\d{3,6}-[123]$/.test(String(id));
@@ -199,7 +202,7 @@ async function route(request, env, url) {
   if (path === "/" && method === "GET") {
     const connected = !!(await kvOf(env).get("google:refresh"));
     return new Response(`AH Vault worker, build ${BUILD}. Google account ${connected ? "connected" : "NOT connected: open /setup"}.\n` +
-      `Art slots: ${SLOTS.join(", ")}\nMC slots: ${MC_SLOTS.join(", ")}\nBoss slots (each of 3 stages): ${BOSS_SLOTS.join(", ")}\n`,
+      `Art slots: ${SLOTS.join(", ")}\nMC slots: ${MC_SLOTS.join(", ")}\nBoss slots (each of 3 stages; no stageup on the last): ${BOSS_SLOTS.join(", ")}\n`,
       { headers: { "Content-Type": "text/plain" } });
   }
   if (path === "/setup" && method === "GET") return setupStart(env, url);
@@ -1180,7 +1183,7 @@ const PORTRAIT_TYPES = { "image/png": "png", "image/jpeg": "jpg", "image/webp": 
 
 async function uploadAsset(g, id, slot, form, user) {
   const mc = isMcId(id), boss = isBossStageId(id);
-  if (!(mc ? MC_SLOTS : boss ? BOSS_SLOTS : SLOTS).includes(slot)) throw new HttpError(400, "unknown slot " + slot);
+  if (!(mc ? MC_SLOTS : boss ? bossSlots(id) : SLOTS).includes(slot)) throw new HttpError(400, "unknown slot " + slot);
   if (!mc && !boss && !/^c\d{1,6}$/.test(id)) throw new HttpError(400, "bad character id");
   await g.setup();
   let folder = await charFolder(g, id);
@@ -1281,7 +1284,7 @@ const driveLink = (f) => (f && f.id ? `https://drive.google.com/file/d/${f.id}/v
 
 async function deleteAsset(g, id, slot, name) {
   const mc = isMcId(id), boss = isBossStageId(id);
-  if (!(mc ? MC_SLOTS : boss ? BOSS_SLOTS : SLOTS).includes(slot)) throw new HttpError(400, "unknown slot " + slot);
+  if (!(mc ? MC_SLOTS : boss ? bossSlots(id) : SLOTS).includes(slot)) throw new HttpError(400, "unknown slot " + slot);
   await g.setup();
   const files = await listAssets(g, id, slot);
   for (const f of files) await g.patchFile(f.id, { trashed: true });

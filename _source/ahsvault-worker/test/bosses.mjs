@@ -10,7 +10,7 @@ const OWNER = "owner@example.com";
 const KEY = "unity-export-key-0123456789abcdef";
 const google = createMockGoogle({ clientId: CLIENT_ID });
 google.installFetch();
-const { default: worker, BOSS_SLOTS } = await import("../worker.js");
+const { default: worker, BOSS_SLOTS, bossSlots } = await import("../worker.js");
 const env = { VAULT: memoryKV(), GOOGLE_CLIENT_ID: CLIENT_ID, GOOGLE_CLIENT_SECRET: "shh", SESSION_SECRET: "test-session-secret-0123456789",
   OWNER_EMAIL: OWNER, ALLOWED_EMAILS: OWNER, ALLOWED_ORIGINS: "http://localhost:8080", UNITY_EXPORT_KEY: KEY };
 const call = async (method, path, { body, token, headers = {} } = {}) => {
@@ -39,7 +39,7 @@ await call("GET", `/oauth/callback?code=${encodeURIComponent(OWNER)}&state=${enc
 const { token } = (await call("POST", "/api/session", { body: { credential: google.idToken({ email: OWNER, given_name: "Nick" }) } })).body;
 
 // The ten slots asked for: idle, idle 1, skills 1 to 3, and the five portraits ("portrait" is the bust's idle sheet).
-assert.deepEqual(BOSS_SLOTS, ["idle", "idle1", "skill1", "skill2", "skill3", "portrait_idle", "portrait_laugh", "portrait_mad", "portrait_talk", "portrait_react"]);
+assert.deepEqual(BOSS_SLOTS, ["idle", "idle1", "skill1", "skill2", "skill3", "death", "stageup", "portrait_idle", "portrait_laugh", "portrait_mad", "portrait_talk", "portrait_react"]);
 
 // Signed in only.
 assert.equal((await call("POST", "/api/bosses", { body: {} })).status, 401);
@@ -63,17 +63,19 @@ assert.equal((await call("PUT", "/api/bosses/b-007/kit/1", { token, body: { kit:
 assert.deepEqual((await call("PUT", "/api/bosses/b-001", { token, body: { name: "Gorath" } })).body.boss.kits.map((k) => !!k), [true, false, true]);
 
 // Each stage has its own art, in every slot; the same slot on another stage is another file.
-for (const slot of BOSS_SLOTS) assert.equal((await call("POST", `/api/assets/b-001-2/${slot}`, { token, body: sheetForm() })).status, 201, slot);
+for (const slot of bossSlots(2)) assert.equal((await call("POST", `/api/assets/b-001-2/${slot}`, { token, body: sheetForm() })).status, 201, slot);
 assert.equal((await call("POST", "/api/assets/b-001-3/idle", { token, body: sheetForm() })).status, 201);
 assert.equal((await call("POST", "/api/assets/b-001-2/idle2", { token, body: sheetForm() })).status, 400, "a hero's slot a boss doesn't have");
-assert.equal((await call("POST", "/api/assets/b-001-2/death", { token, body: sheetForm() })).status, 400);
+// Every stage has a death; only stages 1 and 2 have a stage-up (the last stage has no next one).
+assert.equal(bossSlots(1).length, 12); assert.equal(bossSlots("b-001-3").length, 11);
+assert.equal((await call("POST", "/api/assets/b-001-3/stageup", { token, body: sheetForm() })).status, 400, "the last stage has no stage-up");
 assert.equal((await call("POST", "/api/assets/b-001-4/idle", { token, body: sheetForm() })).status, 400, "no fourth stage");
 assert.equal((await call("POST", "/api/assets/b-005-1/idle", { token, body: sheetForm() })).status, 404, "no such boss");
 
 const state = (await call("GET", "/api/state", { token })).body;
 assert.deepEqual(state.bosses.map((b) => [b.id, b.name]), [["b-001", "Gorath"], ["b-002", ""]]);
 const sheets = state.assets.filter((a) => a.kind === "sheet");
-assert.equal(sheets.filter((a) => a.char === "b-001-2").length, 10);
+assert.equal(sheets.filter((a) => a.char === "b-001-2").length, 12);
 assert.equal(sheets.filter((a) => a.char === "b-001-3").length, 1);
 assert.match(sheets.find((a) => a.char === "b-001-2" && a.slot === "portrait_laugh").name, /^b-001-2_portrait_laugh\.png$/);
 
@@ -86,7 +88,7 @@ assert.equal((await call("GET", "/api/state", { token })).body.assets.filter((a)
 // The export lists bosses and their art apart from the heroes', so a game that doesn't read bosses downloads none.
 const m = (await call("GET", "/export/manifest", { headers: { "X-Export-Key": KEY } })).body;
 assert.equal(m.assets.filter((a) => /^b-/.test(a.char)).length, 0);
-assert.equal(m.bossAssets.filter((a) => a.kind === "sheet").length, 10);
+assert.equal(m.bossAssets.filter((a) => a.kind === "sheet").length, 12);
 assert.deepEqual(m.bosses[0].stages.map((s) => [s.stage, s.art, s.kit && s.kit.skills.s1.name]), [[1, "b-001-1", "Claw"], [2, "b-001-2", null], [3, "b-001-3", "Cataclysm"]]);
 assert.equal(JSON.stringify(m.bosses).includes("@"), false, "no emails in the export");
 assert.equal(m.kits.some((k) => /^b-/.test(k.char)), false, "boss kits stay off the heroes' Kits tab");

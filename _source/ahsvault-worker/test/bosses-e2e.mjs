@@ -94,7 +94,7 @@ const shot = async (p, n) => { if (shots) await p.screenshot({ path: path.join(s
 const pg = await open(nick);
 
 
-await step("the tab starts empty and adds a boss with three stages of ten slots", async () => {
+await step("the tab starts empty and adds a boss with three stages of twelve slots (eleven on the last)", async () => {
   await pg.goto("http://localhost:8080/ahsvault/#/bosses");
   await pg.waitForSelector("#addboss");
   assert.equal(await pg.$$eval("#nav a.on", (a) => a.map((x) => x.textContent.trim()).join()), "Bosses");
@@ -104,8 +104,8 @@ await step("the tab starts empty and adds a boss with three stages of ten slots"
   assert.ok(pg.url().endsWith("#/bosses/b-001"));
   assert.equal(await pg.$$eval(".boss-stage", (x) => x.length), 3);
   const titles = await pg.$$eval('.boss-stage[data-stage="2"] .slot .title b', (x) => x.map((b) => b.textContent));
-  assert.deepEqual(titles, ["Idle", "Idle 1", "Skill 1", "Skill 2", "Skill 3", "Portrait", "Portrait laugh", "Portrait mad", "Portrait talk", "Portrait react"]);
-  assert.equal(await pg.$$eval("[data-upload]", (x) => x.length), 30);
+  assert.deepEqual(titles, ["Idle", "Idle 1", "Skill 1", "Skill 2", "Skill 3", "Death", "Stage up", "Portrait", "Portrait laugh", "Portrait mad", "Portrait talk", "Portrait react"]);
+  assert.equal(await pg.$$eval("[data-upload]", (x) => x.length), 35);
   await pg.fill("#bossname", "Gorath");
   await pg.click('#bossform button[type="submit"]');
   await until(async () => (await pg.textContent(".head h1")) === "Gorath");
@@ -119,7 +119,7 @@ await step("a stage's art shows on its own stage only, and can be removed", asyn
   await pg.reload(); await pg.waitForSelector("#bossform");
   await until(async () => (await pg.$$eval('.boss-stage[data-stage="2"] [data-remove]', (x) => x.length)) === 2);
   assert.equal(await pg.$$eval('.boss-stage[data-stage="1"] [data-remove], .boss-stage[data-stage="3"] [data-remove]', (x) => x.length), 0);
-  assert.match(await pg.textContent('.boss-stage[data-stage="2"] .row'), /b-001-2 · 2\/10 art/);
+  assert.match(await pg.textContent('.boss-stage[data-stage="2"] .row'), /b-001-2 · 2\/12 art/);
   await pg.click('.boss-stage[data-stage="2"] [data-remove="portrait_mad"]');
   await pg.waitForSelector("#confirm[open]");
   assert.match(await pg.textContent("#confirm"), /Remove stage 2's Portrait mad\?/);
@@ -155,7 +155,7 @@ await step("a stage's kit is built in the kit builder and kept on the boss", asy
   await pg.waitForSelector("#bossform");
   assert.match(await pg.textContent('.boss-stage[data-stage="2"] .boss-kitline'), /Skill 1: Sunder/);
   assert.match(await pg.textContent('.boss-stage[data-stage="1"] .boss-kitline'), /No kit yet/);
-  assert.match(await pg.textContent(".head"), /1\/3 kits · 1\/30 art/);
+  assert.match(await pg.textContent(".head"), /1\/3 kits · 1\/35 art/);
   // Reopening loads it.
   await pg.goto("http://localhost:8080/ahsvault/#/skills/builder/b-001-2");
   await pg.waitForSelector("#blsave");

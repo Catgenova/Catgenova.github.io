@@ -100,8 +100,9 @@ boss has **three stages**, and each stage has its own kit and its own art.
   (`#/skills/builder/b-001-2`). The score is shown for comparison only: a
   boss answers to no star budget. Stages have no skill icons or battle-effect
   recipes yet.
-- **Art:** ten slots per stage, uploaded and sliced like a hero's:
-  `idle`, `idle1`, `skill1`, `skill2`, `skill3`, and the portraits
+- **Art:** twelve slots per stage (eleven on the last), uploaded and sliced like a hero's:
+  `idle`, `idle1`, `skill1`, `skill2`, `skill3`, `death`, `stageup` (the change
+  into the next stage: stages 1 and 2 only), and the portraits
   `portrait_idle` (shown as "Portrait"), `portrait_laugh`, `portrait_mad`,
   `portrait_talk`, `portrait_react`. Files go to Drive under
   `Bosses/b-001/b-001-2/` as `b-001-2_<slot>.png` (+ `.json`, + preview).

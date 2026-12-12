@@ -19,16 +19,20 @@
   // In narration: "MC" is whichever portrait the player chose; a code (m-001) is that portrait whoever plays.
   // The Bosses tab: each boss (b-001…) has three stages, and each stage its own art, filed under the stage's code
   // (b-001-2) with these slots (the Worker's BOSS_SLOTS). "Portrait" is the bust's idle sheet.
-  const BOSS_ANIMS = ["idle", "idle1", "skill1", "skill2", "skill3"];
+  const BOSS_ANIMS = ["idle", "idle1", "skill1", "skill2", "skill3", "death", "stageup"];
   const BOSS_PORTRAITS = ["portrait_idle", "portrait_laugh", "portrait_mad", "portrait_talk", "portrait_react"];
   const BOSS_SLOTS = [...BOSS_ANIMS, ...BOSS_PORTRAITS];
+  // "Stage up" is the change into the next stage: the last stage has none.
+  const bossAnims = (n) => BOSS_ANIMS.filter((s) => s !== "stageup" || n < 3);
+  const bossSlots = (n) => [...bossAnims(n), ...BOSS_PORTRAITS];
+  const BOSS_SLOT_TOTAL = [1, 2, 3].reduce((sum, n) => sum + bossSlots(n).length, 0);
   const BOSS_BUST_LABEL = { portrait_idle: "Portrait", portrait_laugh: "Portrait laugh", portrait_mad: "Portrait mad", portrait_talk: "Portrait talk", portrait_react: "Portrait react" };
   const BOSS_STAGES = [1, 2, 3];
   const MC_PLAYER = "MC";
   const isMc = (id) => /^m-\d{3,6}$/.test(String(id));
   const isBust = (slot) => String(slot).startsWith("portrait_");
   const ANIM_LABEL = { idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", idle3: "Idle 3", idle4: "Idle 4",
-    portrait_idle1: "Portrait idle 1", portrait_idle2: "Portrait idle 2", portrait_idle3: "Portrait idle 3", portrait_idle4: "Portrait idle 4", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death",
+    portrait_idle1: "Portrait idle 1", portrait_idle2: "Portrait idle 2", portrait_idle3: "Portrait idle 3", portrait_idle4: "Portrait idle 4", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death", stageup: "Stage up",
     portrait_idle: "Portrait idle", portrait_talk: "Portrait talk", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad", portrait: "Old portrait" };
   const BUST_LABEL = { portrait_idle: "Idle", portrait_talk: "Talk", portrait_laugh: "Laugh", portrait_react: "React", portrait_mad: "Mad" };
   const SCENE_SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
@@ -324,7 +328,7 @@
   }
 
   const SLOT_ORDER = SHEET_SLOTS;
-  const SLOT_SHORT = { idle: "idle", idle1: "idle1", idle2: "idle2", skill1: "skill1", skill2: "skill2", skill3: "skill3", death: "death",
+  const SLOT_SHORT = { idle: "idle", idle1: "idle1", idle2: "idle2", skill1: "skill1", skill2: "skill2", skill3: "skill3", death: "death", stageup: "stage up",
     portrait_idle: "portrait idle", portrait_talk: "portrait talk", portrait_laugh: "portrait laugh", portrait_react: "portrait react", portrait_mad: "portrait mad" };
   const STATUS = [
     ["any", "Any", () => true],
@@ -847,7 +851,7 @@
 
   const bossLabel = (b) => (b.name ? `${b.id} · ${b.name}` : b.id);
   const stageId = (id, n) => `${id}-${n}`;
-  const bossHave = (id) => BOSS_STAGES.reduce((sum, n) => { const a = assetsOf(stageId(id, n)); return sum + BOSS_SLOTS.filter((s) => a[s] && a[s].sheet).length; }, 0);
+  const bossHave = (id) => BOSS_STAGES.reduce((sum, n) => { const a = assetsOf(stageId(id, n)); return sum + bossSlots(n).filter((s) => a[s] && a[s].sheet).length; }, 0);
   const bossKitCount = (b) => (b.kits || []).filter(Boolean).length;
 
   function bossesView() {
@@ -864,7 +868,7 @@
       return `<a class="tile" href="#/bosses/${esc(b.id)}">
         <div class="${floorCls("")}">${artInner(pick || {}) || '<span class="muted small" style="align-self:center">No art</span>'}</div>
         <div class="nm"><span>${esc(b.name || b.id)}</span></div>
-        <div class="sub"><span>${esc(b.id)} · ${bossKitCount(b)}/3 kits</span><span>${bossHave(b.id)}/${BOSS_SLOTS.length * 3}</span></div></a>`;
+        <div class="sub"><span>${esc(b.id)} · ${bossKitCount(b)}/3 kits</span><span>${bossHave(b.id)}/${BOSS_SLOT_TOTAL}</span></div></a>`;
     };
     app.innerHTML = `
       <div class="head"><h1>Bosses</h1><span class="mono muted small">${list.length} boss${list.length === 1 ? "" : "es"}</span><span class="spacer"></span>
@@ -893,7 +897,7 @@
     const at = list.indexOf(b);
     const prev = at > 0 ? list[at - 1].id : "", next = at < list.length - 1 ? list[at + 1].id : "";
     // The upload and mirror dialogs take a hero: a stage stands in as one, and comes back to this page.
-    const stageAs = (n) => ({ id: stageId(id, n), name: `${b.name || id} stage ${n}`, element: "", reopen: () => bossPage(id), anims: BOSS_ANIMS });
+    const stageAs = (n) => ({ id: stageId(id, n), name: `${b.name || id} stage ${n}`, element: "", reopen: () => bossPage(id), anims: bossAnims(n) });
     const kitLine = (kit) => {
       if (!kit) return `<span class="muted">No kit yet.</span>`;
       const part = (label, p) => (p && (p.name || (p.effects || []).length) ? `<span class="chip">${label}: ${esc(p.name || "unnamed")}</span>` : "");
@@ -901,15 +905,15 @@
     };
     const stage = (n) => {
       const sid = stageId(id, n), a = assetsOf(sid), kit = (b.kits || [])[n - 1];
-      const have = BOSS_SLOTS.filter((s) => a[s] && a[s].sheet).length;
+      const have = bossSlots(n).filter((s) => a[s] && a[s].sheet).length;
       return `<section class="panel boss-stage" data-stage="${n}">
-        <div class="row"><h2 style="margin:0">Stage ${n}</h2><span class="mono muted small">${esc(sid)} · ${have}/${BOSS_SLOTS.length} art</span><span class="spacer"></span>
+        <div class="row"><h2 style="margin:0">Stage ${n}</h2><span class="mono muted small">${esc(sid)} · ${have}/${bossSlots(n).length} art</span><span class="spacer"></span>
           ${BOSS_ANIMS.some((s) => a[s] && a[s].sheet) ? `<button data-mirror title="For art drawn facing left: flip every frame so it faces right">Mirror…</button>` : ""}</div>
         <h3 class="boss-h">Kit</h3>
         <div class="row boss-kit"><span class="boss-kitline">${kitLine(kit)}</span><span class="spacer"></span>
           ${kit ? `<button class="danger" data-clearkit>Clear</button>` : ""}<a class="btn${kit ? "" : " primary"}" href="#/skills/builder/${esc(sid)}">${kit ? "Edit kit" : "Build kit"}</a></div>
         <h3 class="boss-h">Battle animations</h3>
-        <div class="slots">${BOSS_ANIMS.map((s) => animSlotHTML(s, a[s], "")).join("")}</div>
+        <div class="slots">${bossAnims(n).map((s) => animSlotHTML(s, a[s], "")).join("")}</div>
         <h3 class="boss-h">Portraits</h3>
         <div class="slots">${BOSS_PORTRAITS.map((s) => animSlotHTML(s, a[s], "", BOSS_BUST_LABEL)).join("")}</div>
       </section>`;
@@ -918,7 +922,7 @@
       <div class="head">
         <span class="crumbs"><a href="#/bosses">Bosses</a><span class="sep">/</span><h1>${esc(b.name || id)}</h1>
           <span class="mono muted small">${esc(id)}</span></span>
-        <span class="spacer"></span><span class="mono muted small">${bossKitCount(b)}/3 kits · ${bossHave(id)}/${BOSS_SLOTS.length * 3} art</span>
+        <span class="spacer"></span><span class="mono muted small">${bossKitCount(b)}/3 kits · ${bossHave(id)}/${BOSS_SLOT_TOTAL} art</span>
         ${prev ? `<a class="btn" href="#/bosses/${esc(prev)}" aria-label="Previous boss">‹</a>` : ""}${next ? `<a class="btn" href="#/bosses/${esc(next)}" aria-label="Next boss">›</a>` : ""}</div>
       <form class="panel boss-form" id="bossform">
         <div class="field"><label for="bossname">Name</label><input id="bossname" name="name" maxlength="60" value="${esc(b.name)}" placeholder="The boss's name" autocomplete="off"></div>
