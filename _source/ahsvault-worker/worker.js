@@ -274,6 +274,8 @@ async function route(request, env, url) {
   if (parts[0] === "storymap" && parts.length === 1 && method === "POST") {
     return json(await saveStorymap(g, await request.json(), user));
   }
+  if (parts[0] === "roadmap" && parts.length === 1 && method === "GET") return json(await getRoadmap(g));
+  if (parts[0] === "roadmap" && parts.length === 1 && method === "PUT") return json(await saveRoadmap(g, await request.json(), user));
   if (parts[0] === "moderation") return moderationRoute(request, env, g, parts, url, method);
   throw new HttpError(404, "not found");
 }
@@ -2107,6 +2109,85 @@ async function saveStorymap(g, body, user) {
       summary: `Edited the Storymap (${n} change${n === 1 ? "" : "s"}${comments.length ? `, ${comments.length} comment${comments.length === 1 ? "" : "s"}` : ""})`, link: "#/map" });
   }
   return { doc };
+}
+
+// ------------------------------------------------------------------ roadmap
+//
+// The Roadmap tab's ticks: one JSON file in the vault's Drive folder (roadmap.json). The page decides what the
+// goals are (the sects come from the Characters tab); this only keeps which keys are ticked, by whom and when,
+// and the race each sect is filed under. Each key is saved on its own, the newest save winning, so two people
+// can tick at once.
+
+const ROADMAP_KEY = /^[a-z0-9]+(:[a-z0-9_-]+){1,3}$/;
+const ROADMAP_MAX = 3000;
+
+const emptyRoadmap = () => ({ format: "ahsvault-roadmap", version: 1, checks: {}, races: {} });
+
+async function roadmapId(g, create) {
+  await g.setup();
+  let id = await g.kv.get("roadmap:id");
+  if (id) return id;
+  const found = (await g.listFiles("appProperties has { key='ahsvault' and value='roadmap' } and trashed=false"))[0];
+  if (found) id = found.id;
+  else if (create) {
+    const f = await g.upload({ name: "roadmap.json", mimeType: "application/json", parents: [g.cfg.rootId],
+      appProperties: { ahsvault: "roadmap" }, data: JSON.stringify(emptyRoadmap()) });
+    id = f.id;
+  }
+  if (id) await g.kv.put("roadmap:id", id);
+  return id;
+}
+
+async function readRoadmap(g) {
+  const id = await roadmapId(g, false);
+  if (!id) return emptyRoadmap();
+  const res = await g.call(`${DRIVE}/files/${id}?alt=media`, {}, true);
+  if (res.status === 404) { await g.kv.delete("roadmap:id"); return emptyRoadmap(); } // deleted in Drive: start over
+  if (!res.ok) throw new HttpError(502, "could not read the roadmap");
+  let doc;
+  try { doc = JSON.parse(await res.text()); } catch { doc = emptyRoadmap(); }
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) doc = emptyRoadmap();
+  doc.checks = doc.checks && typeof doc.checks === "object" ? doc.checks : {};
+  doc.races = doc.races && typeof doc.races === "object" ? doc.races : {};
+  return doc;
+}
+
+// Names are shown, emails are not: the page gets who ticked a goal by name only.
+const roadmapOut = (doc) => ({ checks: doc.checks, races: doc.races });
+
+async function getRoadmap(g) {
+  return roadmapOut(await readRoadmap(g));
+}
+
+// body: { set: { key: true|false }, races: { sectKey: "race name" | "" } }
+async function saveRoadmap(g, body, user) {
+  const set = body && body.set && typeof body.set === "object" && !Array.isArray(body.set) ? Object.entries(body.set) : [];
+  const races = body && body.races && typeof body.races === "object" && !Array.isArray(body.races) ? Object.entries(body.races) : [];
+  if (!set.length && !races.length) throw new HttpError(400, "nothing to save");
+  if (set.length > 200 || races.length > 200) throw new HttpError(400, "too many changes at once");
+  for (const [k, v] of set) if (!ROADMAP_KEY.test(k) || k.length > 80 || typeof v !== "boolean") throw new HttpError(400, "bad goal");
+  for (const [k, v] of races) if (!/^[a-z]{1,40}$/.test(k) || typeof v !== "string") throw new HttpError(400, "bad race");
+  const doc = await readRoadmap(g);
+  const at = now(), name = (g.who && g.who.name) || user.split("@")[0];
+  let ticked = 0, cleared = 0;
+  for (const [k, v] of set) {
+    if (v) { if (!doc.checks[k]) ticked++; doc.checks[k] = { at, by: name }; }
+    else if (doc.checks[k]) { delete doc.checks[k]; cleared++; }
+  }
+  for (const [k, v] of races) {
+    const race = v.replace(/\s+/g, " ").trim().slice(0, 30);
+    if (race) doc.races[k] = race; else delete doc.races[k];
+  }
+  if (Object.keys(doc.checks).length > ROADMAP_MAX) throw new HttpError(413, "the roadmap is too big");
+  const id = await roadmapId(g, true);
+  await g.upload({ id, name: "roadmap.json", mimeType: "application/json", appProperties: { ahsvault: "roadmap" }, data: JSON.stringify(doc) });
+  // One Sitelog line per person every five minutes, not one a tick.
+  const quiet = "log:roadmap:" + user;
+  if ((ticked || cleared || races.length) && !(await g.kv.get(quiet))) {
+    await g.kv.put(quiet, "1", { expirationTtl: 300 });
+    await logChange(g, { area: "Roadmap", action: "edited", target: "roadmap", summary: "Updated the Roadmap", link: "#/roadmap" });
+  }
+  return roadmapOut(doc);
 }
 
 // --------------------------------------------------------------------- bits

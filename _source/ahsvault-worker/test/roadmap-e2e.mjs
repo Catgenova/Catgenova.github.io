@@ -1,0 +1,168 @@
+// End-to-end check of the Roadmap tab (the progress bar and its benchmarks, the goal chart, ticks kept by the Worker), against the fake Google.
+//   NODE_PATH=$(npm root -g) node _source/ahsvault-worker/test/roadmap-e2e.mjs "" [screenshot-dir]
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import zlib from "node:zlib";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import assert from "node:assert/strict";
+import { createMockGoogle, memoryKV } from "./mock-google.mjs";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+const here = path.dirname(fileURLToPath(import.meta.url));
+const site = path.resolve(here, "../../../ahsvault");
+const shots = process.argv[3] || process.argv[2];
+
+const CLIENT_ID = "test-client.apps.googleusercontent.com";
+const NICK = "owner@example.com", ERIK = "erik@example.com";
+const google = createMockGoogle({ clientId: CLIENT_ID });
+google.installFetch();
+const { default: worker } = await import("../worker.js");
+const env = { VAULT: memoryKV(), GOOGLE_CLIENT_ID: CLIENT_ID, GOOGLE_CLIENT_SECRET: "shh", SESSION_SECRET: "test-session-secret-0123456789",
+  OWNER_EMAIL: NICK, ALLOWED_EMAILS: `${NICK},${ERIK}`, ALLOWED_ORIGINS: "http://localhost:8080", UNITY_EXPORT_KEY: "unity-export-key-0123456789abcdef" };
+const workerServer = http.createServer(async (req, res) => {
+  const chunks = []; for await (const c of req) chunks.push(c);
+  const request = new Request("http://localhost:8787" + req.url, { method: req.method, headers: req.headers,
+    body: ["GET", "HEAD"].includes(req.method) ? undefined : Buffer.concat(chunks), redirect: "manual" });
+  const out = await worker.fetch(request, env);
+  res.writeHead(out.status, Object.fromEntries(out.headers)); res.end(Buffer.from(await out.arrayBuffer()));
+}).listen(8787);
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const pageServer = http.createServer((req, res) => {
+  const p = decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/^\/ahsvault\/?/, "/") || "/";
+  if (p === "/config.js") { res.writeHead(200, { "Content-Type": "text/javascript" }); return res.end(`window.AHSVAULT_CONFIG = { api: "http://localhost:8787", googleClientId: "${CLIENT_ID}" };`); }
+  const file = path.join(site, p === "/" ? "index.html" : p);
+  if (!file.startsWith(site) || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { "Content-Type": types[path.extname(file)] || "application/octet-stream" }); res.end(fs.readFileSync(file));
+}).listen(8080);
+
+const W = "http://localhost:8787";
+let failures = 0;
+const pages = [];
+async function step(name, fn) {
+  try { await fn(); console.log("ok   " + name); }
+  catch (e) {
+    if (shots) for (const [i, p] of pages.entries()) await p.screenshot({ path: path.join(shots, `FAIL-${i}-` + name.slice(0, 26).replace(/\W+/g, "-") + ".png") }).catch(() => {});
+    failures++; console.log("FAIL " + name + "\n     " + String(e.stack || e).split("\n").slice(0, 5).join("\n     "));
+  }
+}
+async function until(fn, ms = 10000) {
+  const t = Date.now();
+  for (;;) { try { const v = await fn(); if (v) return v; } catch { /* retry */ } if (Date.now() - t > ms) throw new Error("timed out waiting"); await new Promise((r) => setTimeout(r, 150)); }
+}
+
+const st = new URL((await fetch(W + "/setup", { redirect: "manual" })).headers.get("Location")).searchParams.get("state");
+await fetch(`${W}/oauth/callback?code=${encodeURIComponent(NICK)}&state=${encodeURIComponent(st)}`);
+const signIn = async (email, given_name) => (await (await fetch(W + "/api/session", { method: "POST", body: JSON.stringify({ credential: google.idToken({ email, given_name }) }) })).json());
+const nick = await signIn(NICK, "Nick"), erik = await signIn(ERIK, "Erik");
+const as = (s) => async (method, p, body) => {
+  const r = await fetch(W + p, { method, headers: { Authorization: "Bearer " + s.token, ...(body instanceof FormData ? {} : { "Content-Type": "application/json" }) },
+    body: body instanceof FormData ? body : body && JSON.stringify(body) });
+  return { status: r.status, body: await r.json() };
+};
+const N = as(nick);
+const E = as(erik);
+await N("POST", "/api/characters", { name: "Aniani", element: "water", stars: 5, sect: "Cryst" });
+await N("POST", "/api/characters", { name: "Brine", element: "water", stars: 3, sect: "Cryst" });
+await N("POST", "/api/characters", { name: "Rock", element: "light", stars: 4, sect: "Chiseldrake" });
+await N("POST", "/api/characters", { name: "Ember", element: "fire", stars: 4, sect: "Emberpride" });
+
+await step("the roadmap API starts empty, keeps ticks and races, refuses bad keys", async () => {
+  assert.deepEqual((await N("GET", "/api/roadmap")).body, { checks: {}, races: {} });
+  assert.equal((await N("PUT", "/api/roadmap", { set: { "nope": true } })).status, 400);
+  assert.equal((await N("PUT", "/api/roadmap", { set: { "hero:cryst:kit": "yes" } })).status, 400);
+  assert.equal((await N("PUT", "/api/roadmap", {})).status, 400);
+  const a = await N("PUT", "/api/roadmap", { set: { "hero:cryst:kit": true, "narr:c1:b1": true } });
+  assert.equal(a.status, 200);
+  assert.equal(a.body.checks["hero:cryst:kit"].by, "Nick");
+  assert.ok(!JSON.stringify(a.body).includes("@"), "no emails in the roadmap");
+  const b = await E("PUT", "/api/roadmap", { set: { "narr:c1:b1": false, "prod:tester:25": true }, races: { chiseldrake: "  Golem " } });
+  assert.deepEqual(Object.keys(b.body.checks).sort(), ["hero:cryst:kit", "prod:tester:25"]);
+  assert.deepEqual(b.body.races, { chiseldrake: "Golem" });
+  await E("PUT", "/api/roadmap", { set: { "prod:tester:25": false, "hero:cryst:kit": false }, races: { chiseldrake: "" } });
+  assert.deepEqual((await N("GET", "/api/roadmap")).body, { checks: {}, races: {} });
+  const log = (await N("GET", "/api/log")).body.entries.filter((e) => e.area === "Roadmap");
+  assert.equal(log.length, 2, "one Sitelog line a person, not one a tick");
+});
+
+const browser = await chromium.launch();
+async function open(s, width = 1280) {
+  const ctx = await browser.newContext({ viewport: { width, height: 860 } });
+  await ctx.addInitScript((sess) => { localStorage.setItem("ahsvault.session", JSON.stringify(sess)); }, s);
+  await ctx.route("https://accounts.google.com/gsi/client", (r) => r.fulfill({ contentType: "text/javascript", body: "" }));
+  const p = await ctx.newPage();
+  p.errors = [];
+  p.on("pageerror", (e) => p.errors.push(e.message));
+  p.on("console", (m) => { if (m.type() === "error" && !/status of (401|403|409)/.test(m.text())) p.errors.push(m.text()); });
+  pages.push(p);
+  return p;
+}
+const shot = async (p, n) => { if (shots) await p.screenshot({ path: path.join(shots, n + ".png"), fullPage: true }); };
+const pg = await open(nick);
+const total = 3 * 5 + 120 + 14 + 25;
+
+await step("the tab shows the bar, its four benchmarks and the three sections", async () => {
+  await pg.goto("http://localhost:8080/ahsvault/#/roadmap");
+  await pg.waitForSelector(".rm-bar");
+  assert.equal(await pg.textContent(".rm-pct b"), "0%");
+  assert.deepEqual(await pg.$$eval(".rm-mark b", (els) => els.map((e) => e.textContent)), ["Pre-alpha", "Alpha", "Beta", "Launch"]);
+  assert.deepEqual(await pg.$$eval(".rm-mark small", (els) => els.map((e) => e.textContent)), ["25%", "50%", "75%", "100%"]);
+  assert.deepEqual(await pg.$$eval(".rm-main h2", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Heroes", "Narration", "Production"]);
+  assert.ok((await pg.textContent(".ab-bar")).includes(`0 of ${total} goals`));
+  // Heroes: a subsection a race, a row a sect, five ticks a row. Chiseldrake has no race on record.
+  assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub h3", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Cat", "Human", "No race yet"]);
+  assert.equal(await pg.$$eval('input[data-key^="hero:cryst:"]', (els) => els.length), 5);
+  assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub:first-of-type thead th", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Sect", "Design", "Kit", "Balance", "Battle Art", "Portraits", "Race"]);
+  assert.equal(await pg.$$eval('input[data-key^="narr:"]', (els) => els.length), 120);
+  assert.equal(await pg.$$eval('input[data-key^="narr:c10:"]', (els) => els.length), 12);
+  assert.equal(await pg.$$eval('input[data-key^="prod:tester:"]', (els) => els.length), 25);
+  await shot(pg, "rm-01-empty");
+});
+
+await step("a tick is saved, moves the bar and shows for the other person", async () => {
+  await pg.click('label:has(input[data-key="hero:cryst:design"])');
+  await until(async () => (await N("GET", "/api/roadmap")).body.checks["hero:cryst:design"]);
+  assert.ok((await pg.textContent(".ab-bar")).includes(`1 of ${total} goals`));
+  const other = await open(erik);
+  await other.goto("http://localhost:8080/ahsvault/#/roadmap");
+  await other.waitForSelector('input[data-key="hero:cryst:design"]:checked', { state: "attached" });
+  await other.click('label:has(input[data-key="hero:cryst:design"])');
+  await until(async () => !(await N("GET", "/api/roadmap")).body.checks["hero:cryst:design"]);
+});
+
+await step("the benchmarks light as the bar passes them", async () => {
+  const keys = await pg.$$eval("input[data-key]", (els) => els.map((e) => e.dataset.key));
+  assert.equal(keys.length, total);
+  const set = Object.fromEntries(keys.slice(0, Math.ceil(total * 0.5)).map((k) => [k, true]));
+  await N("PUT", "/api/roadmap", { set });
+  await pg.reload();
+  await pg.waitForSelector(".rm-mark.hit");
+  assert.deepEqual(await pg.$$eval(".rm-mark.hit b", (els) => els.map((e) => e.textContent)), ["Pre-alpha", "Alpha"]);
+  assert.equal(await pg.textContent(".rm-pct b"), "50%");
+  assert.ok((await pg.textContent(".ab-bar")).includes("Alpha reached"));
+  await shot(pg, "rm-02-half");
+});
+
+await step("a sect is filed under a race from the page", async () => {
+  await pg.selectOption('select[data-race="chiseldrake"]', "Human");
+  await until(async () => (await N("GET", "/api/roadmap")).body.races.chiseldrake === "Human");
+  await until(async () => (await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub h3", (els) => els.map((e) => e.firstChild.textContent.trim()))).join() === "Cat,Human");
+});
+
+await step("on a phone nothing scrolls sideways", async () => {
+  const ph = await open(nick, 390);
+  await ph.goto("http://localhost:8080/ahsvault/#/roadmap");
+  await ph.waitForSelector(".rm-bar");
+  const over = await ph.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  assert.ok(over <= 0, "no sideways scroll, got " + over);
+  await shot(ph, "rm-03-phone");
+});
+
+await step("no page errors", async () => { for (const p of pages) assert.deepEqual(p.errors, [], p.errors.join("\n")); });
+
+await browser.close();
+workerServer.close(); pageServer.close();
+console.log(failures ? `\n${failures} failed` : "\nall passed");
+process.exit(failures ? 1 : 0);
