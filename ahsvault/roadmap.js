@@ -22,8 +22,9 @@
     "Mail", "Notifications", "Profile", "Menu", "Archives", "Festival", "Raid", "Guild", "WorldBoss", "Social"];
   const EVENTS = [["winter", "Winter"], ["newyear", "New Year's"], ["valentines", "Valentines"], ["spring", "Spring"], ["summer", "Summer"], ["fall", "Fall"], ["halloween", "Halloween"]];
   const EVENT_COLS = [["boss", "Boss"], ["currency", "Currency"], ["store", "Store"]];
-  // The MC's portraits: the eight a player starts with, then twelve more to earn.
-  const MC_ROWS = [...Array.from({ length: 8 }, (_, i) => [`starter${i + 1}`, `Starter ${i + 1}`]), ...Array.from({ length: 12 }, (_, i) => [`extra${i + 1}`, `Additional ${i + 1}`])];
+  // The MC's portraits, from the MC tab by number: m-001 to m-008 are the eight a player starts with (the game's
+  // Account.StarterPortraits), and twelve more are owed. A number with no portrait yet is an Empty row.
+  const MC_STARTERS = 8, MC_OWED = 20;
   const MC_COLS = [["condition", "Condition"], ["design", "Design"], ["battleart", "Battle Art"], ["portraits", "Portraits"]];
   const UI_COLS = [["background", "Background"], ["wireframe", "Wireframe"], ["buttons", "Buttons"]];
   const STORES = [["event", "Event Store"], ["gem", "Gem Store"], ["cash", "Cash Store"]];
@@ -143,14 +144,22 @@
     const bossKeys = bosses.flatMap((b) => HERO_COLS.map(([id]) => (b.empty ? `boss:empty:${b.key}_${id}` : `boss:${String(b.id).toLowerCase()}:${id}`)));
     const slots = SLOT_SECTIONS.map(([id, title, what, n]) => ({ id, title, what, n, keys: Array.from({ length: n }, (_, i) => HERO_COLS.map(([c]) => `${id}:empty:${i + 1}_${c}`)).flat() }));
     const eventKeys = EVENTS.flatMap(([e]) => EVENT_COLS.map(([c]) => `event:${e}:${c}`));
-    const mcKeys = MC_ROWS.flatMap(([r]) => MC_COLS.map(([c]) => `mc:${r}:${c}`));
+    const mcReal = new Map((V.state().mc || []).map((x) => [Number(String(x.id).replace(/\D/g, "")) || 0, x]));
+    const mcRows = [];
+    for (let n = 1; n <= Math.max(MC_OWED, ...mcReal.keys()); n++) {
+      const x = mcReal.get(n), kind = n <= MC_STARTERS ? `Starter ${n}` : `Additional ${n - MC_STARTERS}`;
+      if (n > MC_OWED && !x) continue;
+      mcRows.push(x ? { id: String(x.id).toLowerCase(), name: x.name || x.id, code: x.id, kind } : { empty: true, id: `${n}`, kind });
+    }
+    const mcKeyOf = (r, c) => (r.empty ? `mc:empty:${r.id}_${c}` : `mc:${r.id}:${c}`);
+    const mcKeys = mcRows.flatMap((r) => MC_COLS.map(([c]) => mcKeyOf(r, c)));
     const uiKeys = SCENES.flatMap((sc) => UI_COLS.map(([c]) => `ui:${sc.toLowerCase()}:${c}`));
     const econKeys = STORES.flatMap(([sid]) => STORE_COLS.map(([cid]) => `econ:${sid}:${cid}`));
     const chapters = Array.from({ length: CHAPTERS }, (_, i) => ({ n: i + 1, keys: Array.from({ length: BATTLES }, (_, b) => `narr:c${i + 1}:b${b + 1}`) }));
     const store = STORE.map(([id, label]) => ({ key: `prod:store:${id}`, label }));
     const testers = Array.from({ length: TESTERS }, (_, i) => `prod:tester:${i + 1}`);
     return {
-      races: allRaces, heroes, bosses, bossKeys, slots, slotKeys: slots.flatMap((x) => x.keys), uiKeys, mcKeys, eventKeys, econKeys, chapters, store, testers,
+      races: allRaces, heroes, bosses, bossKeys, slots, slotKeys: slots.flatMap((x) => x.keys), uiKeys, mcKeys, mcRows, mcKeyOf, eventKeys, econKeys, chapters, store, testers,
       heroKeys: heroes.flatMap((r) => r.keys), narrKeys: chapters.flatMap((c) => c.keys), prodKeys: [...store.map((s) => s.key), ...testers],
     };
   }
@@ -250,9 +259,13 @@
     const mc = `<section class="rm-sub">
         <div class="rm-scroll"><table class="rm-table rm-ui">
           <thead><tr><th class="rm-name">MC</th>${MC_COLS.map(([, label]) => `<th>${esc(label)}</th>`).join("")}<th></th></tr></thead>
-          <tbody>${MC_ROWS.map(([rid, name]) => { const keys = MC_COLS.map(([c]) => `mc:${rid}:${c}`); return `<tr>
-            <th class="rm-name">${esc(name)}</th>
-            ${MC_COLS.map(([c, label]) => `<td>${box(`mc:${rid}:${c}`, `${name}: ${label}`)}</td>`).join("")}
+          <tbody>${m.mcRows.map((r) => { const keys = MC_COLS.map(([c]) => m.mcKeyOf(r, c)); return r.empty ? `<tr class="rm-empty">
+            <th class="rm-name">Empty<small>${esc(r.kind)} · not on the MC tab yet</small></th>
+            ${MC_COLS.map(([, label]) => `<td><label class="rm-box off" title="${esc(`${label}: ${r.kind} isn't on the MC tab yet`)}"><input type="checkbox" disabled aria-label="${esc(`Empty ${r.kind}: ${label}`)}"><span></span></label></td>`).join("")}
+            <td class="rm-tail">${count(keys)}</td>
+          </tr>` : `<tr>
+            <th class="rm-name"><a href="#/mc/${esc(r.code)}">${esc(r.name)}</a><small>${esc(r.kind)}${r.name !== r.code ? " · " + esc(r.code) : ""}</small></th>
+            ${MC_COLS.map(([c, label]) => `<td>${box(m.mcKeyOf(r, c), `${r.name}: ${label}`)}</td>`).join("")}
             <td class="rm-tail">${count(keys)}</td>
           </tr>`; }).join("")}</tbody>
         </table></div>

@@ -70,6 +70,7 @@ await N("POST", "/api/characters", { name: "Rock", element: "light", stars: 4, s
 await N("POST", "/api/characters", { name: "Ember", element: "fire", stars: 4, sect: "Emberpride" });
 const rime = (await N("POST", "/api/bosses", { name: "Rime" })).body;
 const rimeId = (rime.boss || rime).id;
+await N("POST", "/api/mc", { name: "Wanderer" }); await N("POST", "/api/mc", {}); // m-001 (named) and m-002
 
 await step("the roadmap API starts empty, keeps ticks and races, refuses bad keys", async () => {
   assert.deepEqual((await N("GET", "/api/roadmap")).body, { checks: {}, races: {} });
@@ -108,7 +109,7 @@ const pg = await open(nick);
 // Three sects and four Empty rows for each of their two races; seven races of loot bosses (Rime and six Empty rows);
 // five Empty dungeon bosses; narration; three stores of three; the Play Store.
 // (and four kinds of boss with five Empty rows each, and 26 scenes of three UI marks)
-const untickable = 2 * 4 * 5 + 6 * 5 + 4 * 5 * 5;
+const untickable = 2 * 4 * 5 + 6 * 5 + 4 * 5 * 5 + 18 * 4; // … and the eighteen MC portraits not made yet
 const total = 3 * 5 + 2 * 4 * 5 + 7 * 5 + 4 * 5 * 5 + 120 + 26 * 3 + 7 * 3 + 20 * 4 + 9 + 14 + 25; // … and seven events of three marks
 
 await step("the tab shows the bar, its four benchmarks and the three sections", async () => {
@@ -142,9 +143,12 @@ await step("the tab shows the bar, its four benchmarks and the three sections", 
   assert.deepEqual(await pg.$$eval('input[data-key^="ui:mainmenu:"]', (els) => els.map((e) => e.dataset.key)), ["ui:mainmenu:background", "ui:mainmenu:wireframe", "ui:mainmenu:buttons"]);
   // MC: eight starters and twelve more, four marks each.
   assert.deepEqual(await pg.$$eval('.rm-main[data-section="mc"] thead th', (els) => els.map((e) => e.textContent)), ["MC", "Condition", "Design", "Battle Art", "Portraits", ""]);
-  const mcRows = await pg.$$eval('.rm-main[data-section="mc"] tbody th', (els) => els.map((e) => e.textContent));
-  assert.deepEqual([mcRows.length, mcRows[0], mcRows[7], mcRows[8], mcRows[19]], [20, "Starter 1", "Starter 8", "Additional 1", "Additional 12"]);
-  assert.equal(await pg.$$eval('input[data-key^="mc:"]', (els) => els.length), 80);
+  // Its rows are the MC tab's portraits by number; one not made yet is an Empty row.
+  const mcRows = await pg.$$eval('.rm-main[data-section="mc"] tbody th', (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
+  assert.deepEqual([mcRows.length, mcRows[0], mcRows[1], mcRows[2], mcRows[7], mcRows[8], mcRows[19]],
+    [20, "WandererStarter 1 · m-001", "m-002Starter 2", "EmptyStarter 3 · not on the MC tab yet", "EmptyStarter 8 · not on the MC tab yet", "EmptyAdditional 1 · not on the MC tab yet", "EmptyAdditional 12 · not on the MC tab yet"]);
+  assert.deepEqual(await pg.$$eval('input[data-key^="mc:"]', (els) => els.map((e) => e.dataset.key)), ["m-001", "m-002"].flatMap((id) => ["condition", "design", "battleart", "portraits"].map((c) => `mc:${id}:${c}`)));
+  assert.equal(await pg.$$eval('.rm-main[data-section="mc"] .rm-empty input:disabled', (els) => els.length), 72);
   assert.deepEqual(await pg.$$eval('.rm-main[data-section="events"] .rm-sub h3', (els) => els.map((e) => e.firstChild.textContent.trim())), ["Winter", "New Year's", "Valentines", "Spring", "Summer", "Fall", "Halloween"]);
   assert.deepEqual(await pg.$$eval('input[data-key^="event:newyear:"]', (els) => els.map((e) => e.dataset.key)), ["event:newyear:boss", "event:newyear:currency", "event:newyear:store"]);
   assert.equal(await pg.$$eval('input[data-key^="event:"]', (els) => els.length), 21);
