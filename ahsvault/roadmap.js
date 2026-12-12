@@ -41,8 +41,23 @@
   // Always offered in a sect's race drop-down, whether or not a sect is filed under them yet.
   const RACES = ["Avian", "Bear", "Boar", "Cat", "Drake", "Human", "Wolf"];
 
-  let V, root = null, doc = { checks: {}, races: {} }, timer = 0, busy = 0;
-  const saving = new Map(); // goal key or "race:<sect>" → saves of it on their way to the Worker
+  let V, root = null, doc = { checks: {}, races: {} }, timer = 0;
+  // Saves go to the Worker one at a time: it rewrites one file, so two saves at once would each start from the same
+  // copy and the later would undo the earlier. Ticks made while a save is out wait in `pending` and all go in the
+  // next one. `server` is the roadmap as the Worker last gave it; what is shown is that with the waiting changes on top.
+  let server = { checks: {}, races: {} }, inflight = null, pending = { set: {}, races: {} }, saves = 0;
+  const empty = (c) => !Object.keys(c.set).length && !Object.keys(c.races).length;
+  const saving = { has: (k) => [inflight, pending].some((c) => c && (k.startsWith("race:") ? k.slice(5) in c.races : k in c.set)),
+    get size() { const keys = new Set(); for (const c of [inflight, pending]) if (c) { for (const k in c.set) keys.add(k); for (const k in c.races) keys.add("race:" + k); } return keys.size; } };
+  function current() {
+    const d = { checks: { ...server.checks }, races: { ...server.races } };
+    for (const c of [inflight, pending]) {
+      if (!c) continue;
+      for (const [k, on] of Object.entries(c.set)) { if (!on) delete d.checks[k]; else if (!d.checks[k]) d.checks[k] = { by: V.session().name || "you", at: new Date().toISOString() }; }
+      for (const [k, race] of Object.entries(c.races)) d.races[k] = race;
+    }
+    return d;
+  }
 
   const esc = (s) => String(s === undefined || s === null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const sectKey = (s) => String(s || "").toLowerCase().replace(/[^a-z]/g, "");
@@ -55,12 +70,14 @@
     root.innerHTML = `<p class="muted center pad"><span class="spinner"></span> Loading the roadmap…</p>`;
     try { await load(); } catch (e) { if (root) root.innerHTML = `<div class="panel center pad">Couldn't load the roadmap: ${esc(e.message)}</div>`; return; }
     draw();
-    timer = setInterval(() => { if (document.visibilityState === "visible" && !busy) load().then(draw).catch(() => {}); }, 30000);
+    timer = setInterval(() => { if (document.visibilityState === "visible" && !inflight && empty(pending)) load().then(draw).catch(() => {}); }, 30000);
   }
   function unmount() { clearInterval(timer); root = null; }
   async function load() {
+    const at = saves;
     const [res] = await Promise.all([V.api("/api/roadmap"), V.load()]);
-    if (!busy) doc = { checks: res.checks || {}, races: res.races || {} };
+    if (at === saves && !inflight) server = { checks: res.checks || {}, races: res.races || {} }; // not an answer older than a save
+    doc = current();
   }
 
   // Every sect on the Characters tab: its name, its heroes' commonest element, how many heroes, and its race.
@@ -112,6 +129,7 @@
 
   function draw() {
     if (!root) return;
+    doc = current();
     const keep = window.scrollY;
     const m = model();
     const all = [...m.heroKeys, ...m.narrKeys, ...m.prodKeys];
@@ -169,7 +187,7 @@
       <section class="rm-main"><h2>Heroes ${count(m.heroKeys)} ${mini(m.heroKeys)}</h2>${heroes || `<p class="muted pad">No sects yet: heroes with a sect on the Characters tab appear here.</p>`}</section>
       <section class="rm-main"><h2>Narration ${count(m.narrKeys)} ${mini(m.narrKeys)}</h2>${narration}</section>
       <section class="rm-main"><h2>Production ${count(m.prodKeys)} ${mini(m.prodKeys)}</h2>${production}</section>
-      ${saving.size ? `<div class="rm-saving" role="status"><span class="spinner"></span> Saving${saving.size > 1 ? ` ${saving.size} changes` : ""}…</div>` : ""}
+      ${saving.size ? `<div class="rm-saving" role="status"><span class="spinner"></span> Saving${saving.size > 1 ? ` ${saving.size} changes` : ""}… keep going, nothing is lost</div>` : ""}
     </div>`;
     window.scrollTo(0, keep);
 
@@ -179,33 +197,28 @@
       if (race === "+") race = (window.prompt("The new race's name") || "").replace(/\s+/g, " ").trim().slice(0, 30);
       if (!race) return draw();
       race = race[0].toUpperCase() + race.slice(1);
-      save({ races: { [s.dataset.race]: race } }, () => { doc.races[s.dataset.race] = race; });
+      pending.races[s.dataset.race] = race; draw(); pump();
     }));
   }
 
-  function tick(key, on) {
-    save({ set: { [key]: on } }, () => { if (on) doc.checks[key] = { by: V.session().name || "you", at: new Date().toISOString() }; else delete doc.checks[key]; });
-  }
+  function tick(key, on) { pending.set[key] = on; draw(); pump(); }
 
-  // Shows the change at once, then sends it; the Worker's answer is the roadmap as it now stands (with other people's ticks).
-  async function save(body, apply) {
-    const before = JSON.stringify(doc);
-    const marks = [...Object.keys(body.set || {}), ...Object.keys(body.races || {}).map((k) => "race:" + k)];
-    const mark = (d) => { for (const k of marks) { const n = (saving.get(k) || 0) + d; if (n > 0) saving.set(k, n); else saving.delete(k); } };
-    mark(1);
-    apply(); draw();
-    busy++;
+  // Sends what is waiting, one save at a time; the Worker's answer is the roadmap as it now stands (with other
+  // people's ticks). A save that fails is dropped with a message, and its ticks go back to how they were.
+  async function pump() {
+    if (inflight || empty(pending)) return;
+    inflight = pending; pending = { set: {}, races: {} };
+    saves++;
     try {
-      const res = await V.api("/api/roadmap", { method: "PUT", json: body });
-      busy--; mark(-1);
-      if (!busy) doc = { checks: res.checks || {}, races: res.races || {} };
-      draw();
+      const res = await V.api("/api/roadmap", { method: "PUT", json: { ...(Object.keys(inflight.set).length ? { set: inflight.set } : {}), ...(Object.keys(inflight.races).length ? { races: inflight.races } : {}) } });
+      server = { checks: res.checks || {}, races: res.races || {} };
     } catch (e) {
-      busy--; mark(-1);
-      doc = JSON.parse(before);
-      V.toast("Couldn't save that: " + e.message, "err");
-      draw();
+      const n = Object.keys(inflight.set).length + Object.keys(inflight.races).length;
+      V.toast(`Couldn't save ${n === 1 ? "that change" : `those ${n} changes`}: ${e.message}`, "err");
     }
+    inflight = null;
+    draw();
+    pump();
   }
 
   window.Roadmap = { mount, unmount };

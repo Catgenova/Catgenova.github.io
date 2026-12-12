@@ -143,6 +143,28 @@ await step("a tick is saved, moves the bar and shows for the other person", asyn
   await until(async () => !(await N("GET", "/api/roadmap")).body.checks["hero:cryst:design"]);
 });
 
+await step("ticks made faster than they save all land, one save at a time", async () => {
+  let puts = 0, open = 0, most = 0;
+  await pg.route("**/api/roadmap", async (r) => {
+    if (r.request().method() !== "PUT") return r.continue();
+    puts++; open++; most = Math.max(most, open);
+    await new Promise((res) => setTimeout(res, 400)); // a slow Worker
+    await r.continue(); open--;
+  });
+  for (let b = 1; b <= 12; b++) await pg.click(`label:has(input[data-key="narr:c3:b${b}"])`);
+  await pg.click('label:has(input[data-key="narr:c3:b12"])'); // and one taken back before it was ever sent
+  await pg.waitForSelector(".rm-saving", { state: "detached", timeout: 20000 });
+  const checks = (await N("GET", "/api/roadmap")).body.checks;
+  for (let b = 1; b <= 11; b++) assert.ok(checks[`narr:c3:b${b}`], "battle " + b + " kept");
+  assert.ok(!checks["narr:c3:b12"]);
+  assert.equal(await pg.$$eval('input[data-key^="narr:c3:"]:checked', (els) => els.length), 11);
+  assert.equal(most, 1, "never two saves at once");
+  assert.ok(puts < 12, "waiting ticks go together, got " + puts + " saves");
+  await pg.unroute("**/api/roadmap");
+  await N("PUT", "/api/roadmap", { set: Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`narr:c3:b${i + 1}`, false])) });
+  await pg.reload(); await pg.waitForSelector(".rm-bar");
+});
+
 await step("the benchmarks light as the bar passes them", async () => {
   const keys = await pg.$$eval("input[data-key]", (els) => els.map((e) => e.dataset.key));
   assert.equal(keys.length, total);
