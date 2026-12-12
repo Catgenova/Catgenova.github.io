@@ -20,6 +20,8 @@
   // The game's Unity scenes (ahsummoners-unity, Assets/AHS/Scenes), in build order: add a new scene here.
   const SCENES = ["Boot", "MainMenu", "Campaign", "Battle", "Summon", "Quests", "Heroes", "Formation", "Challenge", "Settings", "Shop", "Passes", "Blacksmith", "Arena", "Events", "Stories",
     "Mail", "Notifications", "Profile", "Menu", "Archives", "Festival", "Raid", "Guild", "WorldBoss", "Social"];
+  const EVENTS = [["winter", "Winter"], ["newyear", "New Year's"], ["valentines", "Valentines"], ["spring", "Spring"], ["summer", "Summer"], ["fall", "Fall"], ["halloween", "Halloween"]];
+  const EVENT_COLS = [["boss", "Boss"], ["currency", "Currency"], ["store", "Store"]];
   const UI_COLS = [["background", "Background"], ["wireframe", "Wireframe"], ["buttons", "Buttons"]];
   const STORES = [["event", "Event Store"], ["gem", "Gem Store"], ["cash", "Cash Store"]];
   const STORE_COLS = [["content", "Content"], ["balance", "Balance"], ["cost", "Cost"]];
@@ -137,13 +139,14 @@
     bosses.push(...bossList.filter((b) => b.race === NO_RACE));
     const bossKeys = bosses.flatMap((b) => HERO_COLS.map(([id]) => (b.empty ? `boss:empty:${b.key}_${id}` : `boss:${String(b.id).toLowerCase()}:${id}`)));
     const slots = SLOT_SECTIONS.map(([id, title, what, n]) => ({ id, title, what, n, keys: Array.from({ length: n }, (_, i) => HERO_COLS.map(([c]) => `${id}:empty:${i + 1}_${c}`)).flat() }));
+    const eventKeys = EVENTS.flatMap(([e]) => EVENT_COLS.map(([c]) => `event:${e}:${c}`));
     const uiKeys = SCENES.flatMap((sc) => UI_COLS.map(([c]) => `ui:${sc.toLowerCase()}:${c}`));
     const econKeys = STORES.flatMap(([sid]) => STORE_COLS.map(([cid]) => `econ:${sid}:${cid}`));
     const chapters = Array.from({ length: CHAPTERS }, (_, i) => ({ n: i + 1, keys: Array.from({ length: BATTLES }, (_, b) => `narr:c${i + 1}:b${b + 1}`) }));
     const store = STORE.map(([id, label]) => ({ key: `prod:store:${id}`, label }));
     const testers = Array.from({ length: TESTERS }, (_, i) => `prod:tester:${i + 1}`);
     return {
-      races: allRaces, heroes, bosses, bossKeys, slots, slotKeys: slots.flatMap((x) => x.keys), uiKeys, econKeys, chapters, store, testers,
+      races: allRaces, heroes, bosses, bossKeys, slots, slotKeys: slots.flatMap((x) => x.keys), uiKeys, eventKeys, econKeys, chapters, store, testers,
       heroKeys: heroes.flatMap((r) => r.keys), narrKeys: chapters.flatMap((c) => c.keys), prodKeys: [...store.map((s) => s.key), ...testers],
     };
   }
@@ -163,7 +166,7 @@
     doc = current();
     const keep = window.scrollY;
     const m = model();
-    const all = [...m.heroKeys, ...m.bossKeys, ...m.slotKeys, ...m.narrKeys, ...m.uiKeys, ...m.econKeys, ...m.prodKeys];
+    const all = [...m.heroKeys, ...m.bossKeys, ...m.slotKeys, ...m.narrKeys, ...m.uiKeys, ...m.eventKeys, ...m.econKeys, ...m.prodKeys];
     const p = all.length ? (done(all) / all.length) * 100 : 0;
     const shown = Math.floor(p);
     const stage = [...MARKS].reverse().find(([at]) => p >= at);
@@ -232,6 +235,14 @@
         </table></div>
       </section>`;
 
+    const events = EVENTS.map(([eid, name]) => {
+      const keys = EVENT_COLS.map(([c]) => `event:${eid}:${c}`);
+      return `<section class="rm-sub">
+        <h3>${esc(name)} ${count(keys)} ${mini(keys)}</h3>
+        <ul class="rm-list rm-row">${EVENT_COLS.map(([c, label]) => `<li>${box(`event:${eid}:${c}`, `${name}: ${label}`)}<span>${esc(label)}</span></li>`).join("")}</ul>
+      </section>`;
+    }).join("");
+
     const economy = STORES.map(([sid, name]) => {
       const keys = STORE_COLS.map(([cid]) => `econ:${sid}:${cid}`);
       return `<section class="rm-sub">
@@ -274,7 +285,8 @@
       ${slotSections}
       <section class="rm-main"><h2>Narration ${count(m.narrKeys)} ${mini(m.narrKeys)}</h2>${narration}</section>
       <section class="rm-main" data-section="ui"><h2>UI ${count(m.uiKeys)} ${mini(m.uiKeys)}</h2>${ui}</section>
-      <section class="rm-main"><h2>Economy ${count(m.econKeys)} ${mini(m.econKeys)}</h2>${economy}</section>
+      <section class="rm-main" data-section="events"><h2>Events ${count(m.eventKeys)} ${mini(m.eventKeys)}</h2>${events}</section>
+      <section class="rm-main" data-section="economy"><h2>Economy ${count(m.econKeys)} ${mini(m.econKeys)}</h2>${economy}</section>
       <section class="rm-main"><h2>Production ${count(m.prodKeys)} ${mini(m.prodKeys)}</h2>${production}</section>
       ${saving.size ? `<div class="rm-saving" role="status"><span class="spinner"></span> Saving${saving.size > 1 ? ` ${saving.size} changes` : ""}… keep going, nothing is lost</div>` : ""}
     </div>`;
