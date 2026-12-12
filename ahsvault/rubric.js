@@ -799,8 +799,8 @@
     { id: "thawBurrow", cat: "damage", game: "thawBurrow (Unity: Nivara)", label: "Thaw the Burrow (harder per ally hibernating or Thawed)", params: [P("mult", "% ATK", 90, 5, 1000, 5), P("per", "% ATK more per ally", 20, 0, 100, 1)],
       value: (p) => K.hit * pct(p.mult + p.per * 2), text: (p) => `${p.mult}% ATK, +${p.per}% for each ally hibernating or Thawed` },
     // Blessbone (Unity): shares of HP.
-    { id: "damageCurHp", cat: "damage", game: "damageCurHp (Unity: Blessbone)", label: "Damage (% target current HP)", params: [P("pct", "% target current HP", 15, 1, 50), P("cap", "% ATK at most", 200, 5, 1000, 5), P("hp", "1: the cap is % own max HP", 0, 0, 1)],
-      value: (p) => tgtHp(p.pct * 0.6), text: (p) => `damage equal to ${p.pct}% of the target's current HP (at most ${p.cap}% of this hero's ${p.hp > 0 ? "max HP" : "ATK"})` },
+    { id: "damageCurHp", cat: "damage", game: "damageCurHp (Unity: Blessbone)", label: "Damage (% target current HP)", params: [P("pct", "% target current HP", 15, 1, 50)],
+      value: (p) => tgtHp(p.pct * 0.6), text: (p) => `damage equal to ${p.pct}% of the target's current HP` },
     { id: "communion", cat: "heal", game: "communion (Unity: Ossimar)", label: "Communion (shares the party's HP out, then heals)", params: [P("pct", "% max HP", 14, 1, 60)],
       value: (p) => healPP(p.pct) + 15, text: (p) => `share the party's HP out evenly, then heal ${p.pct}% max HP` },
     { id: "requiem", cat: "heal", game: "requiem (Unity: Lyressa)", label: "Requiem (heals a share of missing HP)", params: [P("pct", "% of missing HP", 35, 5, 100, 5)],
