@@ -23,7 +23,12 @@
 
   // ---- the graph ---------------------------------------------------------------------------------------------------
 
+  // The races stand on an oval the shape of the window, so a wide screen and a tall phone are both filled.
+  let oval = { x: 560, y: 560 };
+
   function build(state, roadmap) {
+    const wide = size.w / Math.max(1, size.h);
+    oval = wide >= 1 ? { x: 520 * Math.min(1.7, Math.max(1, wide)), y: 520 } : { x: 520, y: 520 * Math.min(1.7, 1 / wide) };
     const known = (window.Roadmap && window.Roadmap.knownRace) || {};
     const filed = (roadmap && roadmap.races) || {};
     const bySect = new Map();
@@ -37,14 +42,14 @@
     const races = new Map(), elements = new Map();
     ELEMENTS.forEach((e, i) => {
       const a = -Math.PI / 2 + (i * 2 * Math.PI) / ELEMENTS.length;
-      const n = { kind: "element", id: "element:" + e, name: e[0].toUpperCase() + e.slice(1), color: ELEMENT_COLOR[e], r: 13, ax: Math.cos(a) * 150, ay: Math.sin(a) * 150 };
+      const n = { kind: "element", id: "element:" + e, name: e[0].toUpperCase() + e.slice(1), color: ELEMENT_COLOR[e], r: 13, ax: Math.cos(a) * oval.x * 0.27, ay: Math.sin(a) * oval.y * 0.27 };
       elements.set(e, n); nodes.push(n);
     });
     const sects = [...bySect.values()].sort((a, b) => a.name.localeCompare(b.name));
     const raceNames = [...new Set(sects.map((s) => filed[s.key] || known[s.key] || NO_RACE))].sort((a, b) => (a === NO_RACE) - (b === NO_RACE) || a.localeCompare(b));
     raceNames.forEach((name, i) => {
       const a = -Math.PI / 2 + (i * 2 * Math.PI) / raceNames.length;
-      const n = { kind: "race", id: "race:" + name, name, color: name === NO_RACE ? "#8d929b" : RACE_COLORS[i % RACE_COLORS.length], r: 16, ax: Math.cos(a) * 560, ay: Math.sin(a) * 560 };
+      const n = { kind: "race", id: "race:" + name, name, color: name === NO_RACE ? "#8d929b" : RACE_COLORS[i % RACE_COLORS.length], r: 16, ax: Math.cos(a) * oval.x, ay: Math.sin(a) * oval.y };
       races.set(name, n); nodes.push(n);
     });
     const sectNode = new Map(), byName = new Map();
@@ -99,13 +104,13 @@
         let dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
         if (d2 < 1) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; d2 = 1; }
         if (d2 > 250000) continue;
-        const f = (7000 / d2) * heat, d = Math.sqrt(d2);
+        const f = (11000 / d2) * heat, d = Math.sqrt(d2);
         a.vx -= (dx / d) * f; a.vy -= (dy / d) * f; b.vx += (dx / d) * f; b.vy += (dy / d) * f;
       }
     }
     for (const tie of ties) {
       if (!show[tie.kind]) continue;
-      const rest = tie.kind === "race" ? 150 : tie.kind === "narration" ? 120 : 0;
+      const rest = tie.kind === "race" ? 170 : tie.kind === "narration" ? 130 : 0;
       const k = (tie.kind === "race" ? 0.03 : tie.kind === "narration" ? 0.02 : 0.006 * tie.w) * heat;
       const dx = tie.b.x - tie.a.x, dy = tie.b.y - tie.a.y, d = Math.sqrt(dx * dx + dy * dy) || 1, f = (d - rest) * k;
       tie.a.vx += (dx / d) * f; tie.a.vy += (dy / d) * f; tie.b.vx -= (dx / d) * f; tie.b.vy -= (dy / d) * f;
@@ -182,18 +187,26 @@
     // Names: on a short line leading away from the middle of the field, the way a chart is labelled.
     ctx.globalCompositeOperation = "source-over";
     ctx.textBaseline = "middle";
-    for (const n of nodes) {
+    const taken = [];
+    for (const n of nodes.slice().sort((a, b) => (a.kind === "sect") - (b.kind === "sect") || (b === picked) - (a === picked))) {
       const lit = near(n);
       if (n.kind === "sect" && view.k < 0.45 && n !== picked && n !== hover) continue;
       const x = sx(n.x), y = sy(n.y), right = n.x >= 0, up = n.y < 0;
-      const lead = n.kind === "sect" ? 16 : 22, ex = x + (right ? lead : -lead), ey = y + (up ? -lead : lead);
+      const lead = n.kind === "sect" ? 16 : 22, ex = x + (right ? lead : -lead);
+      const label = n.kind === "sect" ? n.name : n.name.toUpperCase();
+      ctx.font = (n.kind === "sect" ? "600 12px " : "700 13px ") + "\"IBM Plex Mono\", ui-monospace, Menlo, monospace";
+      const wide = ctx.measureText(label).width + 26, x0 = right ? ex : ex - wide;
+      let ey = y + (up ? -lead : lead);
+      // A name that would sit on another steps further out, a line at a time.
+      for (let tries = 0; tries < 6 && taken.some((r) => x0 < r.x + r.w && x0 + wide > r.x && Math.abs(ey - r.y) < 14); tries++) ey += up ? -14 : 14;
+      taken.push({ x: x0, y: ey, w: wide });
       ctx.globalAlpha = lit ? 0.7 : 0.15; ctx.strokeStyle = "#8d929b"; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x + (right ? 5 : -5), y + (up ? -5 : 5)); ctx.lineTo(ex, ey); ctx.lineTo(ex + (right ? 10 : -10), ey); ctx.stroke();
       ctx.textAlign = right ? "left" : "right";
       ctx.globalAlpha = lit ? 1 : 0.2;
       ctx.font = (n.kind === "sect" ? "600 12px " : "700 13px ") + "\"IBM Plex Mono\", ui-monospace, Menlo, monospace";
       ctx.fillStyle = n.kind === "sect" ? "#e4e6ea" : n.color;
-      ctx.fillText(n.kind === "sect" ? n.name : n.name.toUpperCase(), ex + (right ? 14 : -14), ey);
+      ctx.fillText(label, ex + (right ? 14 : -14), ey);
       if (n.kind === "sect" && (n === picked || n === hover || view.k >= 0.9)) {
         ctx.font = "10px \"IBM Plex Mono\", ui-monospace, Menlo, monospace"; ctx.fillStyle = n.race.color; ctx.globalAlpha = lit ? 0.85 : 0.2;
         ctx.fillText(n.race.name, ex + (right ? 14 : -14), ey + 13);
@@ -300,7 +313,7 @@
     size = { w: Math.max(200, r.width), h: Math.max(200, r.height) };
     canvas.width = Math.round(size.w * dpr); canvas.height = Math.round(size.h * dpr);
   }
-  function home() { view = { x: 0, y: 0, k: Math.min(1, Math.min(size.w, size.h) / 1350) }; }
+  function home() { view = { x: 0, y: 0, k: Math.min(1.2, size.w / (oval.x * 2 + 260), size.h / (oval.y * 2 + 120)) }; }
 
   // ---- the page ------------------------------------------------------------------------------------------------------
 
@@ -313,7 +326,6 @@
     try { [state, roadmap] = await Promise.all([V.load(), V.api("/api/roadmap").catch(() => ({ races: {} }))]); }
     catch (e) { if (root) root.innerHTML = `<div class="panel center pad">Couldn't draw the sects: ${esc(e.message)}</div>`; return; }
     if (root !== el) return;
-    build(state, roadmap);
     root.innerHTML = `<div class="sg">
       <div class="sg-bar">
         <b>Sect map</b>
@@ -321,13 +333,14 @@
         <label class="md-check"><input type="checkbox" data-show="element" checked> Element ties</label>
         <label class="md-check"><input type="checkbox" data-show="narration" checked> Narration ties</label>
         <input id="sgfind" type="search" placeholder="Find a sect or a hero" aria-label="Find a sect or a hero" list="sgnames">
-        <datalist id="sgnames">${nodes.filter((n) => n.kind === "sect").map((n) => `<option value="${esc(n.name)}">`).join("")}${heroes.map((h) => `<option value="${esc(h.c.name)}">`).join("")}</datalist>
+        <datalist id="sgnames"></datalist>
         <button id="sghome">Whole map</button>
       </div>
       <div class="sg-body"><canvas id="sgcanvas" aria-label="The sects, tied by race, element and narration"></canvas><aside id="sgside" class="sg-side"></aside></div>
     </div>`;
     canvas = root.querySelector("#sgcanvas"); ctx = canvas.getContext("2d");
-    fit(); home(); panel();
+    fit(); build(state, roadmap); home(); panel();
+    root.querySelector("#sgnames").innerHTML = nodes.filter((n) => n.kind === "sect").map((n) => `<option value="${esc(n.name)}">`).join("") + heroes.map((h) => `<option value="${esc(h.c.name)}">`).join("");
     canvas.addEventListener("pointerdown", down); canvas.addEventListener("pointermove", move);
     canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up);
     canvas.addEventListener("wheel", wheel, { passive: false });
