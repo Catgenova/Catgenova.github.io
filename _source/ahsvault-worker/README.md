@@ -167,6 +167,15 @@ The Worker doesn't hold the game's database keys. It calls the game's `moderatio
 
 Without it the tab says "Worker setting AHS_MODERATION_KEY is missing".
 
+## Sect map (`ahsvault/sectmap.js`, nothing stored)
+
+`#/sectmap` draws every sect as a light on a dark field. A sect is pulled toward the race it is filed under (the
+Roadmap's races, with the web game's three built in) and toward the elements its heroes are; its heroes circle it in
+their element's colour. Two sects get a white line when heroes of both stand or speak in the same Narration scene (a
+scene's slots and its lines' speakers, matched to heroes by name). The three kinds of tie can be switched off, a
+sect or hero found by name, and a tapped light shows what ties it. It reads `/api/state` and `/api/roadmap` and
+writes nothing. Not in a browser test's CI list: `mobile-e2e.mjs` opens it, but that test is run by hand.
+
 ## Sects (`ahsvault/sects.js`, the Sheet's Sects tab)
 
 Every sect (from the heroes, and the game's own list) with its name, colour,
