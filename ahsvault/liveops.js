@@ -99,11 +99,42 @@
         <button type="submit">Find</button></form>
       <div>${found.map((x) => `<button class="link lo-hit" data-act="open" data-user="${esc(x.user_id)}"><b>${esc(x.username || (x.servers && x.servers[0] && x.servers[0].name) || x.user_id.slice(0, 8))}</b>
         <span class="muted small">${esc((x.servers || []).map((s) => `${s.name} (${s.server}, lv ${s.level})`).join(", "))}${x.banned ? " · banned" : ""}</span></button>`).join("")}</div>
-      ${p ? playerFile(p) : ""}`;
+      ${p ? playerFile(p) : ""}
+      <details class="lo-file"><summary><b>A deletion asked for by email</b> <span class="muted small">the delete-account page's other way</span></summary>
+        <p class="muted small">Type the address the request came from. If an account has it, you get a code: reply to that address with the code and ask them to send it back from the same mailbox. When it comes back, type it here and the account is deleted. The address is never shown or kept by the Vault.</p>
+        <div class="lo-row"><input id="lodelmail" type="email" placeholder="The address the request came from" autocomplete="off" aria-label="The address the request came from">
+          <button data-act="del-start">Look it up</button></div>
+        <div id="lodelout">${deletion ? deletionBox() : ""}</div>
+      </details>`;
     const q = root.querySelector("#loq");
     if (q && lastQuery) q.value = lastQuery;
   }
   let lastQuery = "";
+  let deletion = null, account = null;
+
+  function deletionBox() {
+    const d = deletion;
+    if (!d.found) return `<p><b>No account has that address.</b> <span class="muted small">Tell them so; there is nothing to delete.</span></p>`;
+    return `<div class="md-mute"><div>An account has it: ${d.players.length ? d.players.map((p) => `<b>${esc(p.name)}</b> <span class="muted small">(${esc(p.server)}, lv ${Number(p.level)})</span>`).join(", ") : "no player made yet"}
+        <span class="muted small">· made ${esc(when(d.created_at))}</span></div>
+      <div>Code to send them: <b class="md-text" style="letter-spacing:.12em">${esc(d.code)}</b> <span class="muted small">good until ${esc(when(d.expires_at))}; five tries</span></div>
+      <div class="lo-row"><input id="lodelcode" type="text" maxlength="12" placeholder="The code they sent back" autocomplete="off" aria-label="The code they sent back">
+        <button data-act="del-finish">Delete the account</button></div></div>`;
+  }
+
+  function accountBox(p, name) {
+    const a = account && account.user === p.user_id ? account.result : null;
+    return `<h3>The account <span class="muted small">for a player who lost their mailbox or their Google account</span></h3>
+      <div class="lo-row"><input id="loaccold" type="email" placeholder="The address they say is on the account" autocomplete="off" aria-label="The address they say is on the account">
+        <button data-act="acct-check" data-user="${esc(p.user_id)}">Check</button></div>
+      ${a ? `<div class="md-mute"><div>${a.matches ? "<b>Yes</b>: that is this account's address." : "<b>No</b>: that is not this account's address."}
+          <span class="muted small">Signs in with ${esc((a.signs_in_with || []).join(" and ") || "nothing")}${a.has_password ? ", has a password" : ", no password"} · ${Number(a.sessions)} session${a.sessions == 1 ? "" : "s"} open · made ${esc(when(a.created_at))}</span></div>
+        ${(a.recent || []).length ? `<div class="small muted">Lately: ${a.recent.slice(0, 12).map((e) => `${esc(String(e.action).replace(/_/g, " "))} ${esc(when(e.at))}`).join(" · ")}</div>` : `<div class="small muted">Nothing written down about its sign-ins lately.</div>`}</div>` : ""}
+      <div class="lo-row"><input id="loaccnew" type="email" placeholder="The new address to move it to" autocomplete="off" aria-label="The new address">
+        <label class="md-check"><input type="checkbox" id="loaccgoogle"> Take its Google sign-in off</label>
+        <button data-act="acct-move" data-user="${esc(p.user_id)}" data-name="${esc(name)}">Move the account</button></div>
+      <p class="muted small">Moving needs the old address typed above to be the account's. It signs the account out everywhere; the player then taps Forgot your password? with the new address. Be sure who you are talking to: this hands the account over.</p>`;
+  }
 
   function playerFile(p) {
     const s = p.save;
@@ -116,6 +147,7 @@
         ${x.arena ? ` · arena ${x.arena.rating} (${x.arena.wins}–${x.arena.losses})` : ""} <span class="muted small">seen ${esc(when(x.seen))}</span></div>`).join("")}
       ${s ? `<div class="lo-save">${saveLine(s)} <span class="muted small">· save v${s.version}, ${esc(when(s.updated_at))}</span></div>` : `<p class="muted">No save yet.</p>`}
       <div class="lo-row"><button data-act="mailto" data-user="${esc(p.user_id)}" data-name="${esc(name)}">Send a letter</button></div>
+      ${accountBox(p, name)}
       <h3>Saved copies <span class="muted small">one every 30 minutes of play, 14 days</span></h3>
       ${p.history.length ? p.history.map((h) => `<div class="md-mute"><div><b>${esc(when(h.at))}</b> <span class="muted small">v${h.version}${h.reason !== "auto" ? " · " + esc(h.reason) : ""}</span></div>
         <div class="small">${saveLine(h)}</div>
@@ -190,6 +222,40 @@
         drawLive();
       } else if (act === "open") {
         player = await V.api("/api/moderation/player/" + encodeURIComponent(user));
+        drawPlayers();
+      } else if (act === "acct-check" || act === "acct-move") {
+        const old = root.querySelector("#loaccold").value.trim();
+        if (!old) return V.toast("Type the address they say is on the account.", true);
+        if (act === "acct-check") {
+          account = { user, result: await V.api("/api/moderation/account-check", { method: "POST", json: { user_id: user, email: old } }) };
+          drawPlayers();
+          root.querySelector("#loaccold").value = old;
+          return;
+        }
+        const to = root.querySelector("#loaccnew").value.trim(), google = root.querySelector("#loaccgoogle").checked;
+        if (!to) return V.toast("Type the new address.", true);
+        if (!(await V.confirmBox({ title: `Move ${name}'s account?`, ok: "Move it", danger: true,
+          body: `The account will sign in with <b>${esc(to)}</b> from now on${google ? ", its Google sign-in comes off" : ""}, and it is signed out on every phone. Whoever reads that mailbox owns the account. This can only be undone by moving it back.` }))) return;
+        const res = await V.api("/api/moderation/account-move", { method: "POST", json: { user_id: user, name, old_email: old, new_email: to, drop_google: google } });
+        V.toast(`Moved. ${res.sessions_ended} session${res.sessions_ended === 1 ? "" : "s"} ended${res.google_removed ? ", Google taken off" : ""}.`);
+        account = null;
+        player = await V.api("/api/moderation/player/" + encodeURIComponent(user));
+        drawPlayers();
+      } else if (act === "del-start") {
+        const mail = root.querySelector("#lodelmail").value.trim();
+        if (!mail) return V.toast("Type the address the request came from.", true);
+        deletion = await V.api("/api/moderation/deletion-start", { method: "POST", json: { email: mail } });
+        deletion.mail = mail;
+        root.querySelector("#lodelout").innerHTML = deletionBox();
+      } else if (act === "del-finish") {
+        const code = root.querySelector("#lodelcode").value.trim();
+        if (!deletion || !code) return V.toast("Type the code they sent back.", true);
+        if (!(await V.confirmBox({ title: "Delete this account for good?", ok: "Delete it", danger: true,
+          body: `${deletion.players.length ? deletion.players.map((p) => esc(p.name)).join(", ") : "The account"} and everything kept for it goes: heroes, progress, purchases, chat, guild membership. It can't be undone.` }))) return;
+        const res = await V.api("/api/moderation/deletion-finish", { method: "POST", json: { email: deletion.mail, code } });
+        if (!res.ok) return V.toast(res.message || "That didn't work.", true);
+        V.toast("The account is deleted.");
+        deletion = null; player = null; found = [];
         drawPlayers();
       } else if (act === "restore") {
         if (!(await V.confirmBox({ title: `Put ${name}'s save back to ${at}?`, ok: "Put it back", danger: true,

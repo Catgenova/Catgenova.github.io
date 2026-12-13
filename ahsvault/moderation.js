@@ -4,6 +4,10 @@
 // chat reports, each marked seen once looked at. The Worker reaches the game's Supabase project through its
 // `moderation` function (worker.js, moderationRoute); every mute, ban, unmute, unban and removal is written to the Sitelog.
 (function () {
+  // What a linked gear piece or hero shows players, in a line (the game copied it from the writer's own save).
+  const piece = (g) => `${g.rarity || "?"} ${g.set || "?"} ${g.slot || "?"}${g.plus ? " +" + Number(g.plus) : ""}, lv ${Number(g.level) || 1}, main ${g.main || "?"}${(g.subs || []).length ? ", subs " + g.subs.map((x) => `${x.stat} ${Number(x.value)}`).join(" / ") : ""}`;
+  const linked = (m) => m.item ? "Linked item: " + piece(m.item)
+    : `Linked hero: ${m.hero.id} lv ${Number(m.hero.level) || 1}${m.hero.stars ? ", " + Number(m.hero.stars) + " stars" : ""}${(m.hero.gear || []).length ? "; wearing " + m.hero.gear.map(piece).join("; ") : "; no gear"}`;
   "use strict";
   const LENGTHS = [["60", "1 hour"], ["1440", "24 hours"], ["10080", "7 days"], ["43200", "30 days"], ["", "Permanently"]];
   const BAN_LENGTHS = [["1440", "24 hours"], ["10080", "7 days"], ["43200", "30 days"], ["", "Permanently"]];
@@ -107,7 +111,8 @@
           <button class="link danger" data-act="ban" data-user="${esc(m.user_id)}" data-name="${esc(m.name)}">${ban ? "Change ban" : "Ban"}</button>
           <button class="link danger" data-act="delete" data-id="${m.id}" data-user="${esc(m.user_id)}" data-name="${esc(m.name)}">Remove</button></div>
         <div class="md-text">${esc(f.original ? m.raw : m.body)}</div>
-        ${filtered && !f.original ? `<div class="md-raw muted" title="What was typed">${esc(m.raw)}</div>` : ""}</div>`;
+        ${filtered && !f.original ? `<div class="md-raw muted" title="What was typed">${esc(m.raw)}</div>` : ""}
+        ${m.item || m.hero ? `<div class="md-raw muted" title="What the link shows players">${esc(linked(m))}</div>` : ""}</div>`;
     }).join("") : `<div class="none-msg">No messages${f.where || f.text ? " match" : " in the last 24 hours"}.</div>`;
     root.querySelector("#mdmutes").innerHTML = mutes.length ? mutes.map((x) => `<div class="md-mute">
         <div><b>${esc(x.name || x.user_id.slice(0, 8))}</b> <span class="muted">${x.until ? "until " + esc(when(x.until)) : "permanently"}</span></div>

@@ -1637,6 +1637,33 @@ async function moderationRoute(request, env, g, parts, url, method) {
       summary: `Restored ${who}'s save to the copy from ${String(b.at || "?").slice(0, 40)}`, link: "#/liveops" });
     return json(res);
   }
+  // Accounts: an address is only ever sent in (the game answers yes or no about it), never read out, and never logged.
+  if (parts.length === 2 && method === "POST" && ["account-check", "account-move", "deletion-start", "deletion-finish"].includes(action)) {
+    const b = await body();
+    const mail = (v) => String(v || "").trim().slice(0, 320);
+    const who = String(b.name || b.user_id || "").slice(0, 60);
+    if (action === "account-check") return json(await moderation(env, "POST", action, { user_id: b.user_id, email: mail(b.email) }));
+    if (action === "account-move") {
+      const res = await moderation(env, "POST", action, { user_id: b.user_id, old_email: mail(b.old_email), new_email: mail(b.new_email), drop_google: b.drop_google === true, by: g.who.name });
+      await logChange(g, { area: "Live ops", action: "move-account", target: who,
+        summary: `Moved ${who}'s account to a new address${res && res.google_removed ? " and took its Google sign-in off" : ""}`, link: "#/liveops" });
+      return json(res);
+    }
+    if (action === "deletion-start") {
+      const res = await moderation(env, "POST", action, { email: mail(b.email), by: g.who.name });
+      if (res && res.found) {
+        const names = (res.players || []).map((p) => p.name).join(", ").slice(0, 120) || "no player yet";
+        await logChange(g, { area: "Live ops", action: "deletion-asked", target: names, summary: `Started an account deletion asked for by email (${names})`, link: "#/liveops" });
+      }
+      return json(res);
+    }
+    const res = await moderation(env, "POST", action, { email: mail(b.email), code: String(b.code || "").trim().slice(0, 20), by: g.who.name });
+    if (res && res.ok) {
+      const names = (res.players || []).join(", ").slice(0, 120) || "no player yet";
+      await logChange(g, { area: "Live ops", action: "delete-account", target: names, summary: `Deleted an account asked for by email (${names})`, link: "#/liveops" });
+    }
+    return json(res);
+  }
   if (parts.length === 2 && method === "GET" && action === "mail") return json(await moderation(env, "POST", "mail-list", {}));
   if (parts.length === 2 && method === "POST" && action === "mail") {
     const b = await body();
