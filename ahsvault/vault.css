@@ -943,6 +943,14 @@ p.clip-stale, .clip-ask { margin: 6px 0 0; }
 .sg-side { width: 300px; flex: none; overflow: auto; padding: 4px 14px 14px; border-left: 1px solid var(--line); background: var(--side); overflow-wrap: anywhere; }
 .sg-side h3 { margin: 14px 0 6px; }
 .sg-side .small { margin: 3px 0; }
+.sg-stats { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 8px 0; font-size: 12px; }
+.sg-stats dt { opacity: .65; }
+.sg-stats dd { margin: 0; }
+.sg-up { color: #5fbf7a; font-weight: 600; }
+.sg-down { color: #e07a6a; font-weight: 600; }
+.sg-side h3 select { float: right; width: auto; font-size: 11px; font-weight: 400; padding: 1px 4px; }
+.sg-side .lo-table { font-size: 11px; }
+.sg-side .hu-modes .chip { cursor: default; }
 .sg-mix { display: flex; height: 20px; margin: 8px 0; border-radius: var(--radius); overflow: hidden; font-size: 10px; line-height: 20px; color: #111; text-align: center; white-space: nowrap; }
 @media (max-width: 760px) {
   .sg { height: auto; }

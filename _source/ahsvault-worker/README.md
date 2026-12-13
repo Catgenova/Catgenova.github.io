@@ -183,7 +183,11 @@ light is flown to (the eye draws back, swings round and comes in) while what is 
 shows one kind of tie as sharp straight lines with every sect named and nothing else, and "Save picture" downloads
 the view as a PNG. The lights are drawn with WebGL (no library: points and arcs added together, a glow pass, and
 lights away from where the eye looks drawn wider and fainter), the names and outlines on a plain canvas over it; a
-browser without WebGL gets a message instead. It reads `/api/state`, `/api/roadmap` and `/api/log`, and writes nothing. `mobile-e2e.mjs` opens it, but that test is run by hand.
+browser without WebGL gets a message instead. A hero can be picked too: its dot from close by, its name in its sect's list, or the find box. The side panel then
+says how it is used in the game over the days chosen (fights and rank, pick rate, win rate against the fights without
+it, stars and level when fielded, damage and healing a fight, owners, arena defenses, the Hero usage tab's balance
+flags, then by mode, where it fights most and who it is fielded with), and white lines on the map lead to its six most
+usual partners. Those counts come from `/api/moderation/hero-usage`, read the first time a hero is picked. It reads `/api/state`, `/api/roadmap` and `/api/log` at the start, and writes nothing. `mobile-e2e.mjs` opens it, but that test is run by hand.
 
 ## Sects (`ahsvault/sects.js`, the Sheet's Sects tab)
 

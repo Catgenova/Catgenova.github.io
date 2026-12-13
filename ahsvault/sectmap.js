@@ -3,7 +3,9 @@
 // a white arc joins two sects whenever heroes of both stand or speak in the same narration scene. Each sect's heroes
 // circle it, coloured by element and bigger with each star. A sect something was changed for in the last week (the
 // Sitelog) sends out rings. Nothing is stored: the map is drawn from the characters, the Roadmap's races, the
-// Narration tab and the Sitelog as they are when the page opens.
+// Narration tab and the Sitelog as they are when the page opens. A hero's dot can be picked too (from close by, from
+// its sect's list, or by name): the side panel then says how the hero is used in the game, from the same counts as the
+// Hero usage tab (herousage.js), and a line joins it to the heroes it is fielded with most.
 //
 // The lights are drawn with WebGL (no library): soft points and arcs added together, a glow laid over the bright ones,
 // and lights away from where you are looking drawn wider and fainter. Names and outlines go over that on a plain canvas.
@@ -40,6 +42,10 @@
   let eye = null; // this frame's eye: position, the three directions, and the lens
   const pointers = new Map(), held = new Set();
   let drag = null;
+  // The hero picked, the one under the pointer, and the picked hero's most usual partners (hero → how usual, 0 to 1).
+  let pickedHero = null, hoverHero = null, friends = new Map(), friendSects = new Set(), heroById = new Map();
+  // The game's fight counts, read the first time a hero is picked: the days asked for, and what came back.
+  let usage = { days: 7, data: null, error: "", loading: false };
 
   // ---- the graph ---------------------------------------------------------------------------------------------------
 
@@ -61,7 +67,7 @@
       if (!bySect.has(key)) bySect.set(key, { key, name: c.sect, heroes: [] });
       bySect.get(key).heroes.push(c);
     }
-    nodes = []; ties = []; heroes = []; scenes = []; changes = [];
+    nodes = []; ties = []; heroes = []; scenes = []; changes = []; heroById = new Map();
     const races = new Map(), elements = new Map();
     ELEMENTS.forEach((e, i) => {
       const p = onBall(i, ELEMENTS.length, R * 0.27);
@@ -90,11 +96,12 @@
         // Each hero circles in a ring of its own, tilted its own way. Its dot grows with its stars: a five-star is
         // about three times a one-star across.
         const tilt = Math.random() * Math.PI, lean = Math.random() * Math.PI * 2;
-        heroes.push({ sect: n, c, color: ELEMENT_COLOR[c.element] || "#b9bdc6", orbit: 20 + (i % 3) * 7 + (Number(c.stars) || 1), angle: (i / s.heroes.length) * Math.PI * 2,
+        heroes.push({ id: String(c.id || ""), sect: n, c, color: ELEMENT_COLOR[c.element] || "#b9bdc6", orbit: 20 + (i % 3) * 7 + (Number(c.stars) || 1), angle: (i / s.heroes.length) * Math.PI * 2,
           speed: 0.12 + (i % 4) * 0.035, ct: Math.cos(tilt), st: Math.sin(tilt), cl: Math.cos(lean), sl: Math.sin(lean), world: 0.5 + (Number(c.stars) || 1) * 0.8 });
       });
     }
     for (const n of nodes) { if (n.kind !== "sect") { n.x = n.ax; n.y = n.ay; n.z = n.az; } n.vx = 0; n.vy = 0; n.vz = 0; }
+    for (const h of heroes) heroById.set(h.id, h);
 
     // Narration: a scene ties every pair of sects with a hero standing in it or speaking in it.
     const said = state.lines || [], pair = new Map(), byScene = new Map();
@@ -395,7 +402,7 @@
 
   // ---- drawing -----------------------------------------------------------------------------------------------------
 
-  const tied = (n) => !picked || n === picked || ties.some((t) => show[t.kind] && ((t.a === picked && t.b === n) || (t.b === picked && t.a === n)));
+  const tied = (n) => !picked || n === picked || friendSects.has(n) || ties.some((t) => show[t.kind] && ((t.a === picked && t.b === n) || (t.b === picked && t.a === n)));
   // How strongly something shows: fully, or faded back once a light is picked and this is not tied to it.
   const lit = (yes) => (yes ? 1 : mix(1, 0.14, dim));
   const shown = (tie) => (lines ? tie.kind === lines : show[tie.kind]);
@@ -448,9 +455,10 @@
       const ox = Math.cos(h.angle) * h.orbit, oz = Math.sin(h.angle) * h.orbit, ty = -oz * h.st, tz = oz * h.ct;
       const x = h.sect.x + ox * h.cl + tz * h.sl, y = h.sect.y + ty, z = h.sect.z - ox * h.sl + tz * h.cl;
       h.p = place(x, y, z);
-      const c = rgb(h.color);
-      dot(x, y, z, h.world * 2.5, c, 0.85 * h.sect.on, 0);
-      dot(x, y, z, h.world * 6, c, 0.1 * h.sect.on, 1);
+      // With a hero picked, it and its partners stay bright and the rest step back.
+      const c = rgb(h.color), on = h === pickedHero || friends.has(h) ? 1 : pickedHero ? h.sect.on * mix(1, 0.45, dim) : h.sect.on;
+      dot(x, y, z, h.world * 2.5, c, 0.85 * on, 0);
+      dot(x, y, z, h.world * 6, c, (h === pickedHero ? 0.35 : 0.1) * on, 1);
     }
     for (const n of nodes) {
       n.p = place(n.x, n.y, n.z);
@@ -494,6 +502,24 @@
       ctx.stroke();
     }
 
+    // The hero picked: a ring round it, and a line to each of the heroes it is fielded with most.
+    if (pickedHero && pickedHero.p) {
+      const p = pickedHero.p, r = clamp(pickedHero.world * p.k * 1.25, 1, 22);
+      ctx.strokeStyle = WHITE; ctx.lineWidth = 1;
+      for (const [h, share] of friends) {
+        if (!h.p) continue;
+        ctx.globalAlpha = 0.2 + 0.55 * share;
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(h.p.x, h.p.y); ctx.stroke();
+      }
+      ctx.globalAlpha = 0.95; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(p.x, p.y, r + 5 + (still() ? 0 : Math.sin(clock * 3) * 1.2), 0, Math.PI * 2); ctx.stroke();
+    }
+    if (hoverHero && hoverHero.p && hoverHero !== pickedHero) {
+      const p = hoverHero.p;
+      ctx.globalAlpha = 0.6; ctx.strokeStyle = WHITE; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(p.x, p.y, clamp(hoverHero.world * p.k * 1.25, 1, 22) + 4, 0, Math.PI * 2); ctx.stroke();
+    }
+
     // Names: on a short line leading away from the middle of the view, nearest first so they keep their place. As a
     // constellation every sect is named, and larger.
     ctx.textBaseline = "middle";
@@ -524,18 +550,22 @@
     }
     // Close to a sect, its heroes are named: fading in as you come near, and stepping round names already there.
     ctx.textAlign = "left";
-    for (const h of heroes) {
+    const marked = (h) => h === pickedHero || h === hoverHero || friends.has(h);
+    const nameOf = (h, sure) => {
       const p = h.p;
-      if (!p || p.d > NAMES_FROM || p.x < -60 || p.x > size.w + 60 || p.y < -20 || p.y > size.h + 20) continue;
-      const px = clamp(10 * Math.sqrt(p.k), 10, 15), label = String(h.c.name || "");
-      ctx.font = "500 " + px.toFixed(1) + "px " + FONT;
-      const wide = ctx.measureText(label).width + 8, x0 = p.x + clamp(h.world * p.k * 1.25, 1, 22) + 5;
-      if (taken.some((t) => x0 < t.x + t.w && x0 + wide > t.x && Math.abs(p.y - t.y) < px + 1)) continue;
+      if (!p || (!sure && p.d > NAMES_FROM) || p.x < -60 || p.x > size.w + 60 || p.y < -20 || p.y > size.h + 20) return;
+      const px = clamp(10 * Math.sqrt(p.k), sure ? 11 : 10, 15), label = String(h.c.name || "");
+      ctx.font = (sure ? "700 " : "500 ") + px.toFixed(1) + "px " + FONT;
+      const wide = ctx.measureText(label).width + 8, x0 = p.x + clamp(h.world * p.k * 1.25, 1, 22) + (h === pickedHero ? 10 : 5);
+      if (!sure && taken.some((t) => x0 < t.x + t.w && x0 + wide > t.x && Math.abs(p.y - t.y) < px + 1)) return;
       taken.push({ x: x0, y: p.y, w: wide });
-      ctx.globalAlpha = clamp((NAMES_FROM - p.d) / 110, 0, 1) * h.sect.on;
+      ctx.globalAlpha = sure ? 1 : clamp((NAMES_FROM - p.d) / 110, 0, 1) * h.sect.on;
       ctx.fillStyle = "#07080b"; ctx.fillText(label, x0 + 1, p.y + 1);
-      ctx.fillStyle = h.color; ctx.fillText(label, x0, p.y);
-    }
+      ctx.fillStyle = h === pickedHero ? WHITE : h.color; ctx.fillText(label, x0, p.y);
+    };
+    // The hero picked, its partners and the one under the pointer are named from any distance, and first.
+    for (const h of heroes) if (marked(h)) nameOf(h, true);
+    for (const h of heroes) if (!marked(h)) nameOf(h, false);
     ctx.globalAlpha = 1;
   }
 
@@ -557,16 +587,126 @@
   const sectLink = (n) => `<button class="link" data-pick="${esc(n.id)}">${esc(n.name)}</button>`;
   const ago = (when) => { const h = (Date.now() - when) / 36e5; return h < 1 ? "this hour" : h < 24 ? `${Math.round(h)} h ago` : `${Math.round(h / 24)} d ago`; };
 
+  // ---- a hero's usage ------------------------------------------------------------------------------------------------
+
+  const MODES = {
+    tower: "Endless Tower", loot: "Loot bosses", elemental: "Elemental bosses", dungeon: "Dungeons", campaign: "Campaign",
+    trial: "Element Trials", pvp: "Ranked arena", raid: "Raid", guildboss: "Guild boss", rift: "World Rift",
+    story: "Hero stories", festival: "Festival", event: "Limited event",
+  };
+  // The Hero usage tab's balance flags, by the same measures (herousage.js FLAG).
+  const FLAG = { lift: 0.10, minFights: 30, everywhere: 0.5, everywhereFights: 50, shelfOwned: 0.25, shelfPicked: 0.02, shelfFights: 50 };
+  const num = (n) => Number(n || 0).toLocaleString();
+  const short = (n) => { n = Number(n || 0); return n >= 1e9 ? (n / 1e9).toFixed(1) + "B" : n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e4 ? Math.round(n / 1e3) + "k" : Math.round(n).toLocaleString(); };
+  const pct = (a, b) => (b ? Math.round((1000 * a) / b) / 10 + "%" : "–");
+  const avg = (sum, n, d = 1) => (n ? (Math.round((sum / n) * 10 ** d) / 10 ** d).toLocaleString() : "–");
+  const nth = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
+  const pts = (x) => (x > 0 ? "+" : "") + Math.round(100 * x) + " pts";
+  const heroName = (id) => (heroById.get(id) ? heroById.get(id).c.name : id);
+  const keyName = (m, k) => (m === "story" ? heroName(k) : String(k).replace(/^(loot|elemental|dungeon|trial|raid|guild)_/, "").replace(/[_-]/g, " "));
+  const add = (to, from) => { to.fights += Number(from.fights || 0); to.wins += Number(from.wins || 0); };
+
+  // What the game sent (rows of counts), gathered by hero.
+  function tally(d) {
+    const all = { fights: 0, wins: 0 }, perMode = {}, by = {}, partners = {};
+    for (const m of d.modes || []) { add(perMode[m.mode] || (perMode[m.mode] = { fights: 0, wins: 0 }), m); add(all, m); }
+    for (const r of d.heroes || []) {
+      const h = by[r.hero] || (by[r.hero] = { fights: 0, wins: 0, stars: 0, levels: 0, damage: 0, healing: 0, modes: {}, keys: {} });
+      for (const k of ["fights", "wins", "stars", "levels", "damage", "healing"]) h[k] += Number(r[k] || 0);
+      add(h.modes[r.mode] || (h.modes[r.mode] = { fights: 0, wins: 0 }), r);
+      if (r.key) add(h.keys[r.mode + "|" + r.key] || (h.keys[r.mode + "|" + r.key] = { mode: r.mode, key: r.key, fights: 0, wins: 0 }), r);
+    }
+    for (const p of d.pairs || []) for (const [me, other] of [[p.a, p.b], [p.b, p.a]]) {
+      const mine = partners[me] || (partners[me] = {});
+      add(mine[other] || (mine[other] = { other, fights: 0, wins: 0 }), p);
+    }
+    for (const id of Object.keys(partners)) partners[id] = Object.values(partners[id]).sort((a, b) => b.fights - a.fights);
+    const ids = Object.keys(by).filter((id) => by[id].fights > 0);
+    const rank = (of) => Object.fromEntries(ids.slice().sort((a, b) => of(by[b]) - of(by[a])).map((id, i) => [id, i + 1]));
+    return { all, perMode, by, partners, fielded: ids.length, byFights: rank((h) => h.fights), byDamage: rank((h) => h.damage / h.fights), byHealing: rank((h) => h.healing / h.fights),
+      owned: d.owned || {}, players: Number(d.players || 0), defense: Object.fromEntries((d.defense || []).map((x) => [x.hero, x])) };
+  }
+
+  async function loadUsage() {
+    const days = usage.days;
+    usage.loading = true; usage.error = ""; usage.data = null; friendsOf(); panel();
+    let data = null, error = "";
+    try { data = tally(await V.api("/api/moderation/hero-usage?days=" + days)); } catch (e) { error = (e && e.message) || "no answer"; }
+    if (usage.days !== days) return; // other days were asked for meanwhile
+    usage.loading = false; usage.data = data; usage.error = error; friendsOf(); panel();
+  }
+
+  // The picked hero's most usual partners, for the lines on the map.
+  function friendsOf() {
+    friends = new Map(); friendSects = new Set();
+    if (!pickedHero || !usage.data) return;
+    const list = (usage.data.partners[pickedHero.id] || []).slice(0, 6), top = list.length ? list[0].fights : 1;
+    for (const x of list) { const h = heroById.get(x.other); if (h) { friends.set(h, x.fights / top); friendSects.add(h.sect); } }
+  }
+
+  function usageOf(h, u) {
+    const row = u.by[h.id], fights = row ? row.fights : 0, own = Number(u.owned[h.id] || 0), def = u.defense[h.id];
+    const rest = u.all.fights - fights, without = fights && rest ? (u.all.wins - row.wins) / rest : null, lift = without === null ? null : row.wins / fights - without;
+    const flags = [];
+    if (lift !== null && fights >= FLAG.minFights && rest >= FLAG.minFights) {
+      if (lift >= FLAG.lift) flags.push(["sg-up", "Carrying", "wins 10+ points more than the fights without it"]);
+      else if (lift <= -FLAG.lift) flags.push(["sg-down", "Dead weight", "wins 10+ points less than the fights without it"]);
+    }
+    if (u.all.fights >= FLAG.everywhereFights && fights / u.all.fights > FLAG.everywhere) flags.push(["", "Everywhere", "in over half of all teams"]);
+    if (u.players && u.all.fights >= FLAG.shelfFights && own / u.players >= FLAG.shelfOwned && fights / u.all.fights < FLAG.shelfPicked) flags.push(["", "On the shelf", "owned by a quarter of players or more, in under 2% of teams"]);
+    const line = (label, value) => `<dt>${label}</dt><dd>${value}</dd>`;
+    const stats = [];
+    if (!fights) stats.push(line("Fights", `none in these days <span class="muted">of ${num(u.all.fights)}</span>`));
+    else {
+      stats.push(line("Fights", `${num(fights)} <span class="muted">${nth(u.byFights[h.id])} most fielded of ${num(u.fielded)}</span>`));
+      stats.push(line("Picked", `in ${pct(fights, u.all.fights)} of all fights`));
+      stats.push(line("Won", `<span class="${lift > 0.05 ? "sg-up" : lift < -0.05 ? "sg-down" : ""}">${pct(row.wins, fights)}</span>${without === null ? "" : ` <span class="muted">${pct(u.all.wins - row.wins, rest)} without it · ${pts(lift)}</span>`}`));
+      if (row.stars) stats.push(line("Fielded at", `${avg(row.stars, fights)}★ · level ${avg(row.levels, fights, 0)}`));
+      if (row.damage) stats.push(line("Damage a fight", `${short(row.damage / fights)} <span class="muted">${nth(u.byDamage[h.id])}</span>`));
+      if (row.healing) stats.push(line("Healing a fight", `${short(row.healing / fights)} <span class="muted">${nth(u.byHealing[h.id])}</span>`));
+    }
+    stats.push(line("Owned by", u.players ? `${pct(own, u.players)} of players <span class="muted">${num(own)} of ${num(u.players)}</span>` : num(own)));
+    if (def) stats.push(line("Arena defenses", `on ${num(def.teams)} now${Number(def.holds) + Number(def.falls) ? ` · holds ${pct(def.holds, Number(def.holds) + Number(def.falls))} of ${num(Number(def.holds) + Number(def.falls))}` : ""}`));
+    const table = (head, rows) => `<table class="lo-table"><tr>${head.map((x) => `<th>${x}</th>`).join("")}</tr>${rows.join("")}</table>`;
+    const won = (x, pool) => {
+      const other = pool ? pool.fights - x.fights : 0, wo = other ? (pool.wins - x.wins) / other : null, d = wo === null || !x.fights ? 0 : x.wins / x.fights - wo;
+      return `<td class="${d > 0.05 ? "sg-up" : d < -0.05 ? "sg-down" : ""}"${wo === null ? "" : ` title="without it: ${pct(pool.wins - x.wins, other)}"`}>${pct(x.wins, x.fights)}</td>`;
+    };
+    const modes = row ? Object.entries(row.modes).filter((m) => m[1].fights).sort((a, b) => b[1].fights - a[1].fights) : [];
+    const keys = row ? Object.values(row.keys).filter((k) => k.fights).sort((a, b) => b.fights - a.fights).slice(0, 6) : [];
+    const mates = (u.partners[h.id] || []).slice(0, 6);
+    return `${flags.length ? `<div class="hu-modes">${flags.map(([cls, name, why]) => `<span class="chip ${cls}" title="${esc(why)}">${name}</span>`).join("")}</div>` : ""}
+      <dl class="sg-stats">${stats.join("")}</dl>
+      ${modes.length ? `<h3>By mode</h3>${table(["Mode", "Fights", `<span title="of that mode's fights, how many it fought in">Picked</span>`, `<span title="green: the team wins clearly more with it than without; red: clearly less">Won</span>`],
+        modes.map(([m, x]) => `<tr><td>${esc(MODES[m] || m)}</td><td>${num(x.fights)}</td><td>${pct(x.fights, (u.perMode[m] || {}).fights)}</td>${won(x, u.perMode[m])}</tr>`))}` : ""}
+      ${keys.length ? `<h3>Fought most</h3>${table(["Where", "Fights", "Won"], keys.map((k) => `<tr><td>${esc(keyName(k.mode, k.key))} <span class="muted">${esc((MODES[k.mode] || k.mode).toLowerCase())}</span></td><td>${num(k.fights)}</td>${won(k)}</tr>`))}` : ""}
+      ${mates.length ? `<h3>Fielded with</h3>${table(["Hero", "Fights", "Won"], mates.map((x) => `<tr><td>${heroById.has(x.other) ? `<button class="link" data-hero="${esc(x.other)}" style="color:${heroById.get(x.other).color}">${esc(heroName(x.other))}</button>` : esc(x.other)}</td><td>${num(x.fights)}</td><td>${pct(x.wins, x.fights)}</td></tr>`))}
+        <p class="muted small">The white lines on the map lead to these heroes.</p>` : ""}`;
+  }
+
+  function heroPanel(h) {
+    const c = h.c;
+    return `<h3 style="color:${h.color}">${esc(c.name)} <a class="small" href="#/c/${esc(c.id)}">open the hero</a></h3>
+      <div class="small">${Number(c.stars) || "?"}★${c.element ? " · " + esc(c.element) : ""}${c.class ? " · " + esc(c.class) : ""} · of ${sectLink(h.sect)}</div>
+      <h3>In the game <select id="sgdays" aria-label="Days">${[1, 7, 30, 90, 180].map((n) => `<option value="${n}"${n === usage.days ? " selected" : ""}>last ${n === 1 ? "day" : n + " days"}</option>`).join("")}</select></h3>
+      ${usage.loading ? `<p class="muted small"><span class="spinner"></span> Counting the game's fights…</p>`
+        : usage.error ? `<p class="muted small">Its usage can't be read: ${esc(usage.error)}</p>`
+        : usage.data ? usageOf(h, usage.data) : ""}
+      <p class="muted small">Counts of the fights the game server ran, test accounts left out; owners and defenses are as they stand now. Every hero side by side is on the <a href="#/herousage">Hero usage</a> tab.</p>
+      <p><button data-pick="${esc(h.sect.id)}">Back to ${esc(h.sect.name)}</button> <button data-pick="">All sects</button></p>`;
+  }
+
   function panel() {
     const box = root && root.querySelector("#sgside");
     if (!box) return;
+    if (pickedHero) { box.innerHTML = heroPanel(pickedHero); return; }
     const n = picked;
     if (!n) {
       const told = scenes.filter((s) => s.sects.length);
       const pairs = ties.filter((t) => t.kind === "narration").sort((a, b) => b.w - a.w);
       box.innerHTML = `<h3>The sects</h3>
         <p class="muted small">${nodes.filter((x) => x.kind === "sect").length} sects, ${heroes.length} heroes. A square is a race, a diamond an element, a ring a sect; the dots circling a sect are its heroes, in their element's colour and bigger with each star. Come close to a sect and its heroes are named.</p>
-        <p class="muted small">Drag to look around. The wheel, or two fingers, moves you in and out. <b>W A S D</b> or the arrows fly, <b>Q</b> and <b>E</b> sink and rise; shift-drag slides. Tap a light and you are flown to it.</p>
+        <p class="muted small">Drag to look around. The wheel, or two fingers, moves you in and out. <b>W A S D</b> or the arrows fly, <b>Q</b> and <b>E</b> sink and rise; shift-drag slides. Tap a light and you are flown to it. From close by, tap a hero's dot for how it is used in the game.</p>
         <h3>Narration ties</h3>
         ${pairs.length ? pairs.map((t) => `<div class="small">${sectLink(t.a)} — ${sectLink(t.b)} <span class="muted">${t.w} scene${t.w === 1 ? "" : "s"}: ${t.scenes.map(sceneName).join(", ")}</span></div>`).join("")
           : `<p class="muted small">No two sects share a scene yet.</p>`}
@@ -585,7 +725,8 @@
         <div class="sg-mix">${ELEMENTS.filter((e) => n.mix[e]).map((e) => `<span style="flex:${n.mix[e]};background:${ELEMENT_COLOR[e]}" title="${esc(e)}: ${n.mix[e]}">${esc(e)} ${n.mix[e]}</span>`).join("")}</div>
         <h3>Heroes</h3>
         <div class="small">${n.list.slice().sort((a, b) => (b.stars || 0) - (a.stars || 0) || String(a.name).localeCompare(b.name)).map((c) =>
-          `<a href="#/c/${esc(c.id)}" style="color:${ELEMENT_COLOR[c.element] || "inherit"}">${esc(c.name)}</a> <span class="muted">${Number(c.stars) || "?"}★</span>`).join(" · ")}</div>
+          `<button class="link" data-hero="${esc(c.id)}" style="color:${ELEMENT_COLOR[c.element] || "inherit"}">${esc(c.name)}</button> <span class="muted">${Number(c.stars) || "?"}★</span>`).join(" · ")}</div>
+        <p class="muted small">Pick a hero for how it is used in the game.</p>
         <h3>In the narration</h3>
         ${n.scenes.length ? `<div class="small">Scenes: ${n.scenes.map(sceneName).join(", ")}</div>` : `<p class="muted small">None of its heroes is in a written scene yet.</p>`}
         ${mine.map((t) => `<div class="small">with ${sectLink(t.a === n ? t.b : t.a)} <span class="muted">${t.scenes.map(sceneName).join(", ")}</span></div>`).join("")}
@@ -613,8 +754,27 @@
     }
     return best;
   }
+  // A hero's dot can be picked once the eye is close enough to aim at one; from far off a tap means the sect.
+  function hitHero(px, py) {
+    let best = null, bd = Infinity;
+    for (const h of heroes) {
+      const p = h.p;
+      if (!p || p.d > 700) continue;
+      const reach = Math.max(8, clamp(h.world * p.k * 1.25, 1, 22) + 4), dx = p.x - px, dy = p.y - py;
+      if (dx * dx + dy * dy > reach * reach) continue;
+      if (p.d < bd) { bd = p.d; best = h; }
+    }
+    return best;
+  }
   const at = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-  function pick(n) { picked = n || null; panel(); }
+  function pick(n, hero) { picked = n || null; pickedHero = hero || null; friendsOf(); panel(); }
+  function pickHero(h) {
+    const s = h.sect;
+    // Already at its sect: stay put, so heroes can be picked one after another.
+    if (Math.hypot(cam.at.x - s.x, cam.at.y - s.y, cam.at.z - s.z) > 40 || cam.far > 330) journey(s.x, s.y, s.z, 190, 0.4);
+    pick(s, h);
+    if (!usage.data && !usage.loading) loadUsage();
+  }
   function flyTo(n) { journey(n.x, n.y, n.z, n.kind === "sect" ? 260 : 520, 0.55); pick(n); }
   function home() { journey(0, 0, 0, 1250 * Math.max(1, Math.min(1.5, size.h / Math.max(1, size.w))), 0); }
   const slide = (dx, dy) => { const k = cam.far / eye.lens; flight = null; cam.at.x += (-eye.r.x * dx + eye.u.x * dy) * k; cam.at.y += (-eye.r.y * dx + eye.u.y * dy) * k; cam.at.z += (-eye.r.z * dx + eye.u.z * dy) * k; };
@@ -624,11 +784,16 @@
     canvas.setPointerCapture(e.pointerId);
     const p = at(e); pointers.set(e.pointerId, p);
     if (pointers.size === 2) { const [a, b] = [...pointers.values()]; drag = { pinch: Math.hypot(a.x - b.x, a.y - b.y) || 1, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }; return; }
-    drag = { node: hit(p.x, p.y), slide: e.shiftKey || e.button === 2 || e.button === 1, moved: false, from: p };
+    const hero = hitHero(p.x, p.y);
+    drag = { hero, node: hero ? null : hit(p.x, p.y), slide: e.shiftKey || e.button === 2 || e.button === 1, moved: false, from: p };
   }
   function move(e) {
     const p = at(e), was = pointers.get(e.pointerId);
-    if (!was) { const n = hit(p.x, p.y); if (n !== hover) { hover = n; canvas.style.cursor = n ? "pointer" : "grab"; } return; }
+    if (!was) {
+      const hero = hitHero(p.x, p.y), n = hero ? null : hit(p.x, p.y);
+      if (n !== hover || hero !== hoverHero) { hover = n; hoverHero = hero; canvas.style.cursor = n || hero ? "pointer" : "grab"; }
+      return;
+    }
     pointers.set(e.pointerId, p);
     if (!drag || !eye) return;
     if (drag.pinch && pointers.size === 2) {
@@ -645,7 +810,7 @@
   }
   function up(e) {
     pointers.delete(e.pointerId);
-    if (drag && !drag.moved && !drag.pinch) { if (drag.node) flyTo(drag.node); else pick(null); }
+    if (drag && !drag.moved && !drag.pinch) { if (drag.hero) pickHero(drag.hero); else if (drag.node) flyTo(drag.node); else pick(null); }
     if (!pointers.size) drag = null;
   }
   function wheel(e) { e.preventDefault(); reach(Math.exp(e.deltaY * 0.0015)); }
@@ -714,10 +879,13 @@
       if (e.target.id === "sgturn") turning = e.target.checked;
       if (e.target.id === "sglines") lines = e.target.value;
       if (e.target.id === "sgfind") find(e.target.value);
+      if (e.target.id === "sgdays") { usage.days = Number(e.target.value) || 7; loadUsage(); }
     });
     root.addEventListener("click", (e) => {
       if (e.target.id === "sghome") { home(); pick(null); return; }
       if (e.target.id === "sgsave") { snap = true; return; }
+      const hb = e.target.closest("[data-hero]");
+      if (hb) { const h = heroById.get(hb.dataset.hero); if (h) pickHero(h); return; }
       const b = e.target.closest("[data-pick]");
       if (!b) return;
       const n = nodes.find((x) => x.id === b.dataset.pick);
@@ -732,7 +900,7 @@
     if (!q) return;
     const sect = nodes.find((n) => n.kind === "sect" && n.name.toLowerCase() === q) || nodes.find((n) => n.kind === "sect" && n.name.toLowerCase().startsWith(q));
     const hero = sect ? null : heroes.find((h) => String(h.c.name).toLowerCase() === q) || heroes.find((h) => String(h.c.name).toLowerCase().startsWith(q));
-    if (sect || hero) flyTo(sect || hero.sect); else V.toast("No sect or hero by that name.", true);
+    if (sect) flyTo(sect); else if (hero) pickHero(hero); else V.toast("No sect or hero by that name.", true);
   }
 
   function unmount() {
@@ -742,6 +910,7 @@
     if (gl) { const lose = gl.getExtension("WEBGL_lose_context"); if (lose) lose.loseContext(); }
     raf = 0; resizer = null; keyDown = null; keyUp = null; root = null; canvas = null; ctx = null; glc = null; gl = null; G = null;
     picked = null; hover = null; drag = null; eye = null; flight = null; snap = false; lines = "";
+    pickedHero = null; hoverHero = null; friends = new Map(); friendSects = new Set(); usage = { days: 7, data: null, error: "", loading: false };
     pointers.clear(); held.clear();
     show = { race: true, element: true, narration: true };
   }
