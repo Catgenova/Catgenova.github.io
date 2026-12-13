@@ -248,7 +248,7 @@
         cam.at.x += (eye.f.x * go + eye.r.x * side) * v; cam.at.y += (eye.f.y * go + eye.r.y * side + rise) * v; cam.at.z += (eye.f.z * go + eye.r.z * side) * v;
       }
     }
-    if (turning && !drag && !flight && !still()) cam.yaw += TURN * dt;
+    if (turning && !drag && !flight && !hoverHero && !still()) cam.yaw += TURN * dt;
   }
 
   // ---- WebGL: the lights ---------------------------------------------------------------------------------------------
@@ -448,7 +448,7 @@
         (tie.kind === "narration" ? 0.95 : 0.6) * (0.3 + 0.7 * swell) * lit(!picked || tie.a === picked || tie.b === picked), 0.6);
     }
     for (const h of heroes) {
-      if (moving) h.angle += h.speed * dt;
+      if (moving && !hoverHero) h.angle += h.speed * dt; // they wait while the pointer is on one, so it can be tapped
       h.p = null;
       if (lines) continue;
       // A ring in the flat, tipped over by `tilt`, then swung round by `lean`.
@@ -760,7 +760,7 @@
     for (const h of heroes) {
       const p = h.p;
       if (!p || p.d > 700) continue;
-      const reach = Math.max(8, clamp(h.world * p.k * 1.25, 1, 22) + 4), dx = p.x - px, dy = p.y - py;
+      const reach = Math.max(10, clamp(h.world * p.k * 1.25, 1, 22) + 6), dx = p.x - px, dy = p.y - py;
       if (dx * dx + dy * dy > reach * reach) continue;
       if (p.d < bd) { bd = p.d; best = h; }
     }
