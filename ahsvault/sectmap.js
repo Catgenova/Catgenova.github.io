@@ -14,7 +14,7 @@
   const NO_RACE = "No race yet";
   const R = 520;            // the races stand on a ball this big; the elements on a small one inside it
   const NAMES_FROM = 430;   // a hero this near the eye is named
-  const TURN = 0.035;       // radians a second: once round in about three minutes
+  const TURN = 0.035 / 3;   // radians a second: once round in about nine minutes
   const FONT = "\"IBM Plex Mono\", ui-monospace, Menlo, monospace";
   const keyOf = (s) => String(s || "").toLowerCase().replace(/[^a-z]/g, "");
   const esc = (s) => String(s === undefined || s === null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

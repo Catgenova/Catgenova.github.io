@@ -170,7 +170,7 @@ Without it the tab says "Worker setting AHS_MODERATION_KEY is missing".
 ## Mindmap (`ahsvault/sectmap.js`, nothing stored)
 
 `#/mindmap` draws every sect as a light in a dark space you can move through, the whole of it turning very slowly
-(once round in about three minutes; the Turning box stops it, and it stays still for anyone who asks their device for
+(once round in about nine minutes; the Turning box stops it, and it stays still for anyone who asks their device for
 less motion). The races stand on a ball, the elements on a small one inside it; a sect is pulled toward the race it
 is filed under (the Roadmap's races, with the web game's three built in) and toward the elements its heroes are, and
 its heroes circle it in their element's colour, a dot bigger with each star, and are named once the eye is close. Two sects get a white line when heroes of both stand or speak in the
