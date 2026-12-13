@@ -173,11 +173,17 @@ Without it the tab says "Worker setting AHS_MODERATION_KEY is missing".
 (once round in about nine minutes; the Turning box stops it, and it stays still for anyone who asks their device for
 less motion). The races stand on a ball, the elements on a small one inside it; a sect is pulled toward the race it
 is filed under (the Roadmap's races, with the web game's three built in) and toward the elements its heroes are, and
-its heroes circle it in their element's colour, a dot bigger with each star, and are named once the eye is close. Two sects get a white line when heroes of both stand or speak in the
-same Narration scene (a scene's slots and its lines' speakers, matched to heroes by name). Drag looks around, the
+its heroes circle it in their element's colour, a dot bigger with each star, and are named once the eye is close. Two sects get a white arc when heroes of both stand or speak in the
+same Narration scene (a scene's slots and its lines' speakers, matched to heroes by name). Ties are arcs with motes
+streaming along them, each race's sects sit in a haze of its colour, and a sect sends out rings when the Sitelog has a
+change from the last seven days for it: one of its heroes (Characters, Art, Skills), its own page, or a scene its
+heroes are in. The side panel lists those under "Changed this week", by area and age, never by who. Drag looks around, the
 wheel or two fingers moves in and out, W A S D or the arrows fly, Q and E sink and rise, shift-drag slides; a tapped
-light is flown to and shows what ties it. It is drawn on a plain canvas with its own perspective (no library), reads
-`/api/state` and `/api/roadmap`, and writes nothing. `mobile-e2e.mjs` opens it, but that test is run by hand.
+light is flown to (the eye draws back, swings round and comes in) while what is not tied to it fades. "Constellation"
+shows one kind of tie as sharp straight lines with every sect named and nothing else, and "Save picture" downloads
+the view as a PNG. The lights are drawn with WebGL (no library: points and arcs added together, a glow pass, and
+lights away from where the eye looks drawn wider and fainter), the names and outlines on a plain canvas over it; a
+browser without WebGL gets a message instead. It reads `/api/state`, `/api/roadmap` and `/api/log`, and writes nothing. `mobile-e2e.mjs` opens it, but that test is run by hand.
 
 ## Sects (`ahsvault/sects.js`, the Sheet's Sects tab)
 
