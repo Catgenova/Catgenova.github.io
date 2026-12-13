@@ -259,7 +259,7 @@
     if (!session) return signIn();
     const hash = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
     const [page, a, b] = hash.split("/");
-    const navKey = page === "mc" ? "mc" : page === "env" ? "env" : page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : page === "chat" ? "chat" : page === "log" ? "log" : page === "skills" ? "skills" : page === "moderation" ? "moderation" : page === "liveops" ? "liveops" : page === "roadmap" ? "roadmap" : page === "herousage" ? "herousage" : page === "sects" ? "sects" : page === "sectmap" ? "sectmap" : page === "bosses" ? "bosses" : "characters";
+    const navKey = page === "mc" ? "mc" : page === "env" ? "env" : page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : page === "chat" ? "chat" : page === "log" ? "log" : page === "skills" ? "skills" : page === "moderation" ? "moderation" : page === "liveops" ? "liveops" : page === "roadmap" ? "roadmap" : page === "herousage" ? "herousage" : page === "sects" ? "sects" : page === "mindmap" || page === "sectmap" ? "mindmap" : page === "bosses" ? "bosses" : "characters";
     setNav(navKey);
     try {
       if (!state) app.innerHTML = `<p class="muted center pad"><span class="spinner"></span> Loading the vault…</p>`;
@@ -281,7 +281,7 @@
       if (page === "liveops") return LiveOps.mount(app);
       if (page === "roadmap") return Roadmap.mount(app);
       if (page === "herousage") return HeroUsage.mount(app);
-      if (page === "sectmap") return SectMap.mount(app);
+      if (page === "mindmap" || page === "sectmap") return SectMap.mount(app);
       if (page === "sects") { loreGuard = () => Sects.unsaved() && "Your changes to this sect haven't been saved."; return Sects.mount(app, { sect: a }); }
       if (page === "skills") return Skills.mount(app, a === "attr" ? { attr: b } : { section: a, hero: a === "builder" ? b : "" });
       location.hash = "#/";

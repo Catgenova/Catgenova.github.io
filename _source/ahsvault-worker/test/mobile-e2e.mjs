@@ -145,7 +145,7 @@ const ROUTES = [
   ["levels", "#/skills/levels", ".sk-sec"],
   ["examples", "#/skills/examples", ".sk-kit"],
   ["proposals", "#/skills/proposals", ".sk-prop"],
-  ["sectmap", "#/sectmap", "#sgcanvas"],
+  ["mindmap", "#/mindmap", "#sgcanvas"],
   ["chat", "#/chat", "#chtext"],
   ["sitelog", "#/log", ".lg-row"],
 ];
