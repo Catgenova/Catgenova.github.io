@@ -190,7 +190,13 @@ browser without WebGL gets a message instead. A hero can be picked too: its dot 
 says how it is used in the game over the days chosen (fights and rank, pick rate, win rate against the fights without
 it, stars and level when fielded, damage and healing a fight, owners, arena defenses, the Hero usage tab's balance
 flags, then by mode, where it fights most and who it is fielded with), and white lines on the map lead to its six most
-usual partners. Those counts come from `/api/moderation/hero-usage`, read the first time a hero is picked. It reads `/api/state`, `/api/roadmap` and `/api/log` at the start, and writes nothing. `mobile-e2e.mjs` opens it, but that test is run by hand.
+usual partners. Those counts come from `/api/moderation/hero-usage`, read the first time a hero is picked. The game's bosses are lights too
+(hexagons; the Bosses box puts them away): the nine loot bosses, the five elemental bosses and the four dungeon keepers
+are listed in `sectmap.js` by the ids the game counts their fights under, with a race read off the name until the
+Roadmap files one, and any other boss in the Vault's Bosses tab joins them. A boss picked shows the fights against it
+(won, turns to win, by mode) and the heroes brought to them, with lines to the eight most used. The chips over the map
+(element, role, line, stars) leave only matching heroes lit and list them in the side panel, and "Size by usage" makes
+a hero's light as big as it is fielded often instead of by its stars. It reads `/api/state`, `/api/roadmap` and `/api/log` at the start, and writes nothing. `mobile-e2e.mjs` opens it, but that test is run by hand.
 
 ## Sects (`ahsvault/sects.js`, the Sheet's Sects tab)
 

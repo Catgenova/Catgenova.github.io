@@ -6,7 +6,10 @@
 // Sitelog) sends out rings. Nothing is stored: the map is drawn from the characters, the Roadmap's races, the
 // Narration tab and the Sitelog as they are when the page opens. A hero's dot can be picked too (from close by, from
 // its sect's list, or by name): the side panel then says how the hero is used in the game, from the same counts as the
-// Hero usage tab (herousage.js), and a line joins it to the heroes it is fielded with most.
+// Hero usage tab (herousage.js), and a line joins it to the heroes it is fielded with most. The game's bosses are
+// lights too (hexagons, by their race and element): one picked shows the fights against it and the heroes brought to
+// them. Chips over the map leave only heroes of an element, role, line or star count lit, and a hero's light can be
+// sized by how often it is fielded instead of by its stars.
 //
 // The lights are drawn with WebGL (no library): soft points and arcs added together, a glow laid over the bright ones,
 // and lights away from where you are looking drawn wider and fainter. Names and outlines go over that on a plain canvas.
@@ -43,13 +46,36 @@
     return [shape[0] + 4 * (LINES[words[0]] || 0), shape[1]];
   };
 
+  const roleOf = (c) => {
+    const words = String(c.class || "").trim().toLowerCase().split(/\s+/), last = words[words.length - 1];
+    return { role: SHAPES[last] ? last : "", line: words[0] in LINES ? words[0] : "" };
+  };
+  // The game's bosses: the fights counted against them are keyed by these ids (the game's challenge.json). The race is
+  // read off the name until the Roadmap files the boss under one; the trials' and dungeons' keepers have none.
+  const GAME_BOSSES = [
+    ["boss_dragon", "Dragon", "fire", "Drake", "loot boss"], ["boss_rat_king", "Rat King", "dark", "Rat", "loot boss"],
+    ["boss_carrion_king", "Carrion King", "wind", "Avian", "loot boss"], ["boss_labyrinth_king", "Labyrinth King", "fire", "Bull", "loot boss"],
+    ["boss_snake_empress", "Snake Empress", "water", "Snake", "loot boss"], ["boss_winter_alpha", "Winter Alpha", "water", "Wolf", "loot boss"],
+    ["boss_boar_king", "Boar King", "wind", "Boar", "loot boss"], ["boss_elder_bear", "Elder Bear", "fire", "Bear", "loot boss"],
+    ["boss_lion_regent", "Lion Regent", "wind", "Cat", "loot boss"],
+    ["attune_wind", "Gale Sovereign", "wind", "", "elemental boss"], ["attune_water", "Tideholder", "water", "", "elemental boss"],
+    ["attune_fire", "Emberthrone", "fire", "", "elemental boss"], ["attune_dark", "Witherking", "dark", "", "elemental boss"],
+    ["attune_light", "Aureate Choir", "light", "", "elemental boss"],
+    ["dungeon_whetstone", "Forgefather", "fire", "", "dungeon keeper"], ["dungeon_arcana", "Arcane Warden", "dark", "", "dungeon keeper"],
+    ["dungeon_xp", "Grandmaster", "light", "", "dungeon keeper"], ["dungeon_diamond", "Adamant Colossus", "water", "", "dungeon keeper"],
+  ];
+  // The chips over the map: a hero stays lit when it has one of the values picked in every group that has any picked.
+  const FILTERS = [["element", ELEMENTS], ["role", ["attack", "tank", "support"]], ["line", ["frontline", "center", "backline"]], ["stars", ["5", "4", "3", "2", "1"]]];
+  const CHIP = { attack: "▲ attack", tank: "■ tank", support: "✚ support", frontline: "front", center: "center", backline: "back" };
   let V, root = null, canvas = null, ctx = null, glc = null, gl = null, G = null, raf = 0, resizer = null, keyDown = null, keyUp = null;
   let nodes = [], ties = [], heroes = [], dust = [], stars = [], clouds = [], scenes = [], changes = [];
-  let show = { race: true, element: true, narration: true }, turning = true, lines = "", snap = false;
+  let show = { race: true, element: true, narration: true, boss: true }, turning = true, lines = "", snap = false;
   let size = { w: 0, h: 0 }, heat = 1, picked = null, hover = null, t0 = 0, clock = 0, dim = 0, frame = 0;
   // The eye looks at `at` from `far` away, round it by `yaw` and above it by `pitch`. `flight` is a journey under way.
   let cam = { at: { x: 0, y: 0, z: 0 }, yaw: 0.6, pitch: 0.28, far: 1250 }, flight = null;
   let eye = null; // this frame's eye: position, the three directions, and the lens
+  let filters = { element: new Set(), role: new Set(), line: new Set(), stars: new Set() }, filtering = false;
+  let sizeBy = "stars"; // or "usage": a hero's light as big as it is fielded often
   const pointers = new Map(), held = new Set();
   let drag = null;
   // The hero picked, the one under the pointer, and the picked hero's most usual partners (hero → how usual, 0 to 1).
@@ -107,10 +133,29 @@
         // about three times a one-star across.
         const tilt = Math.random() * Math.PI, lean = Math.random() * Math.PI * 2;
         heroes.push({ id: String(c.id || ""), sect: n, c, color: ELEMENT_COLOR[c.element] || "#b9bdc6", orbit: 20 + (i % 3) * 7 + (Number(c.stars) || 1), angle: (i / s.heroes.length) * Math.PI * 2,
-          speed: 0.12 + (i % 4) * 0.035, ct: Math.cos(tilt), st: Math.sin(tilt), cl: Math.cos(lean), sl: Math.sin(lean), world: 0.5 + (Number(c.stars) || 1) * 0.8, shape: shapeOf(c) });
+          speed: 0.12 + (i % 4) * 0.035, ct: Math.cos(tilt), st: Math.sin(tilt), cl: Math.cos(lean), sl: Math.sin(lean), world: 0.5 + (Number(c.stars) || 1) * 0.8, byStars: 0.5 + (Number(c.stars) || 1) * 0.8, want: 0.5 + (Number(c.stars) || 1) * 0.8,
+          fade: 1, match: true, shape: shapeOf(c), ...roleOf(c) });
       });
     }
-    for (const n of nodes) { if (n.kind !== "sect") { n.x = n.ax; n.y = n.ay; n.z = n.az; } n.vx = 0; n.vy = 0; n.vz = 0; }
+    // Bosses: the game's own, and any others in the Vault's Bosses tab, each drawn toward its race and its element.
+    const bossRace = (window.Roadmap && window.Roadmap.knownBossRace) || {}, fileKey = (id) => "boss_" + String(id).toLowerCase().replace(/[^a-z0-9-]/g, "");
+    const bossList = GAME_BOSSES.map(([key, name, element, race, what]) => ({ key, name, element, race: filed[fileKey(key)] || race, what }));
+    for (const b of state.bosses || []) {
+      const name = b.name || b.id;
+      if (bossList.some((x) => keyOf(x.name) === keyOf(name))) continue;
+      bossList.push({ key: String(b.id || "").toLowerCase(), name, element: "", race: filed[fileKey(b.id)] || bossRace[keyOf(name)] || "", what: "in the Vault's Bosses tab", vault: b.id });
+    }
+    for (const b of bossList) {
+      const race = races.get(b.race) || null, el = elements.get(b.element) || null, parts = (race ? 1 : 0) + (el ? 1 : 0) || 1;
+      const n = { kind: "boss", id: "boss:" + b.key, key: b.key, name: b.name, what: b.what, vault: b.vault, race, element: el, color: el ? el.color : race ? race.color : "#b9bdc6", r: 12 };
+      n.x = ((race ? race.ax * 0.85 : 0) + (el ? el.ax : 0)) / parts + rnd(120);
+      n.y = ((race ? race.ay * 0.85 : 0) + (el ? el.ay : 0)) / parts + rnd(120);
+      n.z = ((race ? race.az * 0.85 : 0) + (el ? el.az : 0)) / parts + rnd(120);
+      nodes.push(n);
+      if (race) ties.push({ kind: "boss", a: n, b: race, w: 1 });
+      if (el) ties.push({ kind: "boss", a: n, b: el, w: 0.6 });
+    }
+    for (const n of nodes) { if (n.ax !== undefined) { n.x = n.ax; n.y = n.ay; n.z = n.az; } n.vx = 0; n.vy = 0; n.vz = 0; }
     for (const h of heroes) heroById.set(h.id, h);
 
     // Narration: a scene ties every pair of sects with a hero standing in it or speaking in it.
@@ -165,6 +210,7 @@
     // A haze round each race's sects, in its colour: a few puffs a race, set a little apart.
     clouds = [];
     for (const race of races.values()) for (let i = 0; i < 4; i++) clouds.push({ race, ox: rnd(1.1), oy: rnd(1.1), oz: rnd(1.1), s: 0.8 + Math.random() * 0.6 });
+    refilter(); resize();
     heat = 1;
   }
 
@@ -185,13 +231,13 @@
     }
     for (const tie of ties) {
       if (!show[tie.kind]) continue;
-      const rest = tie.kind === "race" ? 170 : tie.kind === "narration" ? 130 : 0;
-      const k = (tie.kind === "race" ? 0.03 : tie.kind === "narration" ? 0.02 : 0.006 * tie.w) * heat;
+      const rest = tie.kind === "race" ? 170 : tie.kind === "narration" ? 130 : tie.kind === "boss" ? 120 : 0;
+      const k = (tie.kind === "race" ? 0.03 : tie.kind === "narration" ? 0.02 : tie.kind === "boss" ? 0.025 * tie.w : 0.006 * tie.w) * heat;
       const dx = tie.b.x - tie.a.x, dy = tie.b.y - tie.a.y, dz = tie.b.z - tie.a.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1, f = ((d - rest) * k) / d;
       tie.a.vx += dx * f; tie.a.vy += dy * f; tie.a.vz += dz * f; tie.b.vx -= dx * f; tie.b.vy -= dy * f; tie.b.vz -= dz * f;
     }
     for (const n of nodes) {
-      if (n.kind !== "sect") { n.vx += (n.ax - n.x) * 0.08 * heat; n.vy += (n.ay - n.y) * 0.08 * heat; n.vz += (n.az - n.z) * 0.08 * heat; }
+      if (n.ax !== undefined) { n.vx += (n.ax - n.x) * 0.08 * heat; n.vy += (n.ay - n.y) * 0.08 * heat; n.vz += (n.az - n.z) * 0.08 * heat; }
       else { n.vx -= n.x * 0.0012 * heat; n.vy -= n.y * 0.0012 * heat; n.vz -= n.z * 0.0012 * heat; }
       n.vx *= 0.82; n.vy *= 0.82; n.vz *= 0.82; n.x += n.vx; n.y += n.vy; n.z += n.vz;
     }
@@ -437,11 +483,12 @@
     const moving = !still();
     step(); fly(dt); look();
     dim += ((picked ? 1 : 0) - dim) * (1 - Math.exp(-dt * 4));
+    const grow = 1 - Math.exp(-dt * 5);
     G.pn = 0; G.ln = 0;
     const white = rgb(WHITE);
 
     for (const s of stars) dot(s.x, s.y, s.z, s.s, MOTE, s.a, 1);
-    for (const n of nodes) n.on = lit(tied(n));
+    for (const n of nodes) n.on = lit(tied(n)) * (filtering && n.kind === "sect" && !n.matches ? 0.3 : 1);
     if (!lines) {
       // The haze round each race's sects: about where they are, and as wide as they are spread.
       for (const race of nodes) {
@@ -474,6 +521,7 @@
     }
     for (const h of heroes) {
       if (moving && !hoverHero) h.angle += h.speed * dt; // they wait while the pointer is on one, so it can be tapped
+      h.world += (h.want - h.world) * grow; h.fade += ((h.match ? 1 : 0.07) - h.fade) * grow;
       h.p = null;
       if (lines) continue;
       // A ring in the flat, tipped over by `tilt`, then swung round by `lean`.
@@ -481,11 +529,12 @@
       const x = h.sect.x + ox * h.cl + tz * h.sl, y = h.sect.y + ty, z = h.sect.z - ox * h.sl + tz * h.cl;
       h.p = place(x, y, z);
       // With a hero picked, it and its partners stay bright and the rest step back.
-      const c = rgb(h.color), on = h === pickedHero || friends.has(h) ? 1 : pickedHero ? h.sect.on * mix(1, 0.45, dim) : h.sect.on;
+      const c = rgb(h.color), on = (h === pickedHero || friends.has(h) ? 1 : pickedHero || friends.size ? h.sect.on * mix(1, 0.45, dim) : h.sect.on) * h.fade;
       dot(x, y, z, h.world * 2.5 * h.shape[1], c, 0.85 * on, 0, h.shape[0]);
       dot(x, y, z, h.world * 6, c, (h === pickedHero ? 0.35 : 0.1) * on, 1);
     }
     for (const n of nodes) {
+      if (n.kind === "boss" && (!show.boss || lines)) { n.p = null; continue; } // bosses can be put away, and are not part of a constellation
       n.p = place(n.x, n.y, n.z);
       const c = rgb(n.color), beat = n.fresh ? 1 + 0.4 * n.fresh * (0.5 + 0.5 * Math.sin(clock * 2.2 + n.x)) : 1;
       dot(n.x, n.y, n.z, n.r * 7, c, 0.26 * n.on * beat, 1);
@@ -525,20 +574,25 @@
       ctx.beginPath();
       if (n.kind === "race") ctx.rect(x - r * 0.8, y - r * 0.8, r * 1.6, r * 1.6);
       else if (n.kind === "element") { ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); }
+      else if (n.kind === "boss") { for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + (i * Math.PI) / 3; ctx[i ? "lineTo" : "moveTo"](x + Math.cos(a) * r, y + Math.sin(a) * r); } ctx.closePath(); }
       else ctx.arc(x, y, r * 0.75, 0, Math.PI * 2);
       ctx.stroke();
     }
 
-    // The hero picked: a ring round it, and a line to each of the heroes it is fielded with most.
-    if (pickedHero && pickedHero.p) {
-      const p = pickedHero.p, r = clamp(pickedHero.world * p.k * 1.25, 1, 22);
+    // The hero picked: a ring round it, and a line to each of the heroes it is fielded with most. A boss picked: a line
+    // to each of the heroes most used against it.
+    const from = pickedHero ? pickedHero.p : picked && picked.kind === "boss" ? picked.p : null;
+    if (from) {
       ctx.strokeStyle = WHITE; ctx.lineWidth = 1;
       for (const [h, share] of friends) {
         if (!h.p) continue;
         ctx.globalAlpha = 0.2 + 0.55 * share;
-        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(h.p.x, h.p.y); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(from.x, from.y); ctx.lineTo(h.p.x, h.p.y); ctx.stroke();
       }
-      ctx.globalAlpha = 0.95; ctx.lineWidth = 2;
+    }
+    if (pickedHero && pickedHero.p) {
+      const p = pickedHero.p, r = clamp(pickedHero.world * p.k * 1.25, 1, 22);
+      ctx.strokeStyle = WHITE; ctx.globalAlpha = 0.95; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(p.x, p.y, r + 5 + (still() ? 0 : Math.sin(clock * 3) * 1.2), 0, Math.PI * 2); ctx.stroke();
     }
     if (hoverHero && hoverHero.p && hoverHero !== pickedHero) {
@@ -550,10 +604,10 @@
     // Names: on a short line leading away from the middle of the view, nearest first so they keep their place. As a
     // constellation every sect is named, and larger.
     ctx.textBaseline = "middle";
-    const taken = [], big = lines ? 1.3 : 1;
-    for (const n of order.slice().reverse().sort((a, b) => (b === picked) - (a === picked) || (a.kind === "sect") - (b.kind === "sect"))) {
+    const taken = [], big = lines ? 1.3 : 1, minor = (n) => n.kind === "sect" || n.kind === "boss";
+    for (const n of order.slice().reverse().sort((a, b) => (b === picked) - (a === picked) || minor(a) - minor(b))) {
       const haze = fog(n.p.d);
-      if (n.kind === "sect" && !lines && n.p.d > 1500 && n !== picked && n !== hover) continue;
+      if (minor(n) && !lines && n.p.d > 1500 && n !== picked && n !== hover) continue;
       const { x, y } = n.p;
       if (x < -80 || x > size.w + 80 || y < -40 || y > size.h + 40) continue;
       // Which side its name is on: kept until the light is well across the middle of the view, so one at the middle
@@ -567,8 +621,8 @@
       n.named = frame;
       const right = n.right, up = n.up, r = clamp(n.r * n.p.k, 4, 40);
       const lead = r + 10, ex = x + (right ? lead : -lead);
-      const label = n.kind === "sect" ? n.name : n.name.toUpperCase(), px = (n.kind === "sect" ? clamp(11 * Math.sqrt(n.p.k * 1.3), 10, 18) : clamp(13 * Math.sqrt(n.p.k * 1.3), 12, 22)) * big;
-      ctx.font = (n.kind === "sect" ? "600 " : "700 ") + px.toFixed(1) + "px " + FONT;
+      const label = minor(n) ? n.name : n.name.toUpperCase(), px = (minor(n) ? clamp(11 * Math.sqrt(n.p.k * 1.3), 10, 18) : clamp(13 * Math.sqrt(n.p.k * 1.3), 12, 22)) * big;
+      ctx.font = (minor(n) ? "600 " : "700 ") + px.toFixed(1) + "px " + FONT;
       const wide = ctx.measureText(label).width + 26, x0 = right ? ex : ex - wide;
       let ey = y + (up ? -lead : lead);
       for (let tries = 0; tries < 6 && taken.some((t) => x0 < t.x + t.w && x0 + wide > t.x && Math.abs(ey - t.y) < px + 3); tries++) ey += up ? -(px + 3) : px + 3;
@@ -580,11 +634,11 @@
       ctx.beginPath(); ctx.moveTo(x + (onRight ? r * 0.6 : -r * 0.6), y + (by < y ? -r * 0.6 : r * 0.6)); ctx.lineTo(edge, by); ctx.lineTo(edge + (onRight ? 10 : -10), by); ctx.stroke();
       ctx.textAlign = "left";
       ctx.globalAlpha = n.on * Math.max(haze, n === picked || n === hover || lines ? 1 : 0.35);
-      ctx.fillStyle = n.kind === "sect" ? "#e4e6ea" : n.color;
+      ctx.fillStyle = minor(n) ? "#e4e6ea" : n.color;
       ctx.fillText(label, bx + (onRight ? 14 : 12), by);
-      if (n.kind === "sect" && (n === picked || n === hover || n.p.d < 520)) {
-        ctx.font = (px * 0.82).toFixed(1) + "px " + FONT; ctx.fillStyle = n.race.color; ctx.globalAlpha = 0.85 * n.on * haze;
-        ctx.fillText(n.race.name, bx + (onRight ? 14 : 12), by + px + 1);
+      if (minor(n) && (n === picked || n === hover || n.p.d < 520)) {
+        ctx.font = (px * 0.82).toFixed(1) + "px " + FONT; ctx.fillStyle = n.kind === "boss" ? n.color : n.race.color; ctx.globalAlpha = 0.85 * n.on * haze;
+        ctx.fillText(n.kind === "boss" ? "boss" : n.race.name, bx + (onRight ? 14 : 12), by + px + 1);
       }
     }
     // Close to a sect, its heroes are named: fading in as you come near, and stepping round names already there.
@@ -594,7 +648,7 @@
     // heroes passing one another don't make their names blink.
     const nameOf = (h, sure) => {
       const p = h.p;
-      let ok = !!p && (sure || p.d <= NAMES_FROM) && p.x > -60 && p.x < size.w + 60 && p.y > -20 && p.y < size.h + 20, px = 0, x0 = 0;
+      let ok = !!p && (sure || (p.d <= NAMES_FROM && h.match)) && p.x > -60 && p.x < size.w + 60 && p.y > -20 && p.y < size.h + 20, px = 0, x0 = 0;
       const label = String(h.c.name || "");
       if (p) {
         px = clamp(10 * Math.sqrt(p.k), sure ? 11 : 10, 15);
@@ -663,6 +717,13 @@
   // What the game sent (rows of counts), gathered by hero.
   function tally(d) {
     const all = { fights: 0, wins: 0 }, perMode = {}, by = {}, partners = {};
+    // And by where it was fought (a boss's id): the fights there, and every hero's share of them.
+    const byKey = {}, keyed = (k) => byKey[k] || (byKey[k] = { fights: 0, wins: 0, turns: 0, team: 0, modes: {}, heroes: {} });
+    for (const m of d.modes || []) if (m.key) {
+      const k = keyed(m.key); add(k, m); k.turns += Number(m.turns || 0); k.team += Number(m.heroes || 0);
+      add(k.modes[m.mode] || (k.modes[m.mode] = { fights: 0, wins: 0 }), m);
+    }
+    for (const r of d.heroes || []) if (r.key) { const k = keyed(r.key); add(k.heroes[r.hero] || (k.heroes[r.hero] = { hero: r.hero, fights: 0, wins: 0 }), r); }
     for (const m of d.modes || []) { add(perMode[m.mode] || (perMode[m.mode] = { fights: 0, wins: 0 }), m); add(all, m); }
     for (const r of d.heroes || []) {
       const h = by[r.hero] || (by[r.hero] = { fights: 0, wins: 0, stars: 0, levels: 0, damage: 0, healing: 0, modes: {}, keys: {} });
@@ -677,7 +738,7 @@
     for (const id of Object.keys(partners)) partners[id] = Object.values(partners[id]).sort((a, b) => b.fights - a.fights);
     const ids = Object.keys(by).filter((id) => by[id].fights > 0);
     const rank = (of) => Object.fromEntries(ids.slice().sort((a, b) => of(by[b]) - of(by[a])).map((id, i) => [id, i + 1]));
-    return { all, perMode, by, partners, fielded: ids.length, byFights: rank((h) => h.fights), byDamage: rank((h) => h.damage / h.fights), byHealing: rank((h) => h.healing / h.fights),
+    return { all, perMode, by, byKey, partners, fielded: ids.length, byFights: rank((h) => h.fights), byDamage: rank((h) => h.damage / h.fights), byHealing: rank((h) => h.healing / h.fights),
       owned: d.owned || {}, players: Number(d.players || 0), defense: Object.fromEntries((d.defense || []).map((x) => [x.hero, x])) };
   }
 
@@ -687,15 +748,19 @@
     let data = null, error = "";
     try { data = tally(await V.api("/api/moderation/hero-usage?days=" + days)); } catch (e) { error = (e && e.message) || "no answer"; }
     if (usage.days !== days) return; // other days were asked for meanwhile
-    usage.loading = false; usage.data = data; usage.error = error; friendsOf(); panel();
+    usage.loading = false; usage.data = data; usage.error = error; friendsOf(); resize(); panel();
+    if (error && sizeBy === "usage") V.toast("The game's fights can't be read: " + error, true);
   }
 
-  // The picked hero's most usual partners, for the lines on the map.
+  // The picked hero's most usual partners, or the heroes most used against the picked boss: for the lines on the map.
   function friendsOf() {
     friends = new Map(); friendSects = new Set();
-    if (!pickedHero || !usage.data) return;
-    const list = (usage.data.partners[pickedHero.id] || []).slice(0, 6), top = list.length ? list[0].fights : 1;
-    for (const x of list) { const h = heroById.get(x.other); if (h) { friends.set(h, x.fights / top); friendSects.add(h.sect); } }
+    if (!usage.data) return;
+    let list = [];
+    if (pickedHero) list = (usage.data.partners[pickedHero.id] || []).slice(0, 6).map((x) => [x.other, x.fights]);
+    else if (picked && picked.kind === "boss") list = Object.values((usage.data.byKey[picked.key] || { heroes: {} }).heroes).sort((a, b) => b.fights - a.fights).slice(0, 8).map((x) => [x.hero, x.fights]);
+    const top = list.length ? list[0][1] : 1;
+    for (const [id, n] of list) { const h = heroById.get(id); if (h) { friends.set(h, n / top); friendSects.add(h.sect); } }
   }
 
   function usageOf(h, u) {
@@ -750,16 +815,61 @@
       <p><button data-pick="${esc(h.sect.id)}">Back to ${esc(h.sect.name)}</button> <button data-pick="">All sects</button></p>`;
   }
 
+  // The heroes the chips over the map leave lit.
+  function matchList() {
+    if (!filtering) return "";
+    const list = heroes.filter((h) => h.match).sort((a, b) => (Number(b.c.stars) || 0) - (Number(a.c.stars) || 0) || String(a.c.name).localeCompare(b.c.name));
+    return `<h3>${list.length} hero${list.length === 1 ? "" : "es"} shown <button class="link small" data-clear="1">show all</button></h3>
+      <div class="small">${list.slice(0, 120).map((h) => `<button class="link" data-hero="${esc(h.id)}" style="color:${h.color}">${esc(h.c.name)}</button>`).join(" · ")}${list.length > 120 ? ` <span class="muted">and ${list.length - 120} more</span>` : ""}</div>`;
+  }
+  const bossesOf = (n) => {
+    const list = nodes.filter((x) => x.kind === "boss" && (x.race === n || x.element === n));
+    return list.length ? `<h3>Bosses</h3>${list.map((b) => `<div class="small">${sectLink(b)} <span class="muted">${esc(b.what)}</span></div>`).join("")}` : "";
+  };
+  const grid = (head, rows) => `<table class="lo-table"><tr>${head.map((x) => `<th>${x}</th>`).join("")}</tr>${rows.join("")}</table>`;
+
+  // A boss: the fights against it over the days chosen, and the heroes brought to them.
+  function bossPanel(n) {
+    const u = usage.data, row = u && u.byKey[n.key];
+    let body = "";
+    if (usage.loading) body = `<p class="muted small"><span class="spinner"></span> Counting the game's fights…</p>`;
+    else if (usage.error) body = `<p class="muted small">Its fights can't be read: ${esc(usage.error)}</p>`;
+    else if (u && (!row || !row.fights)) body = `<p class="muted small">No fight against it in these days.</p>`;
+    else if (u) {
+      const rate = row.wins / row.fights;
+      const list = Object.values(row.heroes).filter((x) => x.fights).sort((a, b) => b.fights - a.fights);
+      const best = list.filter((x) => x.fights >= 5).sort((a, b) => b.wins / b.fights - a.wins / a.fights || b.fights - a.fights).slice(0, 5);
+      const who = (x) => (heroById.has(x.hero) ? `<button class="link" data-hero="${esc(x.hero)}" style="color:${heroById.get(x.hero).color}">${esc(heroName(x.hero))}</button>` : esc(x.hero));
+      const won = (x) => { const d = x.wins / x.fights - rate; return `<td class="${d > 0.05 ? "sg-up" : d < -0.05 ? "sg-down" : ""}">${pct(x.wins, x.fights)}</td>`; };
+      const modes = Object.entries(row.modes).filter((m) => m[1].fights).sort((a, b) => b[1].fights - a[1].fights);
+      body = `<dl class="sg-stats"><dt>Fights</dt><dd>${num(row.fights)}</dd><dt>Won</dt><dd>${pct(row.wins, row.fights)}</dd>
+          ${row.wins && row.turns ? `<dt>Turns to win</dt><dd>${avg(row.turns, row.wins, 0)}</dd>` : ""}${row.team ? `<dt>Heroes a team</dt><dd>${avg(row.team, row.fights)}</dd>` : ""}</dl>
+        ${modes.length > 1 ? grid(["Mode", "Fights", "Won"], modes.map(([m, x]) => `<tr><td>${esc(MODES[m] || m)}</td><td>${num(x.fights)}</td><td>${pct(x.wins, x.fights)}</td></tr>`)) : modes.length ? `<p class="muted small">All in ${esc((MODES[modes[0][0]] || modes[0][0]).toLowerCase())}.</p>` : ""}
+        <h3>Used against it</h3>
+        ${grid(["Hero", "Fights", `<span title="of the fights against it, how many the hero fought in">In</span>`, `<span title="green: wins clearly more than the fights against it do overall; red: clearly less">Won</span>`],
+          list.slice(0, 12).map((x) => `<tr><td>${who(x)}</td><td>${num(x.fights)}</td><td>${pct(x.fights, row.fights)}</td>${won(x)}</tr>`))}
+        <p class="muted small">The white lines on the map lead to the eight most used${list.length > 12 ? `; ${list.length - 12} more heroes fought it` : ""}.</p>
+        ${best.length >= 3 ? `<h3>Win most against it</h3>${grid(["Hero", "Fights", "Won"], best.map((x) => `<tr><td>${who(x)}</td><td>${num(x.fights)}</td>${won(x)}</tr>`))}<p class="muted small">Of the heroes with five fights or more.</p>` : ""}`;
+    }
+    const hub = [n.element, n.race].filter(Boolean).map((x) => `<button class="link" data-pick="${esc(x.id)}" style="color:${x.color}">${esc(x.name)}</button>`).join(" · ");
+    return `<h3 style="color:${n.color}">${esc(n.name)}${n.vault ? ` <a class="small" href="#/bosses/${esc(n.vault)}">open the boss</a>` : ""}</h3>
+      <div class="small">Boss <span class="muted">${esc(n.what)}</span>${hub ? " · " + hub : ""}</div>
+      <h3>Fought <select id="sgdays" aria-label="Days">${[1, 7, 30, 90, 180].map((d) => `<option value="${d}"${d === usage.days ? " selected" : ""}>last ${d === 1 ? "day" : d + " days"}</option>`).join("")}</select></h3>
+      ${body}
+      <p class="muted small">Counts of the fights the game server ran, in every mode the boss appears in; test accounts left out.</p>
+      <p><button data-pick="">Back to all sects</button></p>`;
+  }
   function panel() {
     const box = root && root.querySelector("#sgside");
     if (!box) return;
     if (pickedHero) { box.innerHTML = heroPanel(pickedHero); return; }
     const n = picked;
+    if (n && n.kind === "boss") { box.innerHTML = bossPanel(n); return; }
     if (!n) {
       const told = scenes.filter((s) => s.sects.length);
       const pairs = ties.filter((t) => t.kind === "narration").sort((a, b) => b.w - a.w);
-      box.innerHTML = `<h3>The sects</h3>
-        <p class="muted small">${nodes.filter((x) => x.kind === "sect").length} sects, ${heroes.length} heroes. A square is a race, a diamond an element, a ring a sect; the lights circling a sect are its heroes, in their element's colour and bigger with each star: a triangle attacks, a square tanks, a cross supports; solid stands in the front line, a rim with a dot in the centre, a hollow one at the back. Come close to a sect and its heroes are named.</p>
+      box.innerHTML = `${matchList()}<h3>The sects</h3>
+        <p class="muted small">${nodes.filter((x) => x.kind === "sect").length} sects, ${heroes.length} heroes. A square is a race, a diamond an element, a ring a sect, a hexagon a boss; the lights circling a sect are its heroes, in their element's colour and bigger with each star: a triangle attacks, a square tanks, a cross supports; solid stands in the front line, a rim with a dot in the centre, a hollow one at the back. Come close to a sect and its heroes are named.</p>
         <p class="muted small">Drag to look around. The wheel, or two fingers, moves you in and out. <b>W A S D</b> or the arrows fly, <b>Q</b> and <b>E</b> sink and rise; shift-drag slides. Tap a light and you are flown to it. From close by, tap a hero's dot for how it is used in the game.</p>
         <h3>Narration ties</h3>
         ${pairs.length ? pairs.map((t) => `<div class="small">${sectLink(t.a)} — ${sectLink(t.b)} <span class="muted">${t.w} scene${t.w === 1 ? "" : "s"}: ${t.scenes.map(sceneName).join(", ")}</span></div>`).join("")
@@ -793,9 +903,38 @@
     box.innerHTML = `<h3 style="color:${n.color}">${esc(n.name)}</h3>
       <p class="muted small">${n.kind === "race" ? `${members.length} sect${members.length === 1 ? "" : "s"} filed under this race (the Roadmap tab files them).` : `Sects with ${esc(n.name.toLowerCase())} heroes, most first.`}</p>
       ${members.map((m) => `<div class="small">${sectLink(m)}${n.kind === "element" ? ` <span class="muted">${m.mix[n.name.toLowerCase()]} of ${m.list.length}</span>` : ""}</div>`).join("")}
+      ${bossesOf(n)}
       <p><button data-pick="">Back to all sects</button></p>`;
   }
 
+  // ---- size and the chips ----------------------------------------------------------------------------------------------
+
+  // How big each hero's light should be: by its stars, or by how often it is fielded (the square root, so the most
+  // fielded is about five times a hero nobody fields across, not five hundred). The lights grow to it.
+  function resize() {
+    const u = sizeBy === "usage" ? usage.data : null;
+    let top = 1;
+    if (u) for (const id of Object.keys(u.by)) top = Math.max(top, u.by[id].fights);
+    for (const h of heroes) h.want = u ? 0.9 + 4.6 * Math.sqrt(((u.by[h.id] || {}).fights || 0) / top) : h.byStars;
+  }
+  function refilter() {
+    filtering = Object.values(filters).some((g) => g.size);
+    const has = (g, v) => !filters[g].size || filters[g].has(v);
+    for (const n of nodes) n.matches = 0;
+    for (const h of heroes) {
+      h.match = !filtering || (has("element", h.c.element) && has("role", h.role) && has("line", h.line) && has("stars", String(Number(h.c.stars) || 0)));
+      if (h.match) h.sect.matches++;
+    }
+  }
+  function drawFilters() {
+    const box = root && root.querySelector("#sgfilters");
+    if (!box) return;
+    const n = filtering ? heroes.filter((h) => h.match).length : 0;
+    box.innerHTML = `<span class="muted">Show only</span>` + FILTERS.map(([group, values]) => values.map((v) =>
+        `<button class="chip${filters[group].has(v) ? " on" : ""}" data-f="${group}:${v}"${group === "element" ? ` style="color:${ELEMENT_COLOR[v]}"` : ""}>${group === "stars" ? v + "★" : esc(CHIP[v] || v)}</button>`).join("")).join(`<i class="sep"></i>`)
+      + (filtering ? `<span class="muted">${n} hero${n === 1 ? "" : "es"}</span><button class="link" data-clear="1">show all</button>` : "");
+    if (canvas && gl) fit(); // the row may have wrapped onto another line
+  }
   // ---- hands ---------------------------------------------------------------------------------------------------------
 
   function hit(px, py) {
@@ -813,7 +952,7 @@
     let best = null, bd = Infinity;
     for (const h of heroes) {
       const p = h.p;
-      if (!p || p.d > 700) continue;
+      if (!p || p.d > 700 || !h.match) continue;
       const reach = Math.max(10, clamp(h.world * p.k * 1.25, 1, 22) + 6), dx = p.x - px, dy = p.y - py;
       if (dx * dx + dy * dy > reach * reach) continue;
       if (p.d < bd) { bd = p.d; best = h; }
@@ -829,7 +968,10 @@
     pick(s, h);
     if (!usage.data && !usage.loading) loadUsage();
   }
-  function flyTo(n) { journey(n.x, n.y, n.z, n.kind === "sect" ? 260 : 520, 0.55); pick(n); }
+  function flyTo(n) {
+    journey(n.x, n.y, n.z, n.kind === "sect" ? 260 : n.kind === "boss" ? 300 : 520, 0.55); pick(n);
+    if (n.kind === "boss" && !usage.data && !usage.loading) loadUsage();
+  }
   function home() { journey(0, 0, 0, 1250 * Math.max(1, Math.min(1.5, size.h / Math.max(1, size.w))), 0); }
   const slide = (dx, dy) => { const k = cam.far / eye.lens; flight = null; cam.at.x += (-eye.r.x * dx + eye.u.x * dy) * k; cam.at.y += (-eye.r.y * dx + eye.u.y * dy) * k; cam.at.z += (-eye.r.z * dx + eye.u.z * dy) * k; };
   const reach = (k) => { flight = null; cam.far = clamp(cam.far * k, 25, 5000); };
@@ -895,15 +1037,18 @@
         <label class="md-check"><input type="checkbox" data-show="race" checked> Race ties</label>
         <label class="md-check"><input type="checkbox" data-show="element" checked> Element ties</label>
         <label class="md-check"><input type="checkbox" data-show="narration" checked> Narration ties</label>
+        <label class="md-check"><input type="checkbox" data-show="boss" checked> Bosses</label>
         <label class="md-check"><input type="checkbox" id="sgturn" checked> Turning</label>
+        <label class="md-check" title="A hero's light as big as it is fielded often, in place of its stars (over the days chosen in a hero's or a boss's panel)"><input type="checkbox" id="sguse"> Size by usage</label>
         <select id="sglines" aria-label="Constellation: one kind of tie as sharp lines, and nothing else">
           <option value="">All lights</option><option value="race">Constellation: races</option><option value="element">Constellation: elements</option><option value="narration">Constellation: narration</option>
         </select>
-        <input id="sgfind" type="search" placeholder="Find a sect or a hero" aria-label="Find a sect or a hero" list="sgnames">
+        <input id="sgfind" type="search" placeholder="Find a sect, a hero or a boss" aria-label="Find a sect, a hero or a boss" list="sgnames">
         <datalist id="sgnames"></datalist>
         <button id="sghome">Whole map</button>
         <button id="sgsave">Save picture</button>
       </div>
+      <div class="sg-filters" id="sgfilters"></div>
       <div class="sg-body"><div class="sg-stage"><canvas id="sggl" aria-hidden="true"></canvas><canvas id="sgcanvas" tabindex="0" aria-label="The sects in a space you can move through, tied by race, element and narration"></canvas></div><aside id="sgside" class="sg-side"></aside></div>
     </div>`;
     canvas = root.querySelector("#sgcanvas"); ctx = canvas.getContext("2d"); glc = root.querySelector("#sggl");
@@ -911,8 +1056,8 @@
     try { ok = setUp(); } catch (e) { why = e.message; }
     if (!ok) { unmount(); el.innerHTML = `<div class="panel center pad"><h2>The Mindmap can't be drawn here</h2><p class="muted">It needs WebGL, which this browser didn't give it${why ? `: ${esc(why)}` : ""}.</p></div>`; return; }
     cam = { at: { x: 0, y: 0, z: 0 }, yaw: 0.6, pitch: 0.28, far: 2600 }; flight = null; turning = true; lines = ""; clock = 0; dim = 0;
-    fit(); build(state, roadmap, log); home(); panel();
-    root.querySelector("#sgnames").innerHTML = nodes.filter((n) => n.kind === "sect").map((n) => `<option value="${esc(n.name)}">`).join("") + heroes.map((h) => `<option value="${esc(h.c.name)}">`).join("");
+    drawFilters(); fit(); build(state, roadmap, log); home(); panel();
+    root.querySelector("#sgnames").innerHTML = nodes.filter((n) => n.kind === "sect" || n.kind === "boss").map((n) => `<option value="${esc(n.name)}">`).join("") + heroes.map((h) => `<option value="${esc(h.c.name)}">`).join("");
     canvas.addEventListener("pointerdown", down); canvas.addEventListener("pointermove", move);
     canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up);
     canvas.addEventListener("wheel", wheel, { passive: false });
@@ -931,6 +1076,7 @@
       const key = e.target.dataset && e.target.dataset.show;
       if (key) { show[key] = e.target.checked; heat = 1; }
       if (e.target.id === "sgturn") turning = e.target.checked;
+      if (e.target.id === "sguse") { sizeBy = e.target.checked ? "usage" : "stars"; if (e.target.checked && !usage.data && !usage.loading) loadUsage(); else resize(); }
       if (e.target.id === "sglines") lines = e.target.value;
       if (e.target.id === "sgfind") find(e.target.value);
       if (e.target.id === "sgdays") { usage.days = Number(e.target.value) || 7; loadUsage(); }
@@ -938,6 +1084,14 @@
     root.addEventListener("click", (e) => {
       if (e.target.id === "sghome") { home(); pick(null); return; }
       if (e.target.id === "sgsave") { snap = true; return; }
+      const fb = e.target.closest("[data-f]");
+      if (fb) {
+        const [group, v] = fb.dataset.f.split(":");
+        if (!filters[group].delete(v)) filters[group].add(v);
+        refilter(); drawFilters(); if (!picked) panel();
+        return;
+      }
+      if (e.target.closest("[data-clear]")) { for (const g of Object.values(filters)) g.clear(); refilter(); drawFilters(); if (!picked) panel(); return; }
       const hb = e.target.closest("[data-hero]");
       if (hb) { const h = heroById.get(hb.dataset.hero); if (h) pickHero(h); return; }
       const b = e.target.closest("[data-pick]");
@@ -952,9 +1106,9 @@
   function find(text) {
     const q = String(text || "").trim().toLowerCase();
     if (!q) return;
-    const sect = nodes.find((n) => n.kind === "sect" && n.name.toLowerCase() === q) || nodes.find((n) => n.kind === "sect" && n.name.toLowerCase().startsWith(q));
+    const sect = nodes.find((n) => (n.kind === "sect" || n.kind === "boss") && n.name.toLowerCase() === q) || nodes.find((n) => (n.kind === "sect" || n.kind === "boss") && n.name.toLowerCase().startsWith(q));
     const hero = sect ? null : heroes.find((h) => String(h.c.name).toLowerCase() === q) || heroes.find((h) => String(h.c.name).toLowerCase().startsWith(q));
-    if (sect) flyTo(sect); else if (hero) pickHero(hero); else V.toast("No sect or hero by that name.", true);
+    if (sect) flyTo(sect); else if (hero) pickHero(hero); else V.toast("No sect, hero or boss by that name.", true);
   }
 
   function unmount() {
@@ -964,9 +1118,10 @@
     if (gl) { const lose = gl.getExtension("WEBGL_lose_context"); if (lose) lose.loseContext(); }
     raf = 0; resizer = null; keyDown = null; keyUp = null; root = null; canvas = null; ctx = null; glc = null; gl = null; G = null;
     picked = null; hover = null; drag = null; eye = null; flight = null; snap = false; lines = "";
+    filters = { element: new Set(), role: new Set(), line: new Set(), stars: new Set() }; filtering = false; sizeBy = "stars";
     pickedHero = null; hoverHero = null; friends = new Map(); friendSects = new Set(); usage = { days: 7, data: null, error: "", loading: false };
     pointers.clear(); held.clear();
-    show = { race: true, element: true, narration: true };
+    show = { race: true, element: true, narration: true, boss: true };
   }
 
   window.SectMap = { mount, unmount };

@@ -936,6 +936,11 @@ p.clip-stale, .clip-ask { margin: 6px 0 0; }
 .sg-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .sg-bar select { width: auto; flex: none; }
 .sg-bar input[type="search"] { flex: 1 1 160px; min-width: 0; max-width: 280px; }
+.sg-filters { display: flex; flex-wrap: wrap; gap: 5px 6px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.sg-filters .chip { cursor: pointer; font-size: 12px; padding: 2px 8px; border: 1px solid var(--line, rgba(127,127,127,.25)); background: transparent; }
+.sg-filters .chip:not([style]) { color: inherit; }
+.sg-filters .chip.on { border-color: var(--accent, #7c5cff); background: rgba(124, 92, 255, .22); }
+.sg-filters .sep { width: 1px; height: 16px; background: var(--line, rgba(127,127,127,.25)); margin: 0 4px; }
 .sg-body { flex: 1; display: flex; min-height: 0; }
 .sg-stage { flex: 1; min-width: 0; position: relative; background: #07080b; overflow: hidden; }
 .sg-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

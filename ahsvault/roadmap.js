@@ -351,5 +351,5 @@
     pump();
   }
 
-  window.Roadmap = { mount, unmount, knownRace: KNOWN_RACE };
+  window.Roadmap = { mount, unmount, knownRace: KNOWN_RACE, knownBossRace: KNOWN_BOSS_RACE };
 })();
