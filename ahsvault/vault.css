@@ -934,6 +934,7 @@ p.clip-stale, .clip-ask { margin: 6px 0 0; }
 /* Sect map (sectmap.js): a dark field the height of the window, with what a tapped light ties to beside it. */
 .sg { display: flex; flex-direction: column; height: calc(100vh - 52px); min-height: 420px; }
 .sg-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.sg-bar select { width: auto; flex: none; }
 .sg-bar input[type="search"] { flex: 1 1 160px; min-width: 0; max-width: 280px; }
 .sg-body { flex: 1; display: flex; min-height: 0; }
 .sg-stage { flex: 1; min-width: 0; position: relative; background: #07080b; overflow: hidden; }

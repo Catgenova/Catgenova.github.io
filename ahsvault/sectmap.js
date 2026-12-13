@@ -261,7 +261,7 @@
         float z = max(d, ${NEAR.toFixed(1)});
         float off = uBlur * clamp(abs(z - uFocus) / max(uFocus, 60.0) - 0.25, 0.0, 1.6);
         float px = aSize * uLens / z * uDpr * (1.0 + off * 1.5);
-        float a = aColor.a * clamp(760.0 / z, 0.14, 1.0) / (1.0 + off * off * 2.2);
+        float a = aColor.a * clamp(760.0 / z, 0.14, 1.0) / pow(1.0 + off * 1.5, 1.7); // spread wider, so thinner
         if (px < 1.5) { a *= px / 1.5; px = 1.5; }
         if (px > uMax) { a *= uMax / px; px = uMax; }
         gl_PointSize = px; vColor = vec4(aColor.rgb, a); vSoft = max(aSoft, clamp(off, 0.0, 1.0));
@@ -279,7 +279,7 @@
     quadV: `attribute vec2 aP; varying vec2 vUv; void main() { vUv = aP * 0.5 + 0.5; gl_Position = vec4(aP, 0.0, 1.0); }`,
     // What is bright enough to glow.
     brightF: `precision mediump float; uniform sampler2D uTex; varying vec2 vUv;
-      void main() { vec3 c = texture2D(uTex, vUv).rgb; float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(0.16, 0.62, l), 1.0); }`,
+      void main() { vec3 c = texture2D(uTex, vUv).rgb; float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(0.3, 0.9, l), 1.0); }`,
     blurF: `precision mediump float; uniform sampler2D uTex; uniform vec2 uDir; varying vec2 vUv;
       void main() {
         vec3 c = texture2D(uTex, vUv).rgb * 0.227027;
@@ -390,7 +390,7 @@
       pass(G.blur, G.a, G.b, () => gl.uniform2f(G.blur.u.uDir, far / G.a.w, 0));
       pass(G.blur, G.b, G.a, () => gl.uniform2f(G.blur.u.uDir, 0, far / G.a.h));
     }
-    pass(G.mix, G.scene, null, () => { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.a.tex); gl.uniform1i(G.mix.u.uGlow, 1); gl.uniform1f(G.mix.u.uAmount, lines ? 0.7 : 1.25); });
+    pass(G.mix, G.scene, null, () => { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, G.a.tex); gl.uniform1i(G.mix.u.uGlow, 1); gl.uniform1f(G.mix.u.uAmount, lines ? 0.6 : 0.85); });
   }
 
   // ---- drawing -----------------------------------------------------------------------------------------------------
@@ -420,7 +420,7 @@
         for (const s of nodes) if (s.race === race) spread = Math.max(spread, Math.hypot(s.x - cx, s.y - cy, s.z - cz));
         race.haze = { x: cx, y: cy, z: cz, r: spread };
       }
-      for (const c of clouds) { const h = c.race.haze; dot(h.x + c.ox * h.r, h.y + c.oy * h.r, h.z + c.oz * h.r, h.r * 2.6 * c.s, rgb(c.race.color), 0.075 * c.race.on, 1); }
+      for (const c of clouds) { const h = c.race.haze; dot(h.x + c.ox * h.r, h.y + c.oy * h.r, h.z + c.oz * h.r, h.r * 2.6 * c.s, rgb(c.race.color), 0.05 * c.race.on, 1); }
     }
     for (const tie of ties) {
       if (!shown(tie)) continue;
@@ -449,14 +449,14 @@
       const x = h.sect.x + ox * h.cl + tz * h.sl, y = h.sect.y + ty, z = h.sect.z - ox * h.sl + tz * h.cl;
       h.p = place(x, y, z);
       const c = rgb(h.color);
-      dot(x, y, z, h.world * 2.5, c, 0.95 * h.sect.on, 0);
-      dot(x, y, z, h.world * 7, c, 0.2 * h.sect.on, 1);
+      dot(x, y, z, h.world * 2.5, c, 0.85 * h.sect.on, 0);
+      dot(x, y, z, h.world * 6, c, 0.1 * h.sect.on, 1);
     }
     for (const n of nodes) {
       n.p = place(n.x, n.y, n.z);
       const c = rgb(n.color), beat = n.fresh ? 1 + 0.4 * n.fresh * (0.5 + 0.5 * Math.sin(clock * 2.2 + n.x)) : 1;
-      dot(n.x, n.y, n.z, n.r * 8, c, 0.5 * n.on * beat, 1);
-      dot(n.x, n.y, n.z, n.r * 2.2, c, 0.55 * n.on, 1);
+      dot(n.x, n.y, n.z, n.r * 7, c, 0.26 * n.on * beat, 1);
+      dot(n.x, n.y, n.z, n.r * 2, c, 0.4 * n.on, 1);
     }
     paint();
     over();
