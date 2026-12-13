@@ -143,7 +143,7 @@
     for (const b of state.bosses || []) {
       const name = b.name || b.id;
       if (bossList.some((x) => keyOf(x.name) === keyOf(name))) continue;
-      bossList.push({ key: String(b.id || "").toLowerCase(), name, element: "", race: filed[fileKey(b.id)] || bossRace[keyOf(name)] || "", what: "in the Vault's Bosses tab", vault: b.id });
+      bossList.push({ key: String(b.id || "").toLowerCase(), name, element: "", race: filed[fileKey(b.id)] || bossRace[keyOf(name)] || "", what: "boss in the Vault's Bosses tab", vault: b.id });
     }
     for (const b of bossList) {
       const race = races.get(b.race) || null, el = elements.get(b.element) || null, parts = (race ? 1 : 0) + (el ? 1 : 0) || 1;
@@ -853,7 +853,7 @@
     }
     const hub = [n.element, n.race].filter(Boolean).map((x) => `<button class="link" data-pick="${esc(x.id)}" style="color:${x.color}">${esc(x.name)}</button>`).join(" · ");
     return `<h3 style="color:${n.color}">${esc(n.name)}${n.vault ? ` <a class="small" href="#/bosses/${esc(n.vault)}">open the boss</a>` : ""}</h3>
-      <div class="small">Boss <span class="muted">${esc(n.what)}</span>${hub ? " · " + hub : ""}</div>
+      <div class="small">${esc(n.what[0].toUpperCase() + n.what.slice(1))}${hub ? " · " + hub : ""}</div>
       <h3>Fought <select id="sgdays" aria-label="Days">${[1, 7, 30, 90, 180].map((d) => `<option value="${d}"${d === usage.days ? " selected" : ""}>last ${d === 1 ? "day" : d + " days"}</option>`).join("")}</select></h3>
       ${body}
       <p class="muted small">Counts of the fights the game server ran, in every mode the boss appears in; test accounts left out.</p>
