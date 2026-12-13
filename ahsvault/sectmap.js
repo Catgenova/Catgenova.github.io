@@ -2,7 +2,7 @@
 // A sect is pulled toward the race it is filed under (the Roadmap's races) and toward the elements its heroes are, and
 // a white arc joins two sects whenever heroes of both stand or speak in the same narration scene. Each sect's heroes
 // circle it, coloured by element, bigger with each star, and shaped by role (a triangle attacks, a square tanks, a
-// cross supports). A sect something was changed for in the last week (the
+// cross supports; solid in the front line, a ring with a dot in the centre, hollow at the back). A sect something was changed for in the last week (the
 // Sitelog) sends out rings. Nothing is stored: the map is drawn from the characters, the Roadmap's races, the
 // Narration tab and the Sitelog as they are when the page opens. A hero's dot can be picked too (from close by, from
 // its sect's list, or by name): the side panel then says how the hero is used in the game, from the same counts as the
@@ -35,8 +35,13 @@
   const WHITE = "#ffffff", MOTE = [0.67, 0.71, 0.82];
   // A hero's dot is shaped by what it does (the last word of its class: "backline attack"): the shader's number for
   // each shape, and how much bigger to draw it so it weighs the same as a round one. No class yet: round.
-  const SHAPES = { attack: [1, 1.45], tank: [2, 1.1], support: [3, 1.3] }, ROUND = [0, 1];
-  const shapeOf = (c) => SHAPES[String(c.class || "").trim().split(/\s+/).pop().toLowerCase()] || ROUND;
+  // Where it stands is the first word, and is how the shape is filled: solid in front, a ring with a dot in the
+  // centre, hollow at the back. The shader gets both as one number: the shape, plus four for each line back.
+  const SHAPES = { attack: [1, 1.45], tank: [2, 1.1], support: [3, 1.3] }, ROUND = [0, 1], LINES = { frontline: 0, center: 1, backline: 2 };
+  const shapeOf = (c) => {
+    const words = String(c.class || "").trim().toLowerCase().split(/\s+/), shape = SHAPES[words[words.length - 1]] || ROUND;
+    return [shape[0] + 4 * (LINES[words[0]] || 0), shape[1]];
+  };
 
   let V, root = null, canvas = null, ctx = null, glc = null, gl = null, G = null, raf = 0, resizer = null, keyDown = null, keyUp = null;
   let nodes = [], ties = [], heroes = [], dust = [], stars = [], clouds = [], scenes = [], changes = [];
@@ -267,7 +272,7 @@
     // A light: a disc with a firm edge, or a glow that falls away. One that is not where the eye is looking is spread
     // wider and thinner, which is what reads as depth.
     pointV: `attribute vec3 aPos; attribute float aSize; attribute vec4 aColor; attribute float aSoft; attribute float aShape;
-      uniform float uDpr, uFocus, uBlur, uMax; varying vec4 vColor; varying float vSoft; varying float vShape; ${EYE}
+      uniform float uDpr, uFocus, uBlur, uMax; varying vec4 vColor; varying float vSoft; varying float vShape; varying float vPx; ${EYE}
       void main() {
         float d; gl_Position = seen(aPos, d);
         float z = max(d, ${NEAR.toFixed(1)});
@@ -276,19 +281,27 @@
         float a = aColor.a * clamp(760.0 / z, 0.14, 1.0) / pow(1.0 + off * 1.5, 1.7); // spread wider, so thinner
         if (px < 1.5) { a *= px / 1.5; px = 1.5; }
         if (px > uMax) { a *= uMax / px; px = uMax; }
-        gl_PointSize = px; vColor = vec4(aColor.rgb, a); vSoft = max(aSoft, clamp(off, 0.0, 1.0)); vShape = aShape;
+        gl_PointSize = px; vColor = vec4(aColor.rgb, a); vSoft = max(aSoft, clamp(off, 0.0, 1.0)); vShape = aShape; vPx = px;
       }`,
     // `r` is how far out a spot is, 0 at the middle and 1 at the edge of the shape: round, a triangle point up, a
-    // square, or a cross.
-    pointF: `precision mediump float; varying vec4 vColor; varying float vSoft; varying float vShape;
+    // square, or a cross. The line it stands in is the filling: all of it, a rim with a dot in the middle, or the rim
+    // alone (with a little light left inside, so it still reads as one body). Too small to show a rim, it is solid.
+    pointF: `precision mediump float; varying vec4 vColor; varying float vSoft; varying float vShape; varying float vPx;
       void main() {
         vec2 q = gl_PointCoord * 2.0 - 1.0; vec2 p = abs(q);
+        float line = floor(vShape / 4.0 + 0.01), kind = vShape - line * 4.0;
         float r = length(q);
-        if (vShape > 2.5) r = min(max(p.x / 0.36, p.y / 0.96), max(p.y / 0.36, p.x / 0.96));
-        else if (vShape > 1.5) r = max(p.x, p.y) / 0.84;
-        else if (vShape > 0.5) { float t = q.y - 0.15; r = max(t, 0.866 * p.x - 0.5 * t) / 0.55; }
+        if (kind > 2.5) r = min(max(p.x / 0.36, p.y / 0.96), max(p.y / 0.36, p.x / 0.96));
+        else if (kind > 1.5) r = max(p.x, p.y) / 0.84;
+        else if (kind > 0.5) { float t = q.y - 0.15; r = max(t, 0.866 * p.x - 0.5 * t) / 0.55; }
         if (r > 1.0) discard;
-        float m = mix(1.0 - smoothstep(0.72, 1.0, r), (1.0 - r) * (1.0 - r), vSoft);
+        float body = 1.0;
+        if (line > 0.5) {
+          body = max(0.16, smoothstep(0.5, 0.6, r));
+          if (line < 1.5) body = max(body, 1.0 - smoothstep(0.24, 0.34, r));
+          body = mix(1.0, body, clamp((vPx - 7.0) / 5.0, 0.0, 1.0));
+        }
+        float m = mix((1.0 - smoothstep(0.8, 1.0, r)) * body, (1.0 - r) * (1.0 - r), vSoft);
         gl_FragColor = vec4(vColor.rgb * vColor.a * m, 1.0);
       }`,
     lineV: `attribute vec3 aPos; attribute vec4 aColor; varying vec4 vColor; ${EYE}
@@ -746,7 +759,7 @@
       const told = scenes.filter((s) => s.sects.length);
       const pairs = ties.filter((t) => t.kind === "narration").sort((a, b) => b.w - a.w);
       box.innerHTML = `<h3>The sects</h3>
-        <p class="muted small">${nodes.filter((x) => x.kind === "sect").length} sects, ${heroes.length} heroes. A square is a race, a diamond an element, a ring a sect; the lights circling a sect are its heroes, in their element's colour and bigger with each star: a triangle attacks, a square tanks, a cross supports. Come close to a sect and its heroes are named.</p>
+        <p class="muted small">${nodes.filter((x) => x.kind === "sect").length} sects, ${heroes.length} heroes. A square is a race, a diamond an element, a ring a sect; the lights circling a sect are its heroes, in their element's colour and bigger with each star: a triangle attacks, a square tanks, a cross supports; solid stands in the front line, a rim with a dot in the centre, a hollow one at the back. Come close to a sect and its heroes are named.</p>
         <p class="muted small">Drag to look around. The wheel, or two fingers, moves you in and out. <b>W A S D</b> or the arrows fly, <b>Q</b> and <b>E</b> sink and rise; shift-drag slides. Tap a light and you are flown to it. From close by, tap a hero's dot for how it is used in the game.</p>
         <h3>Narration ties</h3>
         ${pairs.length ? pairs.map((t) => `<div class="small">${sectLink(t.a)} — ${sectLink(t.b)} <span class="muted">${t.w} scene${t.w === 1 ? "" : "s"}: ${t.scenes.map(sceneName).join(", ")}</span></div>`).join("")
