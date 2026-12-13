@@ -173,7 +173,9 @@ Without it the tab says "Worker setting AHS_MODERATION_KEY is missing".
 (once round in about nine minutes; the Turning box stops it, and it stays still for anyone who asks their device for
 less motion). The races stand on a ball, the elements on a small one inside it; a sect is pulled toward the race it
 is filed under (the Roadmap's races, with the web game's three built in) and toward the elements its heroes are, and
-its heroes circle it in their element's colour, a dot bigger with each star, and are named once the eye is close. Two sects get a white arc when heroes of both stand or speak in the
+its heroes circle it in their element's colour, bigger with each star and shaped by role (the last word of the
+class: a triangle attacks, a square tanks, a cross supports, round when no class is set), and are named once the eye
+is close. Names keep their side and glide or fade to a new place rather than jump. Two sects get a white arc when heroes of both stand or speak in the
 same Narration scene (a scene's slots and its lines' speakers, matched to heroes by name). Ties are arcs with motes
 streaming along them, each race's sects sit in a haze of its colour, and a sect sends out rings when the Sitelog has a
 change from the last seven days for it: one of its heroes (Characters, Art, Skills), its own page, or a scene its

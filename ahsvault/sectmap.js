@@ -1,7 +1,8 @@
 // AH Vault mindmap: every sect as a light in a dark space you can move through, the whole of it turning very slowly.
 // A sect is pulled toward the race it is filed under (the Roadmap's races) and toward the elements its heroes are, and
 // a white arc joins two sects whenever heroes of both stand or speak in the same narration scene. Each sect's heroes
-// circle it, coloured by element and bigger with each star. A sect something was changed for in the last week (the
+// circle it, coloured by element, bigger with each star, and shaped by role (a triangle attacks, a square tanks, a
+// cross supports). A sect something was changed for in the last week (the
 // Sitelog) sends out rings. Nothing is stored: the map is drawn from the characters, the Roadmap's races, the
 // Narration tab and the Sitelog as they are when the page opens. A hero's dot can be picked too (from close by, from
 // its sect's list, or by name): the side panel then says how the hero is used in the game, from the same counts as the
@@ -32,11 +33,15 @@
   const rgbOf = {};
   const rgb = (hex) => rgbOf[hex] || (rgbOf[hex] = [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255]);
   const WHITE = "#ffffff", MOTE = [0.67, 0.71, 0.82];
+  // A hero's dot is shaped by what it does (the last word of its class: "backline attack"): the shader's number for
+  // each shape, and how much bigger to draw it so it weighs the same as a round one. No class yet: round.
+  const SHAPES = { attack: [1, 1.45], tank: [2, 1.1], support: [3, 1.3] }, ROUND = [0, 1];
+  const shapeOf = (c) => SHAPES[String(c.class || "").trim().split(/\s+/).pop().toLowerCase()] || ROUND;
 
   let V, root = null, canvas = null, ctx = null, glc = null, gl = null, G = null, raf = 0, resizer = null, keyDown = null, keyUp = null;
   let nodes = [], ties = [], heroes = [], dust = [], stars = [], clouds = [], scenes = [], changes = [];
   let show = { race: true, element: true, narration: true }, turning = true, lines = "", snap = false;
-  let size = { w: 0, h: 0 }, heat = 1, picked = null, hover = null, t0 = 0, clock = 0, dim = 0;
+  let size = { w: 0, h: 0 }, heat = 1, picked = null, hover = null, t0 = 0, clock = 0, dim = 0, frame = 0;
   // The eye looks at `at` from `far` away, round it by `yaw` and above it by `pitch`. `flight` is a journey under way.
   let cam = { at: { x: 0, y: 0, z: 0 }, yaw: 0.6, pitch: 0.28, far: 1250 }, flight = null;
   let eye = null; // this frame's eye: position, the three directions, and the lens
@@ -97,7 +102,7 @@
         // about three times a one-star across.
         const tilt = Math.random() * Math.PI, lean = Math.random() * Math.PI * 2;
         heroes.push({ id: String(c.id || ""), sect: n, c, color: ELEMENT_COLOR[c.element] || "#b9bdc6", orbit: 20 + (i % 3) * 7 + (Number(c.stars) || 1), angle: (i / s.heroes.length) * Math.PI * 2,
-          speed: 0.12 + (i % 4) * 0.035, ct: Math.cos(tilt), st: Math.sin(tilt), cl: Math.cos(lean), sl: Math.sin(lean), world: 0.5 + (Number(c.stars) || 1) * 0.8 });
+          speed: 0.12 + (i % 4) * 0.035, ct: Math.cos(tilt), st: Math.sin(tilt), cl: Math.cos(lean), sl: Math.sin(lean), world: 0.5 + (Number(c.stars) || 1) * 0.8, shape: shapeOf(c) });
       });
     }
     for (const n of nodes) { if (n.kind !== "sect") { n.x = n.ax; n.y = n.ay; n.z = n.az; } n.vx = 0; n.vy = 0; n.vz = 0; }
@@ -261,8 +266,8 @@
   const SHADERS = {
     // A light: a disc with a firm edge, or a glow that falls away. One that is not where the eye is looking is spread
     // wider and thinner, which is what reads as depth.
-    pointV: `attribute vec3 aPos; attribute float aSize; attribute vec4 aColor; attribute float aSoft;
-      uniform float uDpr, uFocus, uBlur, uMax; varying vec4 vColor; varying float vSoft; ${EYE}
+    pointV: `attribute vec3 aPos; attribute float aSize; attribute vec4 aColor; attribute float aSoft; attribute float aShape;
+      uniform float uDpr, uFocus, uBlur, uMax; varying vec4 vColor; varying float vSoft; varying float vShape; ${EYE}
       void main() {
         float d; gl_Position = seen(aPos, d);
         float z = max(d, ${NEAR.toFixed(1)});
@@ -271,11 +276,17 @@
         float a = aColor.a * clamp(760.0 / z, 0.14, 1.0) / pow(1.0 + off * 1.5, 1.7); // spread wider, so thinner
         if (px < 1.5) { a *= px / 1.5; px = 1.5; }
         if (px > uMax) { a *= uMax / px; px = uMax; }
-        gl_PointSize = px; vColor = vec4(aColor.rgb, a); vSoft = max(aSoft, clamp(off, 0.0, 1.0));
+        gl_PointSize = px; vColor = vec4(aColor.rgb, a); vSoft = max(aSoft, clamp(off, 0.0, 1.0)); vShape = aShape;
       }`,
-    pointF: `precision mediump float; varying vec4 vColor; varying float vSoft;
+    // `r` is how far out a spot is, 0 at the middle and 1 at the edge of the shape: round, a triangle point up, a
+    // square, or a cross.
+    pointF: `precision mediump float; varying vec4 vColor; varying float vSoft; varying float vShape;
       void main() {
-        float r = length(gl_PointCoord * 2.0 - 1.0);
+        vec2 q = gl_PointCoord * 2.0 - 1.0; vec2 p = abs(q);
+        float r = length(q);
+        if (vShape > 2.5) r = min(max(p.x / 0.36, p.y / 0.96), max(p.y / 0.36, p.x / 0.96));
+        else if (vShape > 1.5) r = max(p.x, p.y) / 0.84;
+        else if (vShape > 0.5) { float t = q.y - 0.15; r = max(t, 0.866 * p.x - 0.5 * t) / 0.55; }
         if (r > 1.0) discard;
         float m = mix(1.0 - smoothstep(0.72, 1.0, r), (1.0 - r) * (1.0 - r), vSoft);
         gl_FragColor = vec4(vColor.rgb * vColor.a * m, 1.0);
@@ -329,7 +340,7 @@
     if (!gl) return false;
     G = { point: program(SHADERS.pointV, SHADERS.pointF), line: program(SHADERS.lineV, SHADERS.lineF), bright: program(SHADERS.quadV, SHADERS.brightF),
       blur: program(SHADERS.quadV, SHADERS.blurF), mix: program(SHADERS.quadV, SHADERS.mixF), points: gl.createBuffer(), lines: gl.createBuffer(), quad: gl.createBuffer(),
-      pv: new Float32Array(9 * 8192), lv: new Float32Array(7 * 16384), pn: 0, ln: 0, max: Math.min(1024, gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1] || 64), scene: null, a: null, b: null };
+      pv: new Float32Array(10 * 8192), lv: new Float32Array(7 * 16384), pn: 0, ln: 0, max: Math.min(1024, gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1] || 64), scene: null, a: null, b: null };
     gl.bindBuffer(gl.ARRAY_BUFFER, G.quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     gl.disable(gl.DEPTH_TEST);
     return true;
@@ -341,11 +352,11 @@
     G.scene = target(w, h); G.a = target(qw, qh); G.b = target(qw, qh);
   }
   // One light into the batch: where, how far across in the space's own units, its colour and strength, soft or firm.
-  function dot(x, y, z, across, c, a, soft) {
+  function dot(x, y, z, across, c, a, soft, shape) {
     if (a <= 0.003) return;
-    if ((G.pn + 1) * 9 > G.pv.length) { const more = new Float32Array(G.pv.length * 2); more.set(G.pv); G.pv = more; }
-    const v = G.pv, i = G.pn++ * 9;
-    v[i] = x; v[i + 1] = y; v[i + 2] = z; v[i + 3] = across; v[i + 4] = c[0]; v[i + 5] = c[1]; v[i + 6] = c[2]; v[i + 7] = a; v[i + 8] = soft;
+    if ((G.pn + 1) * 10 > G.pv.length) { const more = new Float32Array(G.pv.length * 2); more.set(G.pv); G.pv = more; }
+    const v = G.pv, i = G.pn++ * 10;
+    v[i] = x; v[i + 1] = y; v[i + 2] = z; v[i + 3] = across; v[i + 4] = c[0]; v[i + 5] = c[1]; v[i + 6] = c[2]; v[i + 7] = a; v[i + 8] = soft; v[i + 9] = shape || 0;
   }
   function seg(x, y, z, c, a) {
     if ((G.ln + 1) * 7 > G.lv.length) { const more = new Float32Array(G.lv.length * 2); more.set(G.lv); G.lv = more; }
@@ -383,11 +394,12 @@
     if (G.pn) {
       const p = G.point; gl.useProgram(p.p); eyeTo(p);
       gl.uniform1f(p.u.uDpr, dpr); gl.uniform1f(p.u.uFocus, cam.far); gl.uniform1f(p.u.uBlur, lines ? 0 : 1); gl.uniform1f(p.u.uMax, G.max);
-      gl.bindBuffer(gl.ARRAY_BUFFER, G.points); gl.bufferData(gl.ARRAY_BUFFER, G.pv.subarray(0, G.pn * 9), gl.DYNAMIC_DRAW);
-      gl.enableVertexAttribArray(p.a.aPos); gl.vertexAttribPointer(p.a.aPos, 3, gl.FLOAT, false, 36, 0);
-      gl.enableVertexAttribArray(p.a.aSize); gl.vertexAttribPointer(p.a.aSize, 1, gl.FLOAT, false, 36, 12);
-      gl.enableVertexAttribArray(p.a.aColor); gl.vertexAttribPointer(p.a.aColor, 4, gl.FLOAT, false, 36, 16);
-      gl.enableVertexAttribArray(p.a.aSoft); gl.vertexAttribPointer(p.a.aSoft, 1, gl.FLOAT, false, 36, 32);
+      gl.bindBuffer(gl.ARRAY_BUFFER, G.points); gl.bufferData(gl.ARRAY_BUFFER, G.pv.subarray(0, G.pn * 10), gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(p.a.aPos); gl.vertexAttribPointer(p.a.aPos, 3, gl.FLOAT, false, 40, 0);
+      gl.enableVertexAttribArray(p.a.aSize); gl.vertexAttribPointer(p.a.aSize, 1, gl.FLOAT, false, 40, 12);
+      gl.enableVertexAttribArray(p.a.aColor); gl.vertexAttribPointer(p.a.aColor, 4, gl.FLOAT, false, 40, 16);
+      gl.enableVertexAttribArray(p.a.aSoft); gl.vertexAttribPointer(p.a.aSoft, 1, gl.FLOAT, false, 40, 32);
+      gl.enableVertexAttribArray(p.a.aShape); gl.vertexAttribPointer(p.a.aShape, 1, gl.FLOAT, false, 40, 36);
       gl.drawArrays(gl.POINTS, 0, G.pn);
     }
     gl.disable(gl.BLEND);
@@ -457,7 +469,7 @@
       h.p = place(x, y, z);
       // With a hero picked, it and its partners stay bright and the rest step back.
       const c = rgb(h.color), on = h === pickedHero || friends.has(h) ? 1 : pickedHero ? h.sect.on * mix(1, 0.45, dim) : h.sect.on;
-      dot(x, y, z, h.world * 2.5, c, 0.85 * on, 0);
+      dot(x, y, z, h.world * 2.5 * h.shape[1], c, 0.85 * on, 0, h.shape[0]);
       dot(x, y, z, h.world * 6, c, (h === pickedHero ? 0.35 : 0.1) * on, 1);
     }
     for (const n of nodes) {
@@ -467,14 +479,16 @@
       dot(n.x, n.y, n.z, n.r * 2, c, 0.4 * n.on, 1);
     }
     paint();
-    over();
+    over(dt);
     if (snap) { snap = false; save(); }
     raf = requestAnimationFrame(draw);
   }
 
   // Over the lights, on a plain canvas: each light's outline, the rings of a sect that was changed lately, the sharp
   // lines of a constellation, and the names.
-  function over() {
+  function over(dt) {
+    // Names glide to where they belong rather than jump there, and keep the side and the place they had.
+    const glide = 1 - Math.exp(-dt * 9), last = frame++;
     ctx.setTransform(devicePixelRatio || 1, 0, 0, devicePixelRatio || 1, 0, 0);
     ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
     ctx.clearRect(0, 0, size.w, size.h);
@@ -529,7 +543,16 @@
       if (n.kind === "sect" && !lines && n.p.d > 1500 && n !== picked && n !== hover) continue;
       const { x, y } = n.p;
       if (x < -80 || x > size.w + 80 || y < -40 || y > size.h + 40) continue;
-      const right = x >= size.w / 2, up = y < size.h / 2, r = clamp(n.r * n.p.k, 4, 40);
+      // Which side its name is on: kept until the light is well across the middle of the view, so one at the middle
+      // (the one picked) doesn't have its name thrown from side to side as the space turns.
+      const seen = n.named === last;
+      if (!seen) { n.right = x >= size.w / 2; n.up = y < size.h / 2; }
+      else {
+        if (n.right ? x < size.w / 2 - 70 : x > size.w / 2 + 70) n.right = !n.right;
+        if (n.up ? y > size.h / 2 + 70 : y < size.h / 2 - 70) n.up = !n.up;
+      }
+      n.named = frame;
+      const right = n.right, up = n.up, r = clamp(n.r * n.p.k, 4, 40);
       const lead = r + 10, ex = x + (right ? lead : -lead);
       const label = n.kind === "sect" ? n.name : n.name.toUpperCase(), px = (n.kind === "sect" ? clamp(11 * Math.sqrt(n.p.k * 1.3), 10, 18) : clamp(13 * Math.sqrt(n.p.k * 1.3), 12, 22)) * big;
       ctx.font = (n.kind === "sect" ? "600 " : "700 ") + px.toFixed(1) + "px " + FONT;
@@ -537,35 +560,53 @@
       let ey = y + (up ? -lead : lead);
       for (let tries = 0; tries < 6 && taken.some((t) => x0 < t.x + t.w && x0 + wide > t.x && Math.abs(ey - t.y) < px + 3); tries++) ey += up ? -(px + 3) : px + 3;
       taken.push({ x: x0, y: ey, w: wide });
+      // Where the name is drawn: on its way to that place, from where it was a frame ago.
+      n.lx = seen ? n.lx + (x0 - x - n.lx) * glide : x0 - x; n.ly = seen ? n.ly + (ey - y - n.ly) * glide : ey - y;
+      const bx = x + n.lx, by = y + n.ly, onRight = bx + wide / 2 >= x, edge = onRight ? bx : bx + wide;
       ctx.globalAlpha = 0.7 * n.on * haze; ctx.strokeStyle = "#8d929b"; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(x + (right ? r * 0.6 : -r * 0.6), y + (up ? -r * 0.6 : r * 0.6)); ctx.lineTo(ex, ey); ctx.lineTo(ex + (right ? 10 : -10), ey); ctx.stroke();
-      ctx.textAlign = right ? "left" : "right";
+      ctx.beginPath(); ctx.moveTo(x + (onRight ? r * 0.6 : -r * 0.6), y + (by < y ? -r * 0.6 : r * 0.6)); ctx.lineTo(edge, by); ctx.lineTo(edge + (onRight ? 10 : -10), by); ctx.stroke();
+      ctx.textAlign = "left";
       ctx.globalAlpha = n.on * Math.max(haze, n === picked || n === hover || lines ? 1 : 0.35);
       ctx.fillStyle = n.kind === "sect" ? "#e4e6ea" : n.color;
-      ctx.fillText(label, ex + (right ? 14 : -14), ey);
+      ctx.fillText(label, bx + (onRight ? 14 : 12), by);
       if (n.kind === "sect" && (n === picked || n === hover || n.p.d < 520)) {
         ctx.font = (px * 0.82).toFixed(1) + "px " + FONT; ctx.fillStyle = n.race.color; ctx.globalAlpha = 0.85 * n.on * haze;
-        ctx.fillText(n.race.name, ex + (right ? 14 : -14), ey + px + 1);
+        ctx.fillText(n.race.name, bx + (onRight ? 14 : 12), by + px + 1);
       }
     }
     // Close to a sect, its heroes are named: fading in as you come near, and stepping round names already there.
     ctx.textAlign = "left";
     const marked = (h) => h === pickedHero || h === hoverHero || friends.has(h);
+    // A hero named a frame ago keeps its place before others are fitted in, and a name comes and goes by fading, so
+    // heroes passing one another don't make their names blink.
     const nameOf = (h, sure) => {
       const p = h.p;
-      if (!p || (!sure && p.d > NAMES_FROM) || p.x < -60 || p.x > size.w + 60 || p.y < -20 || p.y > size.h + 20) return;
-      const px = clamp(10 * Math.sqrt(p.k), sure ? 11 : 10, 15), label = String(h.c.name || "");
-      ctx.font = (sure ? "700 " : "500 ") + px.toFixed(1) + "px " + FONT;
-      const wide = ctx.measureText(label).width + 8, x0 = p.x + clamp(h.world * p.k * 1.25, 1, 22) + (h === pickedHero ? 10 : 5);
-      if (!sure && taken.some((t) => x0 < t.x + t.w && x0 + wide > t.x && Math.abs(p.y - t.y) < px + 1)) return;
-      taken.push({ x: x0, y: p.y, w: wide });
-      ctx.globalAlpha = sure ? 1 : clamp((NAMES_FROM - p.d) / 110, 0, 1) * h.sect.on;
+      let ok = !!p && (sure || p.d <= NAMES_FROM) && p.x > -60 && p.x < size.w + 60 && p.y > -20 && p.y < size.h + 20, px = 0, x0 = 0;
+      const label = String(h.c.name || "");
+      if (p) {
+        px = clamp(10 * Math.sqrt(p.k), sure ? 11 : 10, 15);
+        ctx.font = (sure ? "700 " : "500 ") + px.toFixed(1) + "px " + FONT;
+        x0 = p.x + clamp(h.world * p.k * 1.25, 1, 22) + (h === pickedHero ? 10 : 5);
+      }
+      if (ok) {
+        const wide = ctx.measureText(label).width + 8;
+        if (!sure && taken.some((t) => x0 < t.x + t.w && x0 + wide > t.x && Math.abs(p.y - t.y) < px + 1)) ok = false;
+        else taken.push({ x: x0, y: p.y, w: wide });
+      }
+      const want = !ok ? 0 : sure ? 1 : clamp((NAMES_FROM - p.d) / 110, 0, 1) * h.sect.on;
+      h.na = p ? (h.na || 0) + (want - (h.na || 0)) * glide : 0;
+      h.named = ok ? frame : 0;
+      if (!p || h.na < 0.02) return;
+      ctx.globalAlpha = h.na;
       ctx.fillStyle = "#07080b"; ctx.fillText(label, x0 + 1, p.y + 1);
       ctx.fillStyle = h === pickedHero ? WHITE : h.color; ctx.fillText(label, x0, p.y);
     };
-    // The hero picked, its partners and the one under the pointer are named from any distance, and first.
+    // The hero picked, its partners and the one under the pointer are named from any distance, and first; then those
+    // named a frame ago; then the rest.
+    for (const h of heroes) h.kept = h.named === last;
     for (const h of heroes) if (marked(h)) nameOf(h, true);
-    for (const h of heroes) if (!marked(h)) nameOf(h, false);
+    for (const h of heroes) if (!marked(h) && h.kept) nameOf(h, false);
+    for (const h of heroes) if (!marked(h) && !h.kept) nameOf(h, false);
     ctx.globalAlpha = 1;
   }
 
@@ -705,7 +746,7 @@
       const told = scenes.filter((s) => s.sects.length);
       const pairs = ties.filter((t) => t.kind === "narration").sort((a, b) => b.w - a.w);
       box.innerHTML = `<h3>The sects</h3>
-        <p class="muted small">${nodes.filter((x) => x.kind === "sect").length} sects, ${heroes.length} heroes. A square is a race, a diamond an element, a ring a sect; the dots circling a sect are its heroes, in their element's colour and bigger with each star. Come close to a sect and its heroes are named.</p>
+        <p class="muted small">${nodes.filter((x) => x.kind === "sect").length} sects, ${heroes.length} heroes. A square is a race, a diamond an element, a ring a sect; the lights circling a sect are its heroes, in their element's colour and bigger with each star: a triangle attacks, a square tanks, a cross supports. Come close to a sect and its heroes are named.</p>
         <p class="muted small">Drag to look around. The wheel, or two fingers, moves you in and out. <b>W A S D</b> or the arrows fly, <b>Q</b> and <b>E</b> sink and rise; shift-drag slides. Tap a light and you are flown to it. From close by, tap a hero's dot for how it is used in the game.</p>
         <h3>Narration ties</h3>
         ${pairs.length ? pairs.map((t) => `<div class="small">${sectLink(t.a)} — ${sectLink(t.b)} <span class="muted">${t.w} scene${t.w === 1 ? "" : "s"}: ${t.scenes.map(sceneName).join(", ")}</span></div>`).join("")
