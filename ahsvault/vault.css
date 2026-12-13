@@ -950,6 +950,9 @@ p.clip-stale, .clip-ask { margin: 6px 0 0; }
 .sg-down { color: #e07a6a; font-weight: 600; }
 .sg-side h3 select { float: right; width: auto; font-size: 11px; font-weight: 400; padding: 1px 4px; }
 .sg-side .lo-table { font-size: 11px; }
+.sg-side .lo-table th, .sg-side .lo-table td:not(:first-child) { white-space: nowrap; }
+.sg-side .lo-table th { letter-spacing: 0; }
+.sg-stats dd .muted { margin-left: 4px; }
 .sg-side .hu-modes .chip { cursor: default; }
 .sg-mix { display: flex; height: 20px; margin: 8px 0; border-radius: var(--radius); overflow: hidden; font-size: 10px; line-height: 20px; color: #111; text-align: center; white-space: nowrap; }
 @media (max-width: 760px) {
