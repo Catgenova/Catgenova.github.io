@@ -1123,8 +1123,23 @@
   }
 
   // ---------------------------------------------------------------- inline editing
-  function dbl(e) {
+  // The item a double-click landed on. A press captures the pointer for the viewport (start), and the browser then
+  // names the viewport as the target of the click and double-click that follow, not the item: so look under the
+  // pointer, past the selection handles drawn over a selected item.
+  function idUnder(e) {
     const { id } = targetOf(e);
+    if (id) return id;
+    for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+      if (!vp.contains(el) || svgOver.contains(el)) continue;
+      const hit = el.closest("[data-id]");
+      if (hit) return hit.dataset.id;
+    }
+    return "";
+  }
+
+  function dbl(e) {
+    if (e.target.closest && e.target.closest(".sm-editor, .sm-zoom, .sm-mini, .sm-help, .sm-empty")) return;
+    const id = idUnder(e);
     if (!id) return;
     const n = G.nodes.get(id);
     if (n && n.kind === "stage") { // jump into the narration
