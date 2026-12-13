@@ -13,6 +13,7 @@
   const RACE_COLORS = ["#ff7a90", "#5fd0c8", "#f0a35a", "#8fb4ff", "#c9e06a", "#e58cf0", "#6fe0a0", "#ffd36b", "#9aa7ff", "#f08a6a", "#7fd4f0", "#d0b090"];
   const NO_RACE = "No race yet";
   const R = 520;            // the races stand on a ball this big; the elements on a small one inside it
+  const NAMES_FROM = 430;   // a hero this near the eye is named
   const TURN = 0.035;       // radians a second: once round in about three minutes
   const FONT = "\"IBM Plex Mono\", ui-monospace, Menlo, monospace";
   const keyOf = (s) => String(s || "").toLowerCase().replace(/[^a-z]/g, "");
@@ -247,9 +248,12 @@
       // A ring in the flat, tipped over by `tilt`, then swung round by `lean`.
       const ox = Math.cos(h.angle) * h.orbit, oz = Math.sin(h.angle) * h.orbit, ty = -oz * h.st, tz = oz * h.ct;
       const p = place(h.sect.x + ox * h.cl + tz * h.sl, h.sect.y + ty, h.sect.z - ox * h.sl + tz * h.cl);
+      h.p = p;
       if (!p) continue;
+      // A hero's dot grows with its stars: a five-star is about three times a one-star across.
+      h.size = clamp((0.5 + (Number(h.c.stars) || 1) * 0.8) * p.k * 1.25, 1, 22);
       ctx.globalAlpha = (near(h.sect) ? 0.95 : 0.15) * fog(p.d); ctx.fillStyle = h.color;
-      ctx.beginPath(); ctx.arc(p.x, p.y, clamp((1.2 + (Number(h.c.stars) || 1) * 0.35) * p.k * 1.25, 1, 9), 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(p.x, p.y, h.size, 0, Math.PI * 2); ctx.fill();
     }
     // Far lights first, so a near one is drawn over them.
     for (const n of nodes) n.p = place(n.x, n.y, n.z);
@@ -293,6 +297,20 @@
         ctx.fillText(n.race.name, ex + (right ? 14 : -14), ey + px + 1);
       }
     }
+    // Close to a sect, its heroes are named: fading in as you come near, and stepping round names already there.
+    ctx.textAlign = "left";
+    for (const h of heroes) {
+      const p = h.p;
+      if (!p || p.d > NAMES_FROM || p.x < -60 || p.x > size.w + 60 || p.y < -20 || p.y > size.h + 20) continue;
+      const px = clamp(10 * Math.sqrt(p.k), 10, 15), label = String(h.c.name || "");
+      ctx.font = "500 " + px.toFixed(1) + "px " + FONT;
+      const wide = ctx.measureText(label).width + 8, x0 = p.x + h.size + 5;
+      if (taken.some((t) => x0 < t.x + t.w && x0 + wide > t.x && Math.abs(p.y - t.y) < px + 1)) continue;
+      taken.push({ x: x0, y: p.y, w: wide });
+      ctx.globalAlpha = clamp((NAMES_FROM - p.d) / 110, 0, 1) * (near(h.sect) ? 0.95 : 0.25);
+      ctx.fillStyle = "#07080b"; ctx.fillText(label, x0 + 1, p.y + 1);
+      ctx.fillStyle = h.color; ctx.fillText(label, x0, p.y);
+    }
     ctx.globalAlpha = 1;
     raf = requestAnimationFrame(draw);
   }
@@ -310,7 +328,7 @@
       const told = scenes.filter((s) => s.sects.length);
       const pairs = ties.filter((t) => t.kind === "narration").sort((a, b) => b.w - a.w);
       box.innerHTML = `<h3>The sects</h3>
-        <p class="muted small">${nodes.filter((x) => x.kind === "sect").length} sects, ${heroes.length} heroes. A square is a race, a diamond an element, a ring a sect; the dots circling a sect are its heroes, in their element's colour.</p>
+        <p class="muted small">${nodes.filter((x) => x.kind === "sect").length} sects, ${heroes.length} heroes. A square is a race, a diamond an element, a ring a sect; the dots circling a sect are its heroes, in their element's colour and bigger with each star. Come close to a sect and its heroes are named.</p>
         <p class="muted small">Drag to look around. The wheel, or two fingers, moves you in and out. <b>W A S D</b> or the arrows fly, <b>Q</b> and <b>E</b> sink and rise; shift-drag slides. Tap a light for what ties it.</p>
         <h3>Narration ties</h3>
         ${pairs.length ? pairs.map((t) => `<div class="small">${sectLink(t.a)} — ${sectLink(t.b)} <span class="muted">${t.w} scene${t.w === 1 ? "" : "s"}: ${t.scenes.map(sceneName).join(", ")}</span></div>`).join("")
@@ -355,7 +373,7 @@
   }
   const at = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   function pick(n) { picked = n || null; panel(); }
-  function flyTo(n) { to = { x: n.x, y: n.y, z: n.z, far: n.kind === "sect" ? 300 : 520 }; pick(n); }
+  function flyTo(n) { to = { x: n.x, y: n.y, z: n.z, far: n.kind === "sect" ? 260 : 520 }; pick(n); }
   function home() { to = { x: 0, y: 0, z: 0, far: 1250 * Math.max(1, Math.min(1.5, size.h / Math.max(1, size.w))) }; }
   const slide = (dx, dy) => { const k = cam.far / eye.lens; to = null; cam.at.x += (-eye.r.x * dx + eye.u.x * dy) * k; cam.at.y += (-eye.r.y * dx + eye.u.y * dy) * k; cam.at.z += (-eye.r.z * dx + eye.u.z * dy) * k; };
   const reach = (k) => { to = null; cam.far = clamp(cam.far * k, 25, 5000); };

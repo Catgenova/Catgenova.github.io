@@ -173,7 +173,7 @@ Without it the tab says "Worker setting AHS_MODERATION_KEY is missing".
 (once round in about three minutes; the Turning box stops it, and it stays still for anyone who asks their device for
 less motion). The races stand on a ball, the elements on a small one inside it; a sect is pulled toward the race it
 is filed under (the Roadmap's races, with the web game's three built in) and toward the elements its heroes are, and
-its heroes circle it in their element's colour. Two sects get a white line when heroes of both stand or speak in the
+its heroes circle it in their element's colour, a dot bigger with each star, and are named once the eye is close. Two sects get a white line when heroes of both stand or speak in the
 same Narration scene (a scene's slots and its lines' speakers, matched to heroes by name). Drag looks around, the
 wheel or two fingers moves in and out, W A S D or the arrows fly, Q and E sink and rise, shift-drag slides; a tapped
 light is flown to and shows what ties it. It is drawn on a plain canvas with its own perspective (no library), reads
