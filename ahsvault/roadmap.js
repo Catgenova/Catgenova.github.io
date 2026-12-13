@@ -351,5 +351,5 @@
     pump();
   }
 
-  window.Roadmap = { mount, unmount };
+  window.Roadmap = { mount, unmount, knownRace: KNOWN_RACE };
 })();
