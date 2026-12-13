@@ -68,7 +68,7 @@
   const FILTERS = [["element", ELEMENTS], ["role", ["attack", "tank", "support"]], ["line", ["frontline", "center", "backline"]], ["stars", ["5", "4", "3", "2", "1"]]];
   const CHIP = { attack: "▲ attack", tank: "■ tank", support: "✚ support", frontline: "front", center: "center", backline: "back" };
   let V, root = null, canvas = null, ctx = null, glc = null, gl = null, G = null, raf = 0, resizer = null, keyDown = null, keyUp = null;
-  let nodes = [], ties = [], heroes = [], dust = [], stars = [], clouds = [], scenes = [], changes = [];
+  let nodes = [], ties = [], heroes = [], dust = [], stars = [], clouds = [], scenes = [];
   let show = { race: true, element: true, narration: true, boss: true }, turning = true, lines = "", snap = false;
   let size = { w: 0, h: 0 }, heat = 1, picked = null, hover = null, t0 = 0, clock = 0, dim = 0, frame = 0;
   // The eye looks at `at` from `far` away, round it by `yaw` and above it by `pitch`. `flight` is a journey under way.
@@ -103,7 +103,7 @@
       if (!bySect.has(key)) bySect.set(key, { key, name: c.sect, heroes: [] });
       bySect.get(key).heroes.push(c);
     }
-    nodes = []; ties = []; heroes = []; scenes = []; changes = []; heroById = new Map();
+    nodes = []; ties = []; heroes = []; scenes = []; heroById = new Map();
     const races = new Map(), elements = new Map();
     ELEMENTS.forEach((e, i) => {
       const p = onBall(i, ELEMENTS.length, R * 0.27);
@@ -192,7 +192,6 @@
         if (n.changed.length < 6) n.changed.push({ at: when, area, action: String(e.action || "") });
       }
     }
-    changes = nodes.filter((n) => n.fresh > 0).sort((a, b) => b.fresh - a.fresh);
 
     dust = [];
     for (const tie of ties) {
@@ -862,25 +861,14 @@
   function panel() {
     const box = root && root.querySelector("#sgside");
     if (!box) return;
+    // Nothing picked and no chip on: no panel at all, and the map has the whole width.
+    const bare = !pickedHero && !picked && !filtering;
+    if (box.hidden !== bare) { box.hidden = bare; if (canvas && gl) fit(); }
+    if (bare) { box.innerHTML = ""; return; }
     if (pickedHero) { box.innerHTML = heroPanel(pickedHero); return; }
     const n = picked;
     if (n && n.kind === "boss") { box.innerHTML = bossPanel(n); return; }
-    if (!n) {
-      const told = scenes.filter((s) => s.sects.length);
-      const pairs = ties.filter((t) => t.kind === "narration").sort((a, b) => b.w - a.w);
-      box.innerHTML = `${matchList()}<h3>The sects</h3>
-        <p class="muted small">${nodes.filter((x) => x.kind === "sect").length} sects, ${heroes.length} heroes. A square is a race, a diamond an element, a ring a sect, a hexagon a boss; the lights circling a sect are its heroes, in their element's colour and bigger with each star: a triangle attacks, a square tanks, a cross supports; solid stands in the front line, a rim with a dot in the centre, a hollow one at the back. Come close to a sect and its heroes are named.</p>
-        <p class="muted small">Drag to look around. The wheel, or two fingers, moves you in and out. <b>W A S D</b> or the arrows fly, <b>Q</b> and <b>E</b> sink and rise; shift-drag slides. Tap a light and you are flown to it. From close by, tap a hero's dot for how it is used in the game.</p>
-        <h3>Narration ties</h3>
-        ${pairs.length ? pairs.map((t) => `<div class="small">${sectLink(t.a)} — ${sectLink(t.b)} <span class="muted">${t.w} scene${t.w === 1 ? "" : "s"}: ${t.scenes.map(sceneName).join(", ")}</span></div>`).join("")
-          : `<p class="muted small">No two sects share a scene yet.</p>`}
-        <p class="muted small">${scenes.length} scene${scenes.length === 1 ? "" : "s"} written in the Narration tab, ${told.length} with a sect's hero in ${told.length === 1 ? "it" : "them"}. A tie appears when heroes of two sects stand or speak in the same scene.</p>
-        <h3>Changed this week</h3>
-        ${changes.length ? changes.map((c) => `<div class="small">${sectLink(c)} <span class="muted">${esc(c.changed[0].area.toLowerCase())}, ${esc(ago(c.changed[0].at))}</span></div>`).join("")
-          : `<p class="muted small">The Sitelog has nothing for a sect or its heroes in the last ${FRESH_DAYS} days.</p>`}
-        <p class="muted small">A sect sending out rings had something changed: a hero, its art, a kit, the sect's page, or a scene its heroes are in.</p>`;
-      return;
-    }
+    if (!n) { box.innerHTML = matchList(); return; }
     if (n.kind === "sect") {
       const mine = ties.filter((t) => t.kind === "narration" && (t.a === n || t.b === n));
       const kin = nodes.filter((x) => x.kind === "sect" && x !== n && x.race === n.race);

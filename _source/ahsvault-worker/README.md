@@ -180,7 +180,7 @@ is close. Names keep their side and glide or fade to a new place rather than jum
 same Narration scene (a scene's slots and its lines' speakers, matched to heroes by name). Ties are arcs with motes
 streaming along them, each race's sects sit in a haze of its colour, and a sect sends out rings when the Sitelog has a
 change from the last seven days for it: one of its heroes (Characters, Art, Skills), its own page, or a scene its
-heroes are in. The side panel lists those under "Changed this week", by area and age, never by who. Drag looks around, the
+heroes are in. A sect's own panel lists them under "Changed this week", by area and age, never by who. With nothing picked and no chip on there is no side panel: the map has the whole width. Drag looks around, the
 wheel or two fingers moves in and out, W A S D or the arrows fly, Q and E sink and rise, shift-drag slides; a tapped
 light is flown to (the eye draws back, swings round and comes in) while what is not tied to it fades. "Constellation"
 shows one kind of tie as sharp straight lines with every sect named and nothing else, and "Save picture" downloads
