@@ -47,7 +47,7 @@
 //   POST /api/characters/<id>/renumber  { to: "c201", name } give a hero a new vault number (rows, kit, tasks, Drive)
 //   PUT  /api/kits/<charId>         { kit, power, powerMax, rubric } -> save that hero's kit
 //   GET  /api/fx                    every hero's skill-effect recipes (the Sheet's Fx tab)
-//   PUT  /api/fx/<charId>           { fx: { s1: { delivery, projectile, impact, ... }, s2, s3 } } -> save them
+//   PUT  /api/fx/<charId>           { fx: { s1: { delivery, projectile, impact, ... }, s2, s3 } } -> save them (a hero, or an MC portrait)
 //   GET  /api/storymap              the Storymap board (storymap.json in Drive)
 //   POST /api/storymap              { items: [...], comments: [...] } merged item by item
 //
@@ -1945,8 +1945,11 @@ async function saveFx(g, charId, body, user) {
   if (extra.length) throw new HttpError(400, "unknown skill slot: " + extra.join(", "));
   const text = JSON.stringify(clean);
   if (text.length > KIT_MAX) throw new HttpError(413, "those recipes are too big to save");
-  const [{ characters }, rows] = await Promise.all([readAll(g), readFx(g)]);
-  const c = characters.find((o) => o.id === charId);
+  const [{ characters }, rows, mc] = await Promise.all([readAll(g), readFx(g), isMcId(charId) ? readMc(g) : []]);
+  // An MC portrait (m-001…) has a row too: the player character's own skills are in the game's code, but when its
+  // effect leaves is a matter of that portrait's animation (its release frames).
+  const portrait = mc.find((o) => o.id === charId);
+  const c = characters.find((o) => o.id === charId) || (portrait && { id: portrait.id, name: portrait.name || portrait.id });
   if (!c) throw new HttpError(404, "no character " + charId);
   const row = [c.id, c.name, text, user, now()];
   const had = rows.find((x) => x.char === c.id);
@@ -1954,7 +1957,7 @@ async function saveFx(g, charId, body, user) {
   else await g.sheetsAppend("Fx!A:E", [row]);
   const n = Object.keys(clean).length;
   await logChange(g, { area: "Skills", action: had ? "edited fx" : "added fx", target: c.id,
-    summary: `${had ? "Edited" : "Added"} ${c.name}'s skill effects (${n} skill${n === 1 ? "" : "s"})`, link: `#/skills/builder/${c.id}` });
+    summary: `${had ? "Edited" : "Added"} ${c.name}'s skill effects (${n} skill${n === 1 ? "" : "s"})`, link: portrait ? `#/mc/${c.id}` : `#/skills/builder/${c.id}` });
   return { fx: { char: c.id, name: c.name, fx: clean, updatedBy: user, updated: row[4] } };
 }
 

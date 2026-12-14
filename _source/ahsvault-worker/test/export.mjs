@@ -176,7 +176,12 @@ assert.equal((await call("POST", "/api/characters", { token, body: { name: "MC" 
 const st3 = (await call("GET", "/api/state", { token })).body;
 assert.deepEqual(st3.mc.map((m) => [m.id, m.name]), [["m-001", "Knight"], ["m-002", "Scout"]]);
 assert.deepEqual(st3.assets.filter((a) => a.char === "m-001" && a.kind === "sheet").map((a) => a.name).sort(), ["m-001_idle4.png", "m-001_portrait_idle3.png", "m-001_portrait_mad.png"]);
+// A portrait has effect recipes too (its skill animations' release frames), under its code.
+const mcFx = await call("PUT", "/api/fx/m-001", { token, body: { fx: { s1: { release: 4 } } } });
+assert.equal(mcFx.status, 200); assert.deepEqual([mcFx.body.fx.char, mcFx.body.fx.name, mcFx.body.fx.fx.s1.release], ["m-001", "Knight", 4]);
+assert.equal((await call("PUT", "/api/fx/m-009", { token, body: { fx: { s1: { release: 4 } } } })).status, 404, "no such portrait");
 const m6 = (await call("GET", "/export/manifest", { headers: { "X-Export-Key": KEY } })).body;
+assert.equal(m6.fx.find((x) => x.char === "m-001").fx.s1.release, 4, "the portrait's recipes are exported");
 assert.deepEqual(m6.mc.map((m) => [m.id, m.name, m.createdBy, m.row]), [["m-001", "Knight", undefined, undefined], ["m-002", "Scout", undefined, undefined]], "no emails in the export");
 assert.equal(m6.assets.filter((a) => a.char === "m-001" && a.kind === "sheet").length, 3);
 assert.deepEqual(m6.characters.map((c) => c.id), ["c201", "c003"], "portraits are not heroes");
