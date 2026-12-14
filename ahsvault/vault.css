@@ -909,9 +909,11 @@ p.clip-stale, .clip-ask { margin: 6px 0 0; }
 .rm-slot { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; width: 34px; }
 .rm-slot b { font: 11px var(--mono); color: var(--dim); font-weight: 400; }
 @media (max-width: 720px) {
-  .rm-top { flex-direction: column; align-items: stretch; gap: 10px; padding: 14px 22px 46px 12px; }
+  .rm-top { flex-direction: column; align-items: stretch; gap: 10px; padding: 14px 22px 72px 12px; }
   .rm-pct { text-align: left; }
   .rm-mark b { font-size: 10px; }
+  /* Pre-alpha, alpha and beta sit ten points apart: on a narrow bar the middle label drops a row so they do not overlap. */
+  .rm-bar .rm-mark:nth-of-type(2) em { height: 54px; }
   .rm-main { padding: 12px 8px 4px; }
   .rm-list { columns: 1; }
   .rm-table .rm-name small { display: block; margin-left: 17px; }

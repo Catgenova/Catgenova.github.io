@@ -1,5 +1,5 @@
-// AH Vault roadmap: how far the game is toward launch. A progress bar over every goal (benchmarks at 25, 50, 75 and
-// 100%: pre-alpha, alpha, beta, launch), then the goals as a chart to tick: Heroes (each race, then each sect of it:
+// AH Vault roadmap: how far the game is toward launch. A progress bar over every goal (benchmarks at 60, 70, 80 and
+// 100%: pre-alpha, alpha, beta, launch; the owner set them on 2026-12-14), then the goals as a chart to tick: Heroes (each race, then each sect of it:
 // design, kit, balance, battle art, portraits), Narration (ten chapters of twelve battles) and Production (the Play
 // Store's steps and its 25 tester slots). Every goal weighs the same. Loot Bosses sits under Heroes: a boss a race
 // (from the Bosses tab), the same five marks, and an Empty row for a race with no boss yet. The ticks are kept by the Worker
@@ -45,7 +45,7 @@
     ["access", "Production access granted"],
     ["launch", "Production release published"],
   ];
-  const MARKS = [[25, "Pre-alpha"], [50, "Alpha"], [75, "Beta"], [100, "Launch"]];
+  const MARKS = [[60, "Pre-alpha"], [70, "Alpha"], [80, "Beta"], [100, "Launch"]];
   // The web game's three races, by sect. Newer sects have none on record: file them from the page.
   const KNOWN_RACE = {
     cryst: "Human", firetroupe: "Human", nightflower: "Human", reverence: "Human", whisperchime: "Human",
