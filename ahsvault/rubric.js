@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-12.36";
+  const VERSION = "2026-12-14.37";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -253,6 +253,7 @@
     "enemy-def-down": { label: "When an enemy's DEF is lowered (Unity)", rate: 0.25 },
     "ally-crit": { label: "When an ally lands a crit (once a skill; Unity)", rate: 1.2 },
     "burn-tick": { label: "When an enemy burn ticks", rate: 1.5 },
+    "poison-tick": { label: "When a poison from its side ticks", rate: 1.5 },
     "buff-stripped": { label: "When it strips a buff", rate: 0.2 },
     "turn-end": { label: "At the end of each of its turns", rate: 1 },
     "fall-asleep": { label: "When it falls Asleep", rate: 0.3 },
@@ -313,7 +314,7 @@
     "turn-start": "Caster's turn starts", "on-dodge": "Caster dodges", "ally-dies": "An ally falls", "ally-raised": "An ally is raised", "raised-dies": "One of its raised dead falls", "enemy-dies": "An enemy falls",
     "battle-start": "Battle starts", "ally-healed": "An ally is healed", "ally-overheal": "A heal overflows", "spill-kill": "Its overheal kills an enemy", "ally-buffed": "An ally is buffed",
     "ally-debuffed": "An ally is debuffed", "debuff-landed": "Caster's debuff lands", "enemy-frozen": "An enemy is frozen", "enemy-overboard": "An enemy goes overboard", "enemy-aboard": "An enemy climbs back aboard", "enemy-def-down": "An enemy's DEF is lowered", "ally-crit": "An ally lands a crit",
-    "burn-tick": "An enemy burn ticks", "buff-stripped": "Caster strips a buff",
+    "burn-tick": "An enemy burn ticks", "poison-tick": "A poison from its side ticks", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
     "ally-warded": "A debuff is turned away from an ally", "echoed": "Its skill Echoes", "ally-echoed": "An ally's skill Echoes", "enemy-buff-lost": "An enemy loses a buff to a strip or a steal", "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "enemy-misfires": "A Confused enemy misfires", "confuse-resisted": "An enemy resists Confused", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "swells": "Caster Swells someone", "hatches": "An egg the caster laid hatches", "flows": "AP the caster gave flows on", "enemy-withers": "An enemy becomes Withered", "shield-breaks": "Caster's shield breaks", "ally-shield-breaks": "An ally's shield breaks", "overflows": "Caster's turn starts over a full bar", "ally-hatches": "An ally's egg hatches", "scorches": "Caster Scorches an enemy", "ally-swell-ends": "An ally's Swell runs out", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
@@ -828,6 +829,29 @@
       chance: true, value: (p) => 40 * p.turns + 45 + p.gain * 0.5, text: (p) => `aimed at the enemy whose third skill is nearest ready: that skill goes back to its full cooldown and the enemy is silenced for ${plural(p.turns, "turn")}; if the skill kills, every ally gains ${p.gain}% turn meter` },
     { id: "moonless", cat: "debuff", game: "moonless (Unity: Kairo)", label: "Moonless (the target's sect bonuses are off)", params: [TURNS(2, 3)],
       value: (p) => 22 * p.turns, text: (p) => `its sect bonuses are off ${turnsTxt(p.turns)}` },
+    // Bileglass (Unity): the venom-keepers. Poison is the attribute dot; these are its other shapes and the three third skills.
+    { id: "dotDef", cat: "damage", game: "dotDef (Unity: Crag)", label: "Poison (% DEF per turn)", params: [P("mult", "% DEF per turn", 30, 5, 300, 5), TURNS(2, 6)],
+      chance: true, value: (p) => K.hit * pct(p.mult) * K.defPerAtk * p.turns * K.dotDelay, text: (p) => `poison: ${p.mult}% DEF per turn ${turnsTxt(p.turns)}` },
+    { id: "dotHp", cat: "damage", game: "dotHp (Unity: Gulp)", label: "Poison (% caster max HP per turn)", params: [P("pct", "% max HP per turn", 2, 0.5, 30, 0.5), TURNS(2, 6)],
+      chance: true, value: (p) => K.hit * pct(p.pct) * K.hpPerAtk * p.turns * K.dotDelay, text: (p) => `poison: ${p.pct}% of its max HP per turn ${turnsTxt(p.turns)}` },
+    { id: "extendDots", cat: "debuff", game: "extendDots (Unity: Bileglass)", label: "Extend poisons", params: [P("turns", "extra turns", 1, 1, 3)],
+      value: (p) => p.turns * 25, text: (p) => `every poison on the target lasts ${plural(p.turns, "turn")} longer` },
+    { id: "redose", cat: "damage", game: "redose (Unity: Vypra)", label: "Empty the Glass (poisons go off, part comes back)", params: [P("share", "% injected back", 40, 0, 100, 5), TURNS(3, 5)],
+      value: (p) => 40 + 60 * pct(p.share), text: (p) => `every poison on the target goes off at once, and ${p.share}% of it is injected back as a new poison ${turnsTxt(p.turns)} (it ignores DEF)` },
+    { id: "decant", cat: "debuff", game: "decant (Unity: Siphon)", label: "Decant (pour every other enemy's poisons into the target)", params: [TURNS(3, 5)],
+      value: (p) => 40 + 5 * p.turns, text: (p) => `every poison on every other enemy is poured into the target, each with at least ${plural(p.turns, "turn")} left` },
+    { id: "bottle", cat: "buff", game: "bottle (Unity: Crag)", label: "Bottle It Up (damage taken breaks over the enemy as poison)", params: [TURNS(2, 3), P("share", "% of the damage taken", 40, 5, 100, 5), P("cap", "% DEF at most", 300, 50, 600, 10)],
+      value: (p) => Math.min(K.hit * pct(p.cap) * K.defPerAtk, p.turns * 200 * pct(p.share)) * K.dotDelay, text: (p) => `${turnsTxt(p.turns)}, ${p.share}% of the damage enemies do him is bottled (up to ${p.cap}% of his DEF); when it runs out, or he falls, every enemy is poisoned for an even share of it over 3 turns` },
+    { id: "potentBrew", cat: "buff", game: "potentBrew (Unity: Elixia)", label: "Potent Brew (the poisons it places are stronger)", params: [P("amt", "% stronger", 25, 5, 100, 5), TURNS(2, 4)],
+      value: (p) => pct(p.amt) * 40 * p.turns, text: (p) => `the poisons it places are ${p.amt}% stronger ${turnsTxt(p.turns)}` },
+    { id: "healPerPoisoned", cat: "heal", game: "healPerPoisoned (Unity: Gulp)", label: "Heal per poisoned enemy", params: [P("pct", "% max HP per poisoned enemy", 2, 0.5, 15, 0.5), P("foes", "expected poisoned enemies", 3, 0, 7)],
+      value: (p) => healPP(p.pct * p.foes), text: (p) => `heal ${p.pct}% max HP for each poisoned enemy (≈${p.foes})` },
+    { id: "venomCrit", cat: "stat", game: "venomCrit (Unity: Siphon)", label: "Stat: its poisons can crit", params: [P("amt", "on", 1, 1, 1)],
+      value: () => 15, text: () => "its poisons can crit" },
+    { id: "venomPierce", cat: "stat", game: "venomPierce (Unity: Vypra)", label: "Stat: its poisons ignore DEF", params: [P("amt", "on", 1, 1, 1)],
+      value: () => 20, text: () => "its poisons ignore DEF" },
+    { id: "longPoison", cat: "stat", game: "longPoison (Unity: Elixia)", label: "Stat: its poisons last longer", params: [P("amt", "turns longer", 1, 1, 2)],
+      value: (p) => 12 * p.amt, text: (p) => `its poisons last ${plural(p.amt, "turn")} longer` },
     // Demonmark (Unity): Demon Marks (the next crit on the holder bursts them for crit damage) and the skills that set a crit up.
     { id: "demonMark", cat: "debuff", game: "demonMark (Unity: Demonmark)", label: "Demon Mark (a crit bursts them: +25% crit damage each)", params: [P("count", "marks", 1, 1, 5), TURNS(3, 4)],
       chance: true, value: (p) => p.count * 14, text: (p) => `${plural(p.count, "Demon Mark")} ${turnsTxt(p.turns)} (the next crit on it bursts them: +25% crit damage each)` },
