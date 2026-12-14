@@ -126,6 +126,7 @@
         <label>Drawn shot ${fxSheetSel("projectile.sheet", pr.sheet)}</label>
         <label>Drawn impact ${fxSheetSel("impact.sheet", im.sheet)}</label>
         <label>Size <input type="number" data-fx="size" min="0.5" max="2" step="0.1" placeholder="1" value="${esc(r.size === undefined ? "" : r.size)}"></label>
+        <label title="The frame of this skill's own animation (0 is the first) on which the effect leaves the hero: the shot is thrown, the pulse goes out, the blow lands. The game waits for that frame and plays the animation through. Empty: the effect opens as the animation starts.">Release frame <input type="number" data-fx="release" min="0" max="240" step="1" placeholder="none" value="${esc(r.release === undefined ? "" : r.release)}"></label>
         <label>Colour <input type="color" data-fx="color" value="${esc(r.color || "#ffffff")}"${r.color ? "" : " disabled"}>
           <span class="bl-fxel"><input type="checkbox" data-fxelement${r.color ? "" : " checked"}> the hero's element</span></label>
         <label>Second colour <input type="color" data-fx="color2" value="${esc(r.color2 || "#ffffff")}"${r.color2 ? "" : " disabled"}>
@@ -155,6 +156,7 @@
       el.addEventListener("input", () => {
         const f = el.dataset.fx;
         if (f === "size") { const n = Number(el.value); fxPut(k, f, el.value === "" || !Number.isFinite(n) ? "" : Math.min(2, Math.max(0.5, n))); }
+        else if (f === "release") { const n = Number(el.value); fxPut(k, f, el.value === "" || !Number.isInteger(n) || n < 0 ? "" : Math.min(240, n)); }
         else fxPut(k, f, el.value);
         note();
       });
