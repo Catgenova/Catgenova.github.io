@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-14.37";
+  const VERSION = "2026-12-15.38";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -254,6 +254,7 @@
     "ally-crit": { label: "When an ally lands a crit (once a skill; Unity)", rate: 1.2 },
     "burn-tick": { label: "When an enemy burn ticks", rate: 1.5 },
     "poison-tick": { label: "When a poison from its side ticks", rate: 1.5 },
+    "enemy-holed": { label: "When an enemy is Holed (DEF-downs at 75%+; Unity)", rate: 0.1 },
     "buff-stripped": { label: "When it strips a buff", rate: 0.2 },
     "turn-end": { label: "At the end of each of its turns", rate: 1 },
     "fall-asleep": { label: "When it falls Asleep", rate: 0.3 },
@@ -314,7 +315,7 @@
     "turn-start": "Caster's turn starts", "on-dodge": "Caster dodges", "ally-dies": "An ally falls", "ally-raised": "An ally is raised", "raised-dies": "One of its raised dead falls", "enemy-dies": "An enemy falls",
     "battle-start": "Battle starts", "ally-healed": "An ally is healed", "ally-overheal": "A heal overflows", "spill-kill": "Its overheal kills an enemy", "ally-buffed": "An ally is buffed",
     "ally-debuffed": "An ally is debuffed", "debuff-landed": "Caster's debuff lands", "enemy-frozen": "An enemy is frozen", "enemy-overboard": "An enemy goes overboard", "enemy-aboard": "An enemy climbs back aboard", "enemy-def-down": "An enemy's DEF is lowered", "ally-crit": "An ally lands a crit",
-    "burn-tick": "An enemy burn ticks", "poison-tick": "A poison from its side ticks", "buff-stripped": "Caster strips a buff",
+    "burn-tick": "An enemy burn ticks", "poison-tick": "A poison from its side ticks", "enemy-holed": "An enemy is Holed", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
     "ally-warded": "A debuff is turned away from an ally", "echoed": "Its skill Echoes", "ally-echoed": "An ally's skill Echoes", "enemy-buff-lost": "An enemy loses a buff to a strip or a steal", "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "enemy-misfires": "A Confused enemy misfires", "confuse-resisted": "An enemy resists Confused", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "swells": "Caster Swells someone", "hatches": "An egg the caster laid hatches", "flows": "AP the caster gave flows on", "enemy-withers": "An enemy becomes Withered", "shield-breaks": "Caster's shield breaks", "ally-shield-breaks": "An ally's shield breaks", "overflows": "Caster's turn starts over a full bar", "ally-hatches": "An ally's egg hatches", "scorches": "Caster Scorches an enemy", "ally-swell-ends": "An ally's Swell runs out", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
@@ -852,6 +853,18 @@
       value: () => 20, text: () => "its poisons ignore DEF" },
     { id: "longPoison", cat: "stat", game: "longPoison (Unity: Elixia)", label: "Stat: its poisons last longer", params: [P("amt", "turns longer", 1, 1, 2)],
       value: (p) => 12 * p.amt, text: (p) => `its poisons last ${plural(p.amt, "turn")} longer` },
+    // Wreckrust (Unity): the wreck-divers. The DEF-down is debuffDef; these are what they do with it. An enemy whose DEF-downs add up to 75% is Holed.
+    { id: "deepenDefDowns", cat: "debuff", game: "deepenDefDowns (Unity: Ballast)", label: "Dead Weight (every DEF-down on the target lasts longer, bites deeper)", params: [P("turns", "extra turns", 1, 1, 3), P("amt", "% more DEF down each", 10, 0, 40, 5), P("drain", "% of a turn, from a target with 2+", 20, 0, 60, 5)],
+      value: (p) => 1.5 * pct(25 + p.amt) * K.defBreak * K.allyTurn * K.focus * p.turns * K.assist + 1.5 * pct(p.amt) * K.defBreak * K.allyTurn * K.focus * K.assist + pct(p.drain) * K.allyTurn * 0.4,
+      text: (p) => `every DEF-down on the target lasts ${plural(p.turns, "turn")} longer and takes ${p.amt}% more DEF; a target with 2 or more loses ${p.drain}% of a turn` },
+    { id: "coralBarbs", cat: "buff", game: "coralBarbs (Unity: Barnabus)", label: "Barnacle Crust (whoever hits it loses DEF)", params: [P("per", "% DEF down on each attacker", 10, 5, 40, 5), TURNS(3, 4)],
+      value: (p) => p.turns * K.hitsTaken * pct(p.per) * K.defBreak * K.allyTurn * K.focus * 2 * K.assist, text: (p) => `${turnsTxt(p.turns)}, every enemy that hits it loses ${p.per}% DEF for 2 turns (stacking)` },
+    { id: "dissolve", cat: "damage", game: "dissolve (Unity: Caustica)", label: "Dissolve (damage that grows with the DEF the target has lost)", params: [P("mult", "% ATK", 150, 5, 1000, 5), P("per", "% more per 100% DEF lost", 100, 0, 200, 5), P("cap", "% more at most", 100, 0, 200, 5)],
+      value: (p) => K.hit * pct(p.mult) * (1 + Math.min(pct(p.cap), pct(p.per) * 0.5)), text: (p) => `${p.mult}% ATK damage, ${p.per}% more for every 100% of DEF the target has lost (up to ${p.cap}% more)` },
+    { id: "rustedThrough", cat: "damage", game: "rustedThrough (Unity: Reef)", label: "Shipbreaker (ignores 90% DEF; a kill passes the DEF-downs on)", params: [P("mult", "% ATK", 220, 5, 1000, 5)],
+      value: (p) => K.hit * pct(p.mult) * 1.4 + 20, text: (p) => `${p.mult}% ATK damage that ignores 90% of the target's DEF; if it falls, its DEF-downs pass to the enemy with the most DEF` },
+    { id: "defDownBoost", cat: "stat", game: "defDownBoost (Unity: Caustica)", label: "Stat: its DEF-downs take more DEF", params: [P("amt", "% more DEF down", 10, 5, 30, 5)],
+      value: (p) => 2.5 * p.amt, text: (p) => `its DEF-downs take ${p.amt}% more DEF` },
     // Demonmark (Unity): Demon Marks (the next crit on the holder bursts them for crit damage) and the skills that set a crit up.
     { id: "demonMark", cat: "debuff", game: "demonMark (Unity: Demonmark)", label: "Demon Mark (a crit bursts them: +25% crit damage each)", params: [P("count", "marks", 1, 1, 5), TURNS(3, 4)],
       chance: true, value: (p) => p.count * 14, text: (p) => `${plural(p.count, "Demon Mark")} ${turnsTxt(p.turns)} (the next crit on it bursts them: +25% crit damage each)` },
@@ -1206,6 +1219,7 @@
     "asleep-enemies": { label: "Enemies Asleep", per: "enemy Asleep", typical: 1 },
     "asleep-allies": { label: "Allies Asleep", per: "ally Asleep", typical: 0.8 },
     "target-cracks": { label: "Cracks on the target", per: "Crack on the target", typical: 2 },
+    "target-def-downs": { label: "DEF-downs on the target (Unity)", per: "DEF-down on the target", typical: 1.5 },
     "cracked-enemies": { label: "Cracked enemies", per: "Cracked enemy", typical: 2 },
     "flood": { label: "The side's Flood, in tens", per: "10 Flood", typical: 4 },
     "tithed-enemies": { label: "Tithed enemies", per: "Tithed enemy", typical: 2 },
