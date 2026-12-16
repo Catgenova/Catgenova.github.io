@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-15.38";
+  const VERSION = "2026-12-16.40";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -254,7 +254,8 @@
     "ally-crit": { label: "When an ally lands a crit (once a skill; Unity)", rate: 1.2 },
     "burn-tick": { label: "When an enemy burn ticks", rate: 1.5 },
     "poison-tick": { label: "When a poison from its side ticks", rate: 1.5 },
-    "enemy-holed": { label: "When an enemy is Holed (DEF-downs at 75%+; Unity)", rate: 0.1 },
+    "enemy-holed": { label: "When an enemy is Holed (DEF-downs at the 50% cap; Unity)", rate: 0.1 },
+    "ally-bedrock": { label: "When an ally becomes Bedrock (DEF-ups at +60%; Unity)", rate: 0.12 },
     "buff-stripped": { label: "When it strips a buff", rate: 0.2 },
     "turn-end": { label: "At the end of each of its turns", rate: 1 },
     "fall-asleep": { label: "When it falls Asleep", rate: 0.3 },
@@ -315,7 +316,7 @@
     "turn-start": "Caster's turn starts", "on-dodge": "Caster dodges", "ally-dies": "An ally falls", "ally-raised": "An ally is raised", "raised-dies": "One of its raised dead falls", "enemy-dies": "An enemy falls",
     "battle-start": "Battle starts", "ally-healed": "An ally is healed", "ally-overheal": "A heal overflows", "spill-kill": "Its overheal kills an enemy", "ally-buffed": "An ally is buffed",
     "ally-debuffed": "An ally is debuffed", "debuff-landed": "Caster's debuff lands", "enemy-frozen": "An enemy is frozen", "enemy-overboard": "An enemy goes overboard", "enemy-aboard": "An enemy climbs back aboard", "enemy-def-down": "An enemy's DEF is lowered", "ally-crit": "An ally lands a crit",
-    "burn-tick": "An enemy burn ticks", "poison-tick": "A poison from its side ticks", "enemy-holed": "An enemy is Holed", "buff-stripped": "Caster strips a buff",
+    "burn-tick": "An enemy burn ticks", "poison-tick": "A poison from its side ticks", "enemy-holed": "An enemy is Holed", "ally-bedrock": "An ally becomes Bedrock", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
     "ally-warded": "A debuff is turned away from an ally", "echoed": "Its skill Echoes", "ally-echoed": "An ally's skill Echoes", "enemy-buff-lost": "An enemy loses a buff to a strip or a steal", "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "enemy-misfires": "A Confused enemy misfires", "confuse-resisted": "An enemy resists Confused", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "swells": "Caster Swells someone", "hatches": "An egg the caster laid hatches", "flows": "AP the caster gave flows on", "enemy-withers": "An enemy becomes Withered", "shield-breaks": "Caster's shield breaks", "ally-shield-breaks": "An ally's shield breaks", "overflows": "Caster's turn starts over a full bar", "ally-hatches": "An ally's egg hatches", "scorches": "Caster Scorches an enemy", "ally-swell-ends": "An ally's Swell runs out", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
@@ -335,11 +336,15 @@
   const atkHeal = (pAtk) => (pAtk / K.hpPerAtk / K.healTurn) * K.hit;
   const healPP = (pHp) => (pHp / K.healTurn) * K.hit;
   // PP of a %-target-max-HP tick or hit.
-  const tgtHp = (pHp) => K.hit * pct(pHp) * K.hpPerAtk * 0.9;
+  // Target-HP damage is held to 300% of the attacker's ATK and then is an ordinary hit (Unity, the owner, 2026-12-16).
+  const tgtHp = (pHp) => K.hit * Math.min(pct(pHp) * K.hpPerAtk * 0.9, 3);
   // Average charges held: a counter gained as fast as it is lost sits near its
   // cap (it starts full); one drained faster sits at gain/loss of the cap.
   const avgCharges = (p) => Math.min(p.max, p.max * (p.loss > 0 ? Math.min(1, p.gain / p.loss) : 1)) * 0.85;
   const P = (k, label, def, min, max, step) => ({ k, label, def, min, max, ...(step ? { step } : {}) });
+  // The caps on stat buffs and debuffs (the owner, 2026-12-16): one kind's buffs add up to +100% at most and its debuffs to
+  // 50%, unless a skill says how far (limit: that kind's cap while this one lasts) or a passive does (buffCapUp, debuffCapUp).
+  const LIMIT = (cap) => P("limit", `% this kind may add up to in all (0: the usual ${cap}%)`, 0, 0, 300, 5);
   const TURNS = (def = 2, max = 5) => P("turns", "turns", def, 1, max);
 
   const ATTRIBUTES = [
@@ -492,23 +497,23 @@
     // Unity's own (Razorwings): single-target attacks can't pick it until it dives; it lasts its own turns.
     { id: "takeOff", cat: "buff", game: "takeOff (Unity: Razorwings)", label: "Take off (Aloft: out of single-target reach)", params: [TURNS(2, 3)],
       value: (p) => K.incomingTurn * K.aloftDodge * (Math.max(2, p.turns) - 0.5), text: (p) => `takes off: Aloft for ${Math.max(2, p.turns)} of its turns (single-target attacks can't reach it until it dives)` },
-    { id: "buffAtk", cat: "buff", game: "buff atk", label: "Buff: +ATK", params: [P("amt", "% ATK", 30, 5, 100, 5), TURNS()],
+    { id: "buffAtk", cat: "buff", game: "buff atk", label: "Buff: +ATK", params: [P("amt", "% ATK", 30, 5, 100, 5), TURNS(), LIMIT(100)],
       value: (p) => pct(p.amt) * K.allyTurn * p.turns * K.assist, text: (p) => `+${p.amt}% ATK ${turnsTxt(p.turns)}` },
-    { id: "buffCrit", cat: "buff", game: "buff critChance", label: "Buff: +crit chance", params: [P("amt", "% crit chance", 20, 5, 100, 5), TURNS()],
+    { id: "buffCrit", cat: "buff", game: "buff critChance", label: "Buff: +crit chance", params: [P("amt", "% crit chance", 20, 5, 100, 5), TURNS(), LIMIT(100)],
       value: (p) => pct(p.amt) * K.critMult * K.allyTurn * p.turns * K.assist, text: (p) => `+${p.amt}% crit chance ${turnsTxt(p.turns)}` },
-    { id: "buffCritDmg", cat: "buff", game: "buff critDamage", label: "Buff: +crit damage", params: [P("amt", "% crit damage", 40, 5, 150, 5), TURNS()],
+    { id: "buffCritDmg", cat: "buff", game: "buff critDamage", label: "Buff: +crit damage", params: [P("amt", "% crit damage", 40, 5, 150, 5), TURNS(), LIMIT(100)],
       value: (p) => pct(p.amt) * K.critRate * K.allyTurn * p.turns * K.assist, text: (p) => `+${p.amt}% crit damage ${turnsTxt(p.turns)}` },
-    { id: "buffDef", cat: "buff", game: "buff def", label: "Buff: +DEF", params: [P("amt", "% DEF", 30, 5, 100, 5), TURNS()],
+    { id: "buffDef", cat: "buff", game: "buff def", label: "Buff: +DEF", params: [P("amt", "% DEF", 30, 5, 100, 5), TURNS(), LIMIT(100)],
       value: (p) => pct(p.amt) * K.defGain * K.incomingTurn * K.hitsTaken * p.turns, text: (p) => `+${p.amt}% DEF ${turnsTxt(p.turns)}` },
     { id: "buffWard", cat: "buff", game: "buff damageTaken (ward)", label: "Buff: ward (−% damage taken)", params: [P("amt", "% less damage", 20, 5, 80, 5), TURNS()],
       value: (p) => pct(p.amt) * K.incomingTurn * K.hitsTaken * p.turns, text: (p) => `ward: ${p.amt}% less damage taken ${turnsTxt(p.turns)}` },
-    { id: "buffSpeed", cat: "buff", game: "buff speed", label: "Buff: +speed", params: [P("amt", "% speed", 20, 5, 100, 5), TURNS()],
+    { id: "buffSpeed", cat: "buff", game: "buff speed", label: "Buff: +speed", params: [P("amt", "% speed", 20, 5, 100, 5), TURNS(), LIMIT(100)],
       value: (p) => pct(p.amt) * K.allyTurn * p.turns * K.tempoCap, text: (p) => `+${p.amt}% speed ${turnsTxt(p.turns)}` },
-    { id: "buffDodge", cat: "buff", game: "dodgeAdd", label: "Buff: +dodge", params: [P("amt", "% dodge", 20, 5, 75, 5), TURNS()],
+    { id: "buffDodge", cat: "buff", game: "dodgeAdd", label: "Buff: +dodge", params: [P("amt", "% dodge", 20, 5, 75, 5), TURNS(), LIMIT(100)],
       value: (p) => pct(p.amt) * K.incomingTurn * K.hitsTaken * p.turns, text: (p) => `+${p.amt}% dodge ${turnsTxt(p.turns)}` },
-    { id: "buffResist", cat: "buff", game: "buff resistance", label: "Buff: +resistance", params: [P("amt", "% resistance", 20, 5, 70, 5), TURNS()],
+    { id: "buffResist", cat: "buff", game: "buff resistance", label: "Buff: +resistance", params: [P("amt", "% resistance", 20, 5, 70, 5), TURNS(), LIMIT(100)],
       value: (p) => pct(p.amt) * K.statusPressure * p.turns, text: (p) => `+${p.amt}% resistance ${turnsTxt(p.turns)}` },
-    { id: "buffAccuracy", cat: "buff", game: "buff accuracy", label: "Buff: +accuracy", params: [P("amt", "% accuracy", 20, 5, 85, 5), TURNS()],
+    { id: "buffAccuracy", cat: "buff", game: "buff accuracy", label: "Buff: +accuracy", params: [P("amt", "% accuracy", 20, 5, 85, 5), TURNS(), LIMIT(100)],
       value: (p) => pct(p.amt) * K.statusPressure * p.turns, text: (p) => `+${p.amt}% accuracy ${turnsTxt(p.turns)}` },
     { id: "extendBuffs", cat: "buff", game: "extendBuffs", label: "Extend buffs", params: [P("turns", "extra turns", 1, 1, 3)],
       value: (p) => p.turns * 20, text: (p) => `every buff on the target lasts ${plural(p.turns, "turn")} longer` },
@@ -528,7 +533,7 @@
       value: (p) => p.pp * (1 - K.occupancy) * 3 * p.turns, text: (p) => `the positional bonus works on any hex ${turnsTxt(p.turns)}` },
 
     // ---------------------------------------------------------- debuffs (on enemies, with a chance to land)
-    { id: "debuffDef", cat: "debuff", game: "debuff def", label: "Debuff: −DEF (armour break)", params: [P("amt", "% DEF down", 25, 5, 80, 5), TURNS()],
+    { id: "debuffDef", cat: "debuff", game: "debuff def", label: "Debuff: −DEF (armour break)", params: [P("amt", "% DEF down", 25, 5, 80, 5), TURNS(), LIMIT(50)],
       chance: true, value: (p) => pct(p.amt) * K.defBreak * K.allyTurn * K.focus * p.turns * K.assist, text: (p) => `−${p.amt}% DEF ${turnsTxt(p.turns)}` },
     // Cracks (Unity: Chiseldrake): −5% DEF each, up to 5, 3 turns (a new one restarts them all); a Shatter spends them.
     { id: "crack", cat: "debuff", game: "crack (Unity: Chiseldrake)", label: "Crack (−5% DEF each, stacks to 5)", params: [P("count", "Cracks", 1, 1, 5)],
@@ -573,13 +578,13 @@
     // Unity's own (Sunpulse): −max HP (all Scorches together at most 30%); HP above it is lost, never below 1.
     { id: "scorch", cat: "debuff", game: "scorch (Unity: Sunpulse)", label: "Scorch (−% max HP, stacks to 30%)", params: [P("amt", "% max HP", 10, 5, 30, 5), TURNS(3)],
       chance: true, value: (p) => healPP(p.amt) * (0.5 + 0.15 * p.turns), text: (p) => `Scorch: −${p.amt}% max HP ${turnsTxt(p.turns)}` },
-    { id: "debuffAtk", cat: "debuff", game: "debuff atk", label: "Debuff: −ATK", params: [P("amt", "% ATK down", 25, 5, 80, 5), TURNS()],
+    { id: "debuffAtk", cat: "debuff", game: "debuff atk", label: "Debuff: −ATK", params: [P("amt", "% ATK down", 25, 5, 80, 5), TURNS(), LIMIT(50)],
       chance: true, value: (p) => pct(p.amt) * K.incomingTurn * p.turns * 1.2, text: (p) => `−${p.amt}% ATK ${turnsTxt(p.turns)}` },
-    { id: "debuffCrit", cat: "debuff", game: "debuff critChance", label: "Debuff: −crit chance", params: [P("amt", "% crit chance down", 15, 5, 80, 5), TURNS()],
+    { id: "debuffCrit", cat: "debuff", game: "debuff critChance", label: "Debuff: −crit chance", params: [P("amt", "% crit chance down", 15, 5, 80, 5), TURNS(), LIMIT(50)],
       chance: true, value: (p) => pct(p.amt) * K.critMult * K.incomingTurn * p.turns * 1.2, text: (p) => `−${p.amt}% crit chance ${turnsTxt(p.turns)}` },
-    { id: "debuffSpeed", cat: "debuff", game: "debuff speed", label: "Debuff: −speed", params: [P("amt", "% speed down", 20, 5, 80, 5), TURNS()],
+    { id: "debuffSpeed", cat: "debuff", game: "debuff speed", label: "Debuff: −speed", params: [P("amt", "% speed down", 20, 5, 80, 5), TURNS(), LIMIT(50)],
       chance: true, value: (p) => pct(p.amt) * K.allyTurn * p.turns * K.tempoCap, text: (p) => `−${p.amt}% speed ${turnsTxt(p.turns)}` },
-    { id: "debuffResist", cat: "debuff", game: "debuff resistance", label: "Debuff: −resistance", params: [P("amt", "% resistance down", 30, 5, 85, 5), TURNS()],
+    { id: "debuffResist", cat: "debuff", game: "debuff resistance", label: "Debuff: −resistance", params: [P("amt", "% resistance down", 30, 5, 85, 5), TURNS(), LIMIT(50)],
       chance: true, value: (p) => pct(p.amt) * K.statusPressure * K.focus * p.turns, text: (p) => `−${p.amt}% resistance ${turnsTxt(p.turns)}` },
     // Unity's own (Nightflower): a random debuff of a kind the target doesn't have yet.
     { id: "nightshade", cat: "debuff", game: "nightshade (Unity: Nightflower)", label: "Nightshade (a random new kind of debuff)", params: [TURNS(2, 4)],
@@ -865,6 +870,25 @@
       value: (p) => K.hit * pct(p.mult) * 1.4 + 20, text: (p) => `${p.mult}% ATK damage that ignores 90% of the target's DEF; if it falls, its DEF-downs pass to the enemy with the most DEF` },
     { id: "defDownBoost", cat: "stat", game: "defDownBoost (Unity: Caustica)", label: "Stat: its DEF-downs take more DEF", params: [P("amt", "% more DEF down", 10, 5, 30, 5)],
       value: (p) => 2.5 * p.amt, text: (p) => `its DEF-downs take ${p.amt}% more DEF` },
+    // Jadetusk (Unity): DEF raised and hit with.
+    { id: "jadeEdge", cat: "stat", game: "jadeEdge (Unity: Tecton)", label: "Stat: its hits add a share of its DEF while it has a DEF-up", params: [P("amt", "% DEF added", 20, 5, 100, 5)],
+      value: (p) => K.hit * pct(p.amt) * K.defPerAtk * 0.5, text: (p) => `its hits add ${p.amt}% of its DEF while it has a DEF-up` },
+    { id: "facets", cat: "buff", game: "facets (Unity: Bastion)", label: "Faceted (an enemy that hits a guarded ally takes a shard of DEF)",
+      params: [P("mult", "% DEF a shard", 40, 5, 300, 5), P("per", "% DEF more per DEF-up on the ally hit", 10, 0, 100, 5), P("max", "shards between its turns", 4, 1, 8), TURNS(3, 4)],
+      value: (p) => p.turns * Math.min(p.max, 1.5) * K.hit * pct(p.mult + 1.5 * p.per) * K.defPerAtk * 0.6,
+      text: (p) => `${turnsTxt(p.turns)}, an enemy that hits an ally with a DEF-up takes a jade shard of ${p.mult}% DEF, +${p.per}% per DEF-up on that ally (up to ${p.max} between its turns)` },
+    { id: "thousandHands", cat: "buff", game: "thousandHands (Unity: Sahasra)", label: "Thousand Hands (a jade hand stops the next hit under a share of the caster's DEF)",
+      params: [P("mult", "% of the caster's DEF a hand stops", 150, 10, 600, 10), P("up", "% DEF-up an unused hand becomes", 20, 0, 100, 5), TURNS(2, 4)],
+      value: (p) => atkHeal(p.mult * K.defPerAtk) * K.shieldDecay + pct(p.up) * K.defGain * K.incomingTurn * K.hitsTaken * 0.5,
+      text: (p) => `a jade hand ${turnsTxt(p.turns)}: it stops the next hit under ${p.mult}% of the caster's DEF, or takes that much off a bigger one; unused, a ${p.up}% DEF-up for a turn` },
+    { id: "mountainHeart", cat: "buff", game: "mountainHeart (Unity: Golem)", label: "Heart of the Mountain (takes a share of every ally's hits, then bursts on every enemy)",
+      params: [P("share", "% of each ally's hits it takes", 50, 10, 90, 5), P("per", "% DEF a Jade stack, on every enemy", 50, 5, 200, 5), TURNS(2, 3)],
+      value: (p) => pct(p.share) * K.incomingTurn * K.hitsTaken * p.turns * 0.5 + Math.min(6, p.turns * 2) * pct(p.per) * K.defPerAtk * K.hit * aoe(5),
+      text: (p) => `${turnsTxt(p.turns)} it takes ${p.share}% of every ally's hits (cut by its DEF), a Jade stack each (up to 6); then it bursts on every enemy for ${p.per}% DEF a stack` },
+    { id: "buffCapUp", cat: "stat", game: "buffCapUp (Unity)", label: "Stat: its stat buffs can add up past the +100% cap", params: [P("amt", "% past +100%", 25, 5, 200, 5)],
+      value: (p) => 0.6 * p.amt, text: (p) => `its stat buffs of a kind can add up to +${100 + p.amt}%` },
+    { id: "debuffCapUp", cat: "stat", game: "debuffCapUp (Unity)", label: "Stat: the stat debuffs it lands can add up past the 50% cap", params: [P("amt", "% past 50%", 15, 5, 50, 5)],
+      value: (p) => 1.5 * p.amt, text: (p) => `the stat debuffs it lands can add up to ${50 + p.amt}%` },
     // Demonmark (Unity): Demon Marks (the next crit on the holder bursts them for crit damage) and the skills that set a crit up.
     { id: "demonMark", cat: "debuff", game: "demonMark (Unity: Demonmark)", label: "Demon Mark (a crit bursts them: +25% crit damage each)", params: [P("count", "marks", 1, 1, 5), TURNS(3, 4)],
       chance: true, value: (p) => p.count * 14, text: (p) => `${plural(p.count, "Demon Mark")} ${turnsTxt(p.turns)} (the next crit on it bursts them: +25% crit damage each)` },
