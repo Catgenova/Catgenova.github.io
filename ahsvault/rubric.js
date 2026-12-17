@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-16.40";
+  const VERSION = "2026-12-17.41";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -91,6 +91,8 @@
     raiseOdds: 0.6,      // how often a raise finds an enemy corpse (Hollowbone); none in boss fights
     sleepHold: 0.6,      // a sleep is worth this share of a stun: any direct hit ends it early
     dozeCost: 0.5,       // a turn the hero sleeps through itself, as a share of a turn (it's often woken early, and Darksleep pays for it)     // the share of an oilJump's rolls that find an Oilslicked enemy to jump to (Firetroupe oils a lot)
+    lustrePP: 6,         // one Lustre stack (Gildsanctum): 6% of a hit back, over the ~2.5 hits it lasts, cut by DEF
+    lustreTypical: 2.5,  // the Lustre a hero typically holds when it spends it
     occupancy: 0.9,      // a positional only works in its position
     offRow: 0.5,         // …and half as often when that isn't the hero's own row
     band: 0.06,          // ± around the star target
@@ -141,6 +143,10 @@
     enemy: { label: "One enemy", side: "enemy", n: 1, w: () => 1 },
     "biggest-enemy": { label: "Enemy with the most max HP", side: "enemy", n: 1, w: () => 1 },
     "marked-enemy": { label: "The marked enemy (else the chosen one)", side: "enemy", n: 1, w: () => 1 },
+    "dullest-ally": { label: "The ally with the least Lustre (Gildsanctum)", side: "ally", n: 1, w: () => 1 },
+    "last-attacker": { label: "Whoever hit it last (Gildsanctum)", side: "enemy", n: 1, w: () => 1.05 },
+    "lustre-foe": { label: "The enemy that last hit an ally with Lustre (Gildsanctum)", side: "enemy", n: 1, w: () => 1.05 },
+    "worst-enemy": { label: "The enemy that has hurt its side most (Gildsanctum)", side: "enemy", n: 1, w: () => 1.1 },
     "front-enemies": { label: "Enemy front row", side: "enemy", n: 3, w: () => aoe(3) },
     "back-enemies": { label: "Enemy back row", side: "enemy", n: 2, w: () => aoe(2) + 0.1 },
     "enemy-row": { label: "One enemy row", side: "enemy", n: 3, w: () => aoe(3) },
@@ -256,6 +262,8 @@
     "poison-tick": { label: "When a poison from its side ticks", rate: 1.5 },
     "enemy-holed": { label: "When an enemy is Holed (DEF-downs at the 50% cap; Unity)", rate: 0.1 },
     "ally-bedrock": { label: "When an ally becomes Bedrock (DEF-ups at +60%; Unity)", rate: 0.12 },
+    "reflects": { label: "When its Lustre gives a hit back (Unity)", rate: 0.9 },
+    "ally-reflects": { label: "When an ally's Lustre gives a hit back (Unity)", rate: 2 },
     "buff-stripped": { label: "When it strips a buff", rate: 0.2 },
     "turn-end": { label: "At the end of each of its turns", rate: 1 },
     "fall-asleep": { label: "When it falls Asleep", rate: 0.3 },
@@ -316,7 +324,7 @@
     "turn-start": "Caster's turn starts", "on-dodge": "Caster dodges", "ally-dies": "An ally falls", "ally-raised": "An ally is raised", "raised-dies": "One of its raised dead falls", "enemy-dies": "An enemy falls",
     "battle-start": "Battle starts", "ally-healed": "An ally is healed", "ally-overheal": "A heal overflows", "spill-kill": "Its overheal kills an enemy", "ally-buffed": "An ally is buffed",
     "ally-debuffed": "An ally is debuffed", "debuff-landed": "Caster's debuff lands", "enemy-frozen": "An enemy is frozen", "enemy-overboard": "An enemy goes overboard", "enemy-aboard": "An enemy climbs back aboard", "enemy-def-down": "An enemy's DEF is lowered", "ally-crit": "An ally lands a crit",
-    "burn-tick": "An enemy burn ticks", "poison-tick": "A poison from its side ticks", "enemy-holed": "An enemy is Holed", "ally-bedrock": "An ally becomes Bedrock", "buff-stripped": "Caster strips a buff",
+    "burn-tick": "An enemy burn ticks", "poison-tick": "A poison from its side ticks", "enemy-holed": "An enemy is Holed", "ally-bedrock": "An ally becomes Bedrock", "reflects": "Its Lustre gives a hit back", "ally-reflects": "An ally's Lustre gives a hit back", "buff-stripped": "Caster strips a buff",
     "turn-end": "Caster's turn ends", "fall-asleep": "Caster falls Asleep", "wakes": "Caster wakes", "woken-by-hit": "A hit wakes the caster", "ally-wakes": "An ally wakes",
     "enemy-falls-asleep": "An enemy falls Asleep", "asleep-turn": "Caster sleeps through a turn",
     "ally-warded": "A debuff is turned away from an ally", "echoed": "Its skill Echoes", "ally-echoed": "An ally's skill Echoes", "enemy-buff-lost": "An enemy loses a buff to a strip or a steal", "cracks-enemy": "Caster Cracks an enemy", "shatters": "Caster Shatters an enemy", "enemy-shattered": "An ally Shatters an enemy", "crit": "Caster lands a crit", "inundation": "The Inundation hits", "tithed-dies": "A Tithed enemy falls", "enemy-misfires": "A Confused enemy misfires", "confuse-resisted": "An enemy resists Confused", "hex-bites": "Caster's hex bites", "rekindled": "Caster rises from a Rekindle", "ally-rekindled": "An ally rises from a Rekindle", "rekindle-fades": "Caster's Rekindle runs out", "moved-enemy": "Caster moves an enemy", "takes-off": "Caster takes off", "dives": "Caster dives from Aloft", "momentum-full": "Caster's Momentum fills", "unleashes": "Caster Unleashes", "swells": "Caster Swells someone", "hatches": "An egg the caster laid hatches", "flows": "AP the caster gave flows on", "enemy-withers": "An enemy becomes Withered", "shield-breaks": "Caster's shield breaks", "ally-shield-breaks": "An ally's shield breaks", "overflows": "Caster's turn starts over a full bar", "ally-hatches": "An ally's egg hatches", "scorches": "Caster Scorches an enemy", "ally-swell-ends": "An ally's Swell runs out", "ally-dives": "An ally dives from Aloft", "hex-haunts": "Caster's hex haunts a new enemy", "devours": "Caster Devours", "ally-devours": "An ally Devours", "pack-strike": "Caster joins a Pack Strike", "ally-pack-strike": "An ally joins a Pack Strike", "fire-spreads": "Caster spreads the fire", "prey-falls": "The caster's prey falls", "marked-dies": "A marked enemy falls", "gores": "Caster gores through", "ally-gores": "An ally gores through",
@@ -885,6 +893,46 @@
       params: [P("share", "% of each ally's hits it takes", 50, 10, 90, 5), P("per", "% DEF a Jade stack, on every enemy", 50, 5, 200, 5), TURNS(2, 3)],
       value: (p) => pct(p.share) * K.incomingTurn * K.hitsTaken * p.turns * 0.5 + Math.min(6, p.turns * 2) * pct(p.per) * K.defPerAtk * K.hit * aoe(5),
       text: (p) => `${turnsTxt(p.turns)} it takes ${p.share}% of every ally's hits (cut by its DEF), a Jade stack each (up to 6); then it bursts on every enemy for ${p.per}% DEF a stack` },
+    // Gildsanctum (Unity): Lustre gives hits back (each stack 6% of a hit, up to 5; a hit dulls one; ~6 PP a stack over its life).
+    { id: "lustre", cat: "buff", game: "lustre (Unity: Gildsanctum)", label: "Lustre (each stack gives back 6% of a hit; a hit dulls one)", params: [P("n", "Lustre", 1, 1, 5)],
+      value: (p) => p.n * K.lustrePP, text: (p) => `gains ${p.n} Lustre (each gives back 6% of a hit, up to 5; a hit dulls one)` },
+    { id: "spendLustre", cat: "rider", game: "spendLustre (Unity: Kintsugi)", label: "Rider: spend all Lustre for damage",
+      params: [P("per", "% damage per Lustre", 15, 2, 60, 1), P("hit", "% ATK of the hit it rides", 100, 10, 1000, 10)],
+      value: (p) => K.hit * pct(p.hit) * pct(p.per) * K.lustreTypical - K.lustreTypical * K.lustrePP * 0.5,
+      text: (p) => `spends its Lustre: +${p.per}% damage each on a ${p.hit}% ATK hit` },
+    { id: "goldCracks", cat: "stat", game: "goldCracks (Unity: Kintsugi)", label: "Stat: below half HP the first time, Lustre and an ATK-up",
+      params: [P("n", "Lustre", 5, 1, 5), P("amt", "% ATK", 30, 5, 100, 5), TURNS(2, 4)],
+      value: (p) => (p.n * K.lustrePP + pct(p.amt) * K.allyTurn * p.turns * 0.8) * 0.6 / K.horizon, text: (p) => `the first time it drops below half HP: ${p.n} Lustre and +${p.amt}% ATK ${turnsTxt(p.turns)}` },
+    { id: "steadyGlaze", cat: "stat", game: "steadyGlaze (Unity: Chip)", label: "Stat: while it taunts, hits don't dull its Lustre", params: [P("amt", "% chance", 100, 10, 100, 10)],
+      value: (p) => pct(p.amt) * K.lustrePP * K.hitsTaken * 0.5, text: (p) => `while it taunts, a hit leaves its Lustre (${p.amt}% chance)` },
+    { id: "matchedSet", cat: "buff", game: "matchedSet (Unity: Opaline)", label: "Matched Set (the most-buffed ally lends its biggest stat buff to the others)", params: [TURNS(2, 4)],
+      value: (p) => p.turns * 12 * aoe(5) * 0.7, text: (p) => `the ally with the most buffs lends its biggest stat buff to every other ally ${turnsTxt(p.turns)}` },
+    { id: "roseMedallion", cat: "buff", game: "roseMedallion (Unity: Roxanne)", label: "Rose Medallion (Lustre doesn't dull and gives back more; heals from it after)",
+      params: [P("mult", "% Lustre gives back", 200, 110, 400, 10), P("heal", "% of what it gave back, healed after", 50, 0, 200, 5), TURNS(2, 3)],
+      value: (p) => p.turns * K.incomingTurn * (0.12 * pct(p.mult) + 0.06) * 0.6 * (1 + pct(p.heal) * 0.5),
+      text: (p) => `${turnsTxt(p.turns)} its Lustre doesn't dull and gives back ${p.mult}% as much; then it heals ${p.heal}% of what it gave back` },
+    { id: "thornedRose", cat: "stat", game: "thornedRose (Unity: Roxanne)", label: "Stat: an ally hit with no Lustre gains some", params: [P("amt", "Lustre", 1, 1, 3)],
+      value: (p) => p.amt * K.lustrePP * 1.2, text: (p) => `an ally hit while it has no Lustre gains ${p.amt} (once between its turns)` },
+    { id: "keeperOfRelics", cat: "stat", game: "keeperOfRelics (Unity: Sanctus)", label: "Stat: a share of what its side gives back is kept in its Reliquary", params: [P("amt", "% kept", 50, 5, 100, 5)],
+      value: (p) => pct(p.amt) * 18 * 0.8, text: (p) => `${p.amt}% of everything its side gives back goes into its Reliquary` },
+    { id: "relics", cat: "heal", game: "relics (Unity: Sanctus)", label: "Open the Reliquary (every ally heals % max HP and a share of it, gains Lustre)",
+      params: [P("pct", "% max HP", 10, 0, 60), P("n", "Lustre", 2, 0, 5)],
+      value: (p) => (healPP(p.pct) * K.overheal + 8 + p.n * K.lustrePP) * aoe(7), text: (p) => `every ally heals ${p.pct}% max HP and an even share of the Reliquary, which empties, and gains ${p.n} Lustre` },
+    { id: "celestialSphere", cat: "buff", game: "celestialSphere (Unity: Atlas)", label: "Celestial Sphere (takes single-target hits on allies, gives more back, then falls on every enemy)",
+      params: [P("share", "% of each hit given back", 40, 0, 100, 5), P("mult", "% DEF on every enemy", 100, 0, 400, 5), P("per", "% of all it took, on every enemy", 30, 0, 100, 5), TURNS(2, 3)],
+      value: (p) => p.turns * K.incomingTurn * (0.8 + pct(p.share) * 1.5 * 0.6) + (pct(p.mult) * K.hit * K.defPerAtk + pct(p.per) * K.incomingTurn * p.turns) * aoe(5),
+      text: (p) => `${turnsTxt(p.turns)} it takes every single-target hit aimed at an ally and gives back ${p.share}% more of each; then ${p.mult}% DEF plus ${p.per}% of all it took to every enemy` },
+    { id: "worldsWeight", cat: "stat", game: "worldsWeight (Unity: Atlas)", label: "Stat: +DEF for each Lustre", params: [P("amt", "% DEF per Lustre", 6, 1, 20)],
+      value: (p) => p.amt * K.lustreTypical * K.defGain * K.incomingTurn * K.hitsTaken / 100, text: (p) => `+${p.amt}% DEF for each Lustre it has` },
+    { id: "heliotrope", cat: "damage", game: "heliotrope (Unity: Matron)", label: "Heliotrope (a hit plus a share of all its side gave back)",
+      params: [P("mult", "% ATK", 230, 5, 1000, 5), P("share", "% of all its side gave back", 25, 0, 100, 5)],
+      value: (p) => K.hit * pct(p.mult) + pct(p.share) * 120, text: (p) => `${p.mult}% ATK damage, plus ${p.share}% of everything its side has given back this battle` },
+    { id: "followsSun", cat: "stat", game: "followsSun (Unity: Matron)", label: "Stat: +damage for each Lustre on its side", params: [P("amt", "% damage per Lustre", 4, 1, 15)],
+      value: (p) => pct(p.amt) * 8 * K.hit * 0.8, text: (p) => `+${p.amt}% damage for each Lustre on its side` },
+    { id: "answerInKind", cat: "damage", game: "answerInKind (Unity: Severin)", label: "Answer in Kind (a hit plus a share of what it took; spends Lustre)",
+      params: [P("mult", "% ATK", 180, 5, 1000, 5), P("share", "% of what it took since its last turn", 60, 0, 200, 5), P("per", "% more per Lustre spent", 20, 0, 60, 1)],
+      value: (p) => (K.hit * pct(p.mult) + pct(p.share) * K.incomingTurn * K.hitsTaken * 0.6) * (1 + pct(p.per) * K.lustreTypical) - K.lustreTypical * K.lustrePP * 0.5,
+      text: (p) => `${p.mult}% ATK damage plus ${p.share}% of what it took since its last turn; spends its Lustre: +${p.per}% each` },
     { id: "buffCapUp", cat: "stat", game: "buffCapUp (Unity)", label: "Stat: its stat buffs can add up past the +100% cap", params: [P("amt", "% past +100%", 25, 5, 200, 5)],
       value: (p) => 0.6 * p.amt, text: (p) => `its stat buffs of a kind can add up to +${100 + p.amt}%` },
     { id: "debuffCapUp", cat: "stat", game: "debuffCapUp (Unity)", label: "Stat: the stat debuffs it lands can add up past the 50% cap", params: [P("amt", "% past 50%", 15, 5, 50, 5)],
