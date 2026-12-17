@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-17.43";
+  const VERSION = "2026-12-17.44";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -93,9 +93,10 @@
     dozeCost: 0.5,       // a turn the hero sleeps through itself, as a share of a turn (it's often woken early, and Darksleep pays for it)     // the share of an oilJump's rolls that find an Oilslicked enemy to jump to (Firetroupe oils a lot)
     lustrePP: 6,         // one Lustre stack (Gildsanctum): 6% of a hit back, over the ~2.5 hits it lasts, cut by DEF
     lustreTypical: 2.5,  // the Lustre a hero typically holds when it spends it
-    shedPP: 8,           // one Shedding stack held (Fireshed): 8% a hit to strike back at half its first-skill hit, less 4% DEF, over ~3 turns
-    moltPP: 25,          // one Shedding stack cleansed: Fresh Scales (+8% ATK, +5% speed, 2 turns) and a 3% max HP heal, some wasted
+    shedPP: 8,           // one Shedding stack held (Fireshed): 20% a hit to strike back with its first-skill hit, less 2% DEF, over ~3 turns
+    moltPP: 25,          // one Shedding stack cleansed: Fresh Scales (+15% ATK, +10% speed, 2 turns) and a 4% max HP heal, some wasted
     shedTypical: 3,      // the Shedding a hero typically holds when it molts
+    shedWorth: 0.3,      // what Fireshed's pieces are worth in play, as a share of the above (the round robin: strikes back and molts come less often than they read)
     occupancy: 0.9,      // a positional only works in its position
     offRow: 0.5,         // …and half as often when that isn't the hero's own row
     band: 0.06,          // ± around the star target
@@ -897,45 +898,45 @@
       params: [P("share", "% of each ally's hits it takes", 50, 10, 90, 5), P("per", "% DEF a Jade stack, on every enemy", 50, 5, 200, 5), TURNS(2, 3)],
       value: (p) => pct(p.share) * K.incomingTurn * K.hitsTaken * p.turns * 0.5 + Math.min(6, p.turns * 2) * pct(p.per) * K.defPerAtk * K.hit * aoe(5),
       text: (p) => `${turnsTxt(p.turns)} it takes ${p.share}% of every ally's hits (cut by its DEF), a Jade stack each (up to 6); then it bursts on every enemy for ${p.per}% DEF a stack` },
-    // Fireshed (Unity): Shedding, a debuff the snakes give themselves (up to 5, 5 turns a stack; each 8% to strike back, -4% DEF);
-    // only a cleanse takes it, every stack at once, and that is a molt: +8% ATK, +5% speed and 3% max HP for each stack shed.
+    // Fireshed (Unity): Shedding, a debuff the snakes give themselves (up to 5, 5 turns a stack; each 20% to strike back, -2% DEF);
+    // only a cleanse takes it, every stack at once, and that is a molt: +15% ATK, +10% speed and 4% max HP for each stack shed.
     { id: "shedding", cat: "buff", game: "shedding (Unity: Fireshed)", label: "Shedding (strikes back, -DEF; a cleanse molts it)", params: [P("n", "Shedding", 1, 1, 5)],
-      value: (p) => p.n * K.shedPP, text: (p) => `gains ${p.n} Shedding (8% a stack to strike back, -4% DEF; a cleanse takes it all and it molts)` },
+      value: (p) => K.shedWorth * (p.n * K.shedPP), text: (p) => `gains ${p.n} Shedding (20% a stack to strike back, -2% DEF; a cleanse takes it all and it molts)` },
     { id: "shedStrike", cat: "rider", game: "shedStrike (Unity: Flint, Malgorath)", label: "Rider: molt first, +damage per stack shed",
       params: [P("per", "% damage per stack", 20, 2, 60, 1), P("hit", "% ATK of the hit it rides", 100, 10, 1000, 10)],
-      value: (p) => K.hit * pct(p.hit) * pct(p.per) * K.shedTypical + K.shedTypical * (K.moltPP - K.shedPP * 0.5),
+      value: (p) => K.shedWorth * (K.hit * pct(p.hit) * pct(p.per) * K.shedTypical + K.shedTypical * (K.moltPP - K.shedPP * 0.5)),
       text: (p) => `it molts first: +${p.per}% damage for each Shedding stack shed, on a ${p.hit}% ATK hit` },
     { id: "moltShield", cat: "heal", game: "moltShield (Unity: Basaltra)", label: "Molt, then a shield per stack shed", params: [P("pct", "% max HP a stack", 8, 1, 30)],
-      value: (p) => K.shedTypical * (K.moltPP - K.shedPP * 0.5 + healPP(p.pct) * K.shieldDecay), text: (p) => `it molts; a shield of ${p.pct}% max HP for each stack shed` },
+      value: (p) => K.shedWorth * (K.shedTypical * (K.moltPP - K.shedPP * 0.5 + healPP(p.pct) * K.shieldDecay)), text: (p) => `it molts; a shield of ${p.pct}% max HP for each stack shed` },
     { id: "devourSkins", cat: "heal", game: "devourSkins (Unity: Vorago)", label: "Cleanse every ally's Shedding, heal per stack", params: [P("pct", "% max HP a stack", 4, 1, 20)],
-      value: (p) => K.shedTypical * 3 * (K.moltPP - K.shedPP * 0.5 + healPP(p.pct) * K.overheal), text: (p) => `cleanses every ally's Shedding; heals ${p.pct}% max HP for each stack shed` },
+      value: (p) => K.shedWorth * (K.shedTypical * 3 * (K.moltPP - K.shedPP * 0.5 + healPP(p.pct) * K.overheal)), text: (p) => `cleanses every ally's Shedding; heals ${p.pct}% max HP for each stack shed` },
     { id: "strongMolt", cat: "heal", game: "strongMolt (Unity: Solenne)", label: "Cleanse; a molt is stronger", params: [P("count", "debuffs removed", 1, 1, 5), P("amt", "% stronger molt", 50, 10, 200, 5)],
-      value: (p) => 30 * p.count * 0.7 + K.shedTypical * K.moltPP * pct(p.amt) * 0.7, text: (p) => `remove ${plural(p.count, "debuff")}; a molt is ${p.amt}% stronger` },
+      value: (p) => K.shedWorth * (30 * p.count * 0.7 + K.shedTypical * K.moltPP * pct(p.amt) * 0.7), text: (p) => `remove ${plural(p.count, "debuff")}; a molt is ${p.amt}% stronger` },
     { id: "skinShield", cat: "heal", game: "skinShield (Unity: Manyfold)", label: "Shield per Shedding stack carried", params: [P("pct", "% max HP a stack", 3, 1, 20)],
-      value: (p) => healPP(p.pct * K.shedTypical) * K.shieldDecay, multiOverheal: true, text: (p) => `a shield of ${p.pct}% max HP for each Shedding stack it carries` },
+      value: (p) => K.shedWorth * (healPP(p.pct * K.shedTypical) * K.shieldDecay), multiOverheal: true, text: (p) => `a shield of ${p.pct}% max HP for each Shedding stack it carries` },
     { id: "resetShedding", cat: "buff", game: "resetShedding (Unity: Manyfold)", label: "Every Shedding stack back to 5 turns", params: [],
-      value: () => K.shedTypical * K.shedPP * 0.6, text: () => `every Shedding stack goes back to 5 turns` },
+      value: () => K.shedWorth * (K.shedTypical * K.shedPP * 0.6), text: () => `every Shedding stack goes back to 5 turns` },
     { id: "peelAway", cat: "damage", game: "peelAway (Unity: Sythra)", label: "Peel Away (a hit, + per Shedding stack on its side)",
       params: [P("mult", "% ATK", 150, 5, 1000, 5), P("per", "% more per stack on its side", 6, 0, 20, 1)],
-      value: (p) => K.hit * pct(p.mult) * (1 + pct(p.per) * K.shedTypical * 3), text: (p) => `${p.mult}% ATK damage, +${p.per}% for each Shedding stack on its side` },
+      value: (p) => K.hit * pct(p.mult) * (1 + pct(p.per) * K.shedTypical * 3 * K.shedWorth), text: (p) => `${p.mult}% ATK damage, +${p.per}% for each Shedding stack on its side` },
     { id: "oldSkin", cat: "stat", game: "oldSkin (Unity: Basaltra)", label: "Stat: Shedding costs it less DEF", params: [P("amt", "% of the cost", 100, 10, 100, 10)],
-      value: (p) => pct(p.amt) * 4 * K.shedTypical * K.defGain * K.incomingTurn * K.hitsTaken / 100, text: (p) => `Shedding costs it ${p.amt}% less DEF` },
+      value: (p) => K.shedWorth * (pct(p.amt) * 2 * K.shedTypical * K.defGain * K.incomingTurn * K.hitsTaken / 100), text: (p) => `Shedding costs it ${p.amt}% less DEF` },
     { id: "warningRattle", cat: "stat", game: "warningRattle (Unity: Flint)", label: "Stat: whoever it strikes back at loses ATK", params: [P("amt", "% ATK down", 15, 5, 50, 5), TURNS(1, 3)],
-      value: (p) => K.shedTypical * 0.08 * K.hitsTaken * pct(p.amt) * K.incomingTurn * p.turns * 0.8, text: (p) => `whoever it strikes back at loses ${p.amt}% ATK ${turnsTxt(p.turns)}` },
+      value: (p) => K.shedWorth * (K.shedTypical * 0.2 * K.hitsTaken * pct(p.amt) * K.incomingTurn * p.turns * 0.8), text: (p) => `whoever it strikes back at loses ${p.amt}% ATK ${turnsTxt(p.turns)}` },
     { id: "fastGrower", cat: "stat", game: "fastGrower (Unity: Hiss)", label: "Stat: its Fresh Scales last longer", params: [TURNS(1, 3)],
-      value: (p) => p.turns * K.shedTypical * K.moltPP * 0.75 * 0.5 * 0.33, text: (p) => `its Fresh Scales last ${p.turns} more turn(s)` },
+      value: (p) => K.shedWorth * (p.turns * K.shedTypical * K.moltPP * 0.75 * 0.5 * 0.33), text: (p) => `its Fresh Scales last ${p.turns} more turn(s)` },
     { id: "ribbonVenom", cat: "stat", game: "ribbonVenom (Unity: Sythra)", label: "Stat: under Fresh Scales its hits lower DEF", params: [P("amt", "% DEF down", 15, 5, 50, 5), TURNS(1, 3)],
-      value: (p) => 0.4 * pct(p.amt) * K.defBreak * K.hit * K.focus * p.turns, text: (p) => `while it has Fresh Scales, its hits take ${p.amt}% DEF ${turnsTxt(p.turns)}` },
+      value: (p) => K.shedWorth * (0.4 * pct(p.amt) * K.defBreak * K.hit * K.focus * p.turns), text: (p) => `while it has Fresh Scales, its hits take ${p.amt}% DEF ${turnsTxt(p.turns)}` },
     { id: "hungryMolt", cat: "stat", game: "hungryMolt (Unity: Malgorath)", label: "Stat: when an ally molts, Shedding and action bar", params: [P("n", "Shedding", 1, 1, 3), P("amt", "% of a turn", 10, 5, 30, 5)],
-      value: (p) => p.n * K.shedPP + pct(p.amt) * K.allyTurn * K.tempoCap, text: (p) => `when an ally molts, it gains ${p.n} Shedding and ${p.amt}% action bar (3 times between its turns)` },
+      value: (p) => K.shedWorth * (p.n * K.shedPP + pct(p.amt) * K.allyTurn * K.tempoCap), text: (p) => `when an ally molts, it gains ${p.n} Shedding and ${p.amt}% action bar (3 times between its turns)` },
     { id: "moltenGullet", cat: "stat", game: "moltenGullet (Unity: Vorago)", label: "Stat: can't be crit while it has enough Shedding", params: [P("n", "stacks", 3, 1, 5)],
-      value: (p) => Math.max(0, 1 - p.n / 5.5) * K.critRate * K.critMult * K.incomingTurn * K.hitsTaken, text: (p) => `it can't be crit while it has ${p.n} Shedding or more` },
+      value: (p) => K.shedWorth * (Math.max(0, 1 - p.n / 5.5) * K.critRate * K.critMult * K.incomingTurn * K.hitsTaken), text: (p) => `it can't be crit while it has ${p.n} Shedding or more` },
     { id: "warmHands", cat: "stat", game: "warmHands (Unity: Vulkira)", label: "Stat: action bar when it cleanses an ally", params: [P("amt", "% of a turn", 15, 5, 40, 5)],
-      value: (p) => 0.4 * pct(p.amt) * K.allyTurn * K.tempoCap, text: (p) => `it gains ${p.amt}% action bar when it cleanses an ally (once a skill)` },
+      value: (p) => K.shedWorth * (0.4 * pct(p.amt) * K.allyTurn * K.tempoCap), text: (p) => `it gains ${p.amt}% action bar when it cleanses an ally (once a skill)` },
     { id: "keepsSkin", cat: "stat", game: "keepsSkin (Unity: Manyfold)", label: "Stat: an ally's Shedding that runs out leaves a shield", params: [P("pct", "% max HP", 4, 1, 15)],
-      value: (p) => 0.6 * healPP(p.pct) * K.shieldDecay, text: (p) => `an ally's Shedding stack that runs out leaves a shield of ${p.pct}% max HP` },
+      value: (p) => K.shedWorth * (0.6 * healPP(p.pct) * K.shieldDecay), text: (p) => `an ally's Shedding stack that runs out leaves a shield of ${p.pct}% max HP` },
     { id: "firstLight", cat: "stat", game: "firstLight (Unity: Solenne)", label: "Stat: an ally that molts from 5 stacks gains action bar", params: [P("amt", "% of a turn", 30, 5, 60, 5)],
-      value: (p) => 0.25 * pct(p.amt) * K.allyTurn * K.tempoCap, text: (p) => `an ally that molts from 5 stacks gains ${p.amt}% action bar` },
+      value: (p) => K.shedWorth * (0.25 * pct(p.amt) * K.allyTurn * K.tempoCap), text: (p) => `an ally that molts from 5 stacks gains ${p.amt}% action bar` },
     // Gildsanctum (Unity): Lustre gives hits back (each stack 6% of a hit, up to 5; a hit dulls one; ~6 PP a stack over its life).
     { id: "lustre", cat: "buff", game: "lustre (Unity: Gildsanctum)", label: "Lustre (each stack gives back 6% of a hit; a hit dulls one)", params: [P("n", "Lustre", 1, 1, 5)],
       value: (p) => p.n * K.lustrePP, text: (p) => `gains ${p.n} Lustre (each gives back 6% of a hit, up to 5; a hit dulls one)` },
