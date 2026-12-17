@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-17.41";
+  const VERSION = "2026-12-17.42";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -911,8 +911,8 @@
       params: [P("mult", "% Lustre gives back", 200, 110, 400, 10), P("heal", "% of what it gave back, healed after", 50, 0, 200, 5), TURNS(2, 3)],
       value: (p) => p.turns * K.incomingTurn * (0.12 * pct(p.mult) + 0.06) * 0.6 * (1 + pct(p.heal) * 0.5),
       text: (p) => `${turnsTxt(p.turns)} its Lustre doesn't dull and gives back ${p.mult}% as much; then it heals ${p.heal}% of what it gave back` },
-    { id: "thornedRose", cat: "stat", game: "thornedRose (Unity: Roxanne)", label: "Stat: an ally hit with no Lustre gains some", params: [P("amt", "Lustre", 1, 1, 3)],
-      value: (p) => p.amt * K.lustrePP * 1.2, text: (p) => `an ally hit while it has no Lustre gains ${p.amt} (once between its turns)` },
+    { id: "thornedRose", cat: "stat", game: "thornedRose (Unity: Roxanne)", label: "Stat: an ally hit with no Lustre gains some", params: [P("n", "Lustre", 1, 1, 3)],
+      value: (p) => p.n * K.lustrePP * 1.2, text: (p) => `an ally hit while it has no Lustre gains ${p.n} (once between its turns)` },
     { id: "keeperOfRelics", cat: "stat", game: "keeperOfRelics (Unity: Sanctus)", label: "Stat: a share of what its side gives back is kept in its Reliquary", params: [P("amt", "% kept", 50, 5, 100, 5)],
       value: (p) => pct(p.amt) * 18 * 0.8, text: (p) => `${p.amt}% of everything its side gives back goes into its Reliquary` },
     { id: "relics", cat: "heal", game: "relics (Unity: Sanctus)", label: "Open the Reliquary (every ally heals % max HP and a share of it, gains Lustre)",
