@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-18.46";
+  const VERSION = "2026-12-18.47";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -108,6 +108,12 @@
     decorTypical: 2.5,   // the buffs and debuffs typically on an enemy the court hits
     drownOdds: 0.6,      // how often a payoff finds its target Drowning
     drownWorth: 0.4,      // what Sewercourt's pieces are worth in play, as a share of the above (the sim of 2026-12-18: at 1 the kits came out too small, 17% of fights won)
+    windTurn: 1.6,       // Winterstrike: what a wind-up gives up, in ordinary turns: the turn it spends, and what being hit while Exposed, a delay or dying wound up cost on top (the sim of 2026-12-18: at 0.9 the kits came out too small)
+    woundStrike: 280,    // PP of one wound-up strike, typically
+    woundOwn: 0.2,       // wound-up strikes a hero releases per turn of its own (wind-up skills are ready from the first turn, then every fifth)
+    releases: 0.5,       // wound-up strikes a hero's allies release per turn of its own
+    woundOdds: 0.25,     // how often an ally is winding up (and Exposed) when a helper looks
+    winterWorth: 0.6,    // what Winterstrike's pieces are worth in play, as a share of the above (the sim of 2026-12-18: 37% of fights won at 0.6, with windTurn 1.6)
     occupancy: 0.9,      // a positional only works in its position
     offRow: 0.5,         // …and half as often when that isn't the hero's own row
     band: 0.06,          // ± around the star target
@@ -188,6 +194,8 @@
     "caster-full": { label: "Caster at full HP", up: 0.25 },
     "target-burning": { label: "Target is burning", up: 0.45 },
     "target-frozen": { label: "Target is frozen", up: 0.12 },
+    "target-chilled": { label: "Target is slowed or frozen", up: 0.35 },
+    "target-winding": { label: "Target is winding up (Winterstrike)", up: 0.25 },
     "target-not-frozen": { label: "Target is not frozen", up: 0.88 },
     "target-oiled": { label: "Target is oilslicked", up: 0.3 },
     "attacker-burning": { label: "The one who hit is burning (when hit)", up: 0.35 },
@@ -1042,6 +1050,37 @@
       value: (p) => pct(p.pct) * K.allyTurn * K.tempoCap * 1.1 * K.drownOdds * 1.3, text: (p) => `its skill hits drain ${p.pct}% action bar from a Drowning enemy` },
     { id: "highWater", cat: "stat", game: "highWater (Unity: Fontaine)", label: "Stat: an enemy's Drown grows each time it bites", params: [P("amt", "% stronger each turn", 15, 5, 60, 5)],
       value: (p) => K.drownWorth * pct(p.amt) * K.hit * 0.2 * K.drownDef * K.drownCount * 1.2, text: (p) => `an enemy's Drown grows ${p.amt}% stronger each time it bites on its turn` },
+    // Winterstrike (Unity): a wind-up skill spends its hero's turn winding up (Exposed: more damage taken, no buff or debuff) and strikes on the next.
+    { id: "windUp", cat: "combo", game: "windUp (Unity: Winterstrike)", label: "Cost: the skill winds up for a turn (Exposed), then strikes", ladder: [], params: [P("cost", "more damage taken while winding up, in %", 30, 0, 100, 5)],
+      value: (p) => -(K.allyTurn * K.windTurn + pct(p.cost) * K.incomingTurn * K.hitsTaken), text: (p) => `winds up first: that turn it does nothing else and is Exposed (+${p.cost}% damage taken) until the strike lands, on its next turn` },
+    { id: "windTaunt", cat: "combo", game: "windTaunt (Unity: Ragnar)", label: "It taunts while it winds up", params: [],
+      value: () => 40, text: () => `it taunts while it winds up` },
+    { id: "glacier", cat: "damage", game: "glacier (Unity: Ragnar)", label: "A DEF hit, + a share of the damage taken while winding up", params: [P("mult", "% DEF", 240, 10, 1000, 5), P("share", "% of the damage it took while winding up", 50, 5, 100, 5), P("cap", "% of its max HP, at most", 20, 1, 60)],
+      value: (p) => K.hit * pct(p.mult) * K.defPerAtk + K.winterWorth * pct(p.share) * K.incomingTurn * 1.5, text: (p) => `${p.mult}% DEF damage, plus ${p.share}% of the damage it took while winding up (at most ${p.cap}% of its max HP)` },
+    { id: "paleFire", cat: "heal", game: "paleFire (Unity: Pyra)", label: "Heal the allies a share of the damage the skill dealt", params: [P("share", "% of the damage dealt", 30, 5, 100, 5), P("hit", "% ATK the skill deals in all", 400, 10, 3000, 10)],
+      value: (p) => healPP(pct(p.hit) * pct(p.share) * (100 / K.hpPerAtk) * 0.6) * K.overheal, text: (p) => `heals the allies ${p.share}% of the damage this skill dealt, shared between them` },
+    { id: "knitWard", cat: "heal", game: "knitWard (Unity: Ylva)", label: "Shield; a winding ally is no longer Exposed", params: [P("pct", "% max HP", 14, 1, 100), TURNS(2, 4)],
+      value: (p) => healPP(p.pct) * K.shieldDecay + K.winterWorth * K.woundOdds * 0.3 * K.incomingTurn * K.hitsTaken, text: (p) => `shield for ${p.pct}% max HP ${turnsTxt(p.turns)}; an ally that is winding up is no longer Exposed` },
+    { id: "wheelGuard", cat: "buff", game: "wheelGuard (Unity: Ragnar)", label: "Buff: take a share of the hits on Exposed allies", params: [P("share", "% of the hit", 50, 5, 80, 5), TURNS(2, 4)],
+      value: (p) => K.winterWorth * pct(p.share) * K.incomingTurn * K.hitsTaken * p.turns * K.woundOdds * 2 * 0.5, text: (p) => `takes ${p.share}% of the damage aimed at Exposed allies ${turnsTxt(p.turns)}` },
+    { id: "bloodied", cat: "stat", game: "bloodied (Unity: Brynhild)", label: "Stat: its wound-up strike grows for each hit taken while winding up", params: [P("amt", "% damage for each hit", 15, 1, 60), P("max", "hits counted at most", 3, 1, 5)],
+      value: (p) => K.winterWorth * pct(p.amt) * Math.min(p.max, K.hitsTaken * 1.3) * K.woundStrike * K.woundOwn, text: (p) => `each hit it takes while winding up adds ${p.amt}% to the strike (up to ${plural(p.max, "hit")})` },
+    { id: "thickIce", cat: "stat", game: "thickIce (Unity: Ragnar)", label: "Stat: Exposed costs it less", params: [P("cut", "% less", 50, 10, 75, 5)],
+      value: (p) => K.winterWorth * pct(p.cut) * 0.3 * K.incomingTurn * K.hitsTaken * K.woundOdds * 2, text: (p) => `Exposed costs it ${p.cut}% less` },
+    { id: "keepingTime", cat: "stat", game: "keepingTime (Unity: Torvald)", label: "Stat: its side's wound-up strikes deal more", params: [P("amt", "% damage", 10, 1, 50)],
+      value: (p) => K.winterWorth * pct(p.amt) * K.woundStrike * (K.releases + K.woundOwn), text: (p) => `its side's wound-up strikes deal ${p.amt}% more` },
+    { id: "clenched", cat: "stat", game: "clenched (Unity: Molar)", label: "Stat: it takes a share of the hits on Exposed allies", params: [P("share", "% of the hit", 30, 5, 60, 5)],
+      value: (p) => K.winterWorth * pct(p.share) * K.incomingTurn * K.hitsTaken * K.woundOdds * 2 * 0.5, text: (p) => `it takes ${p.share}% of the damage aimed at an Exposed ally` },
+    { id: "deepLungs", cat: "stat", game: "deepLungs (Unity: Bjorn)", label: "Stat: a fighter of its side that releases a wound-up strike heals", params: [P("pct", "% of its max HP", 8, 1, 40)],
+      value: (p) => K.winterWorth * healPP(p.pct) * (K.releases + K.woundOwn) * K.overheal, text: (p) => `a fighter of its side that releases a wound-up strike heals ${p.pct}% of its max HP` },
+    { id: "brazier", cat: "stat", game: "brazier (Unity: Pyra)", label: "Stat: a fighter of its side that starts winding up gains a shield", params: [P("pct", "% of the holder's max HP", 8, 1, 40)],
+      value: (p) => K.winterWorth * healPP(p.pct) * (K.releases + K.woundOwn) * K.shieldDecay, text: (p) => `a fighter of its side that starts winding up gains a shield of ${p.pct}% of this hero's max HP for 2 turns` },
+    { id: "followThrough", cat: "stat", game: "followThrough (Unity: Eira)", label: "Stat: action bar after releasing a wound-up strike", params: [P("pct", "% of a turn", 30, 5, 100, 5)],
+      value: (p) => K.winterWorth * pct(p.pct) * K.allyTurn * K.tempoCap * K.woundOwn, text: (p) => `after releasing a wound-up strike it gains ${p.pct}% action bar` },
+    { id: "winterHide", cat: "stat", game: "winterHide (Unity: Ylva)", label: "Stat: an ally that starts winding up gains action bar", params: [P("pct", "% of a turn", 10, 5, 50, 5)],
+      value: (p) => K.winterWorth * pct(p.pct) * K.allyTurn * K.tempoCap * K.releases, text: (p) => `an ally that starts winding up gains ${p.pct}% action bar` },
+    { id: "packFollows", cat: "stat", game: "packFollows (Unity: Ulfrick)", label: "Stat: it hits the target of an ally's wound-up strike", params: [P("mult", "% ATK", 50, 10, 300, 5)],
+      value: (p) => K.winterWorth * K.hit * pct(p.mult) * K.releases, text: (p) => `when an ally releases a wound-up strike, it hits the same target for ${p.mult}% ATK` },
     // Gildsanctum (Unity): Lustre gives hits back (each stack 6% of a hit, up to 5; a hit dulls one; ~6 PP a stack over its life).
     { id: "lustre", cat: "buff", game: "lustre (Unity: Gildsanctum)", label: "Lustre (each stack gives back 6% of a hit; a hit dulls one)", params: [P("n", "Lustre", 1, 1, 5)],
       value: (p) => p.n * K.lustrePP, text: (p) => `gains ${p.n} Lustre (each gives back 6% of a hit, up to 5; a hit dulls one)` },
