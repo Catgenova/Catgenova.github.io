@@ -157,6 +157,11 @@ await step("a new name with other letters renames the sect, its heroes and its R
   assert.deepEqual(r.sects.map((s) => s.key).sort(), ["chiseldrake", "glassmarch"]);
   assert.ok(!r.catalog.defaults.some((d) => d.key === "crystalbound"), "the game's defaults follow the new key");
   assert.equal((await N("PUT", "/api/sects/glassmarch", { name: "Chiseldrake", tiers: [] })).status, 409, "a name already taken is refused");
+  // The same letters spelled another way: the sect keeps its key and its heroes take the spelling.
+  const sp = await N("PUT", "/api/sects/glassmarch", { name: "Glass March", tiers: [] });
+  assert.equal(sp.status, 200); assert.equal(sp.body.sect.key, "glassmarch"); assert.equal(sp.body.respelled, 1); assert.equal(sp.body.renamed, undefined);
+  assert.equal((await N("GET", "/api/state")).body.characters.find((c) => c.name === "Aniani").sect, "Glass March");
+  assert.equal((await N("PUT", "/api/sects/glassmarch", { name: "Glass March", tiers: [] })).body.respelled, undefined, "nothing to respell the second time");
   await shot(pg2, "sx-03b-renamed");
 });
 

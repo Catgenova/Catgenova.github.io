@@ -102,7 +102,7 @@
       <h2><span class="sx-dot big" id="sxdot" style="background:${esc(d.color || "var(--line, #555)")}"></span>${esc(d.name)}
         <span class="small muted" style="margin-left:auto">${s.row ? `edited by ${esc(s.row.updatedBy)}, ${esc(when(s.row.updated))}` : "the game's defaults: not saved here yet"}</span></h2>
       <div class="sx-grid">
-        <label title="Spaces and capitals change only the name shown; other letters rename the sect, and its heroes move with it">Name<input id="sxname" maxlength="40" value="${esc(d.name)}"></label>
+        <label title="The heroes take the new spelling too; other letters rename the sect, and its heroes move with it">Name<input id="sxname" maxlength="40" value="${esc(d.name)}"></label>
         <label>Colour<input id="sxcolor" type="color" value="${esc(d.color || "#7c5cff")}"></label>
       </div>
       <label class="sx-block">Theme<input id="sxtheme" maxlength="200" placeholder="One line: what the sect is about (the Stampede: all offence, stronger as the fight runs on)" value="${esc(d.theme)}"></label>
@@ -196,8 +196,9 @@
           location.hash = "#/sects/" + r.sect.key;
           return;
         }
+        if (r.respelled) await V.load(true).then((st) => { chars = (st && st.characters) || chars; });
         startDraft(); draw();
-        V.toast(`Saved ${r.sect.name}. It reaches the game at the next Sync from Vault and build.`);
+        V.toast(`Saved ${r.sect.name}${r.respelled ? ` (${r.respelled} heroes now say it that way)` : ""}. It reaches the game at the next Sync from Vault and build.`);
       } catch (e) { b.disabled = false; V.toast(e.message, true); }
     }
   }

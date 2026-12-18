@@ -28,7 +28,8 @@
 //   GET  /api/sects                 the Sects tab (name, theme, lore, colour, tiers) and the game's effect catalog
 //   PUT  /api/sects/<key>           { name, theme, lore, color, tiers: [{ count, name, effect, a, b, flavor?, atk?, hp? }] }
 //                                   (a name with other letters renames the sect: its heroes, its Roadmap ticks and race,
-//                                   and the game's defaults for it move to the new key)
+//                                   and the game's defaults for it move to the new key; the same letters spelled
+//                                   another way, "Phoenix Court" to "Phoenixcourt", respell the heroes' Sect too)
 //                                   (atk, hp: the tier's own stat line, +% ATK and +% max HP beside its effect)
 //   PUT  /export/sect-catalog       the Unity sync, with the export key: the effects a tier can have and the game's
 //                                   own tiers (kept in KV; the Sects tab starts from them)
@@ -2038,6 +2039,8 @@ async function saveSect(g, key, body, user) {
     moved = await renameSect(g, key, to, name);
     if (!had && !moved.heroes && !moved.defaults) throw new HttpError(404, "no sect " + key + " to rename");
   }
+  // The same letters spelled another way: the heroes say it the new way too (the game shows a hero's own Sect).
+  const respelled = moved ? 0 : await spellSect(g, key, name);
   const row = [to, name, text(body.theme, 200), text(body.lore, 10000), color, JSON.stringify(tiers), user, now()];
   if (had) await g.sheetsUpdate([{ range: `Sects!A${had.row}:H${had.row}`, values: [row] }]);
   else await g.sheetsAppend("Sects!A:H", [row]);
@@ -2046,21 +2049,27 @@ async function saveSect(g, key, body, user) {
     ? { area: "Sects", action: "renamed", target: to, link: `#/sects/${to}`,
         summary: `Renamed the ${old} sect to ${name} (${moved.heroes} hero${moved.heroes === 1 ? "" : "es"}${moved.ticks ? ", " + moved.ticks + " Roadmap tick" + (moved.ticks === 1 ? "" : "s") : ""})` }
     : { area: "Sects", action: had ? "edited" : "wrote", target: to,
-        summary: `${had ? "Edited" : "Wrote"} the ${name} sect (${tiers.map((t) => t.count + ": " + t.name).join(", ") || "no tiers"})`, link: `#/sects/${to}` });
-  return { sect: { key: to, name, theme: row[2], lore: row[3], color, tiers, updatedBy: user, updated: row[7] }, ...(moved ? { renamed: { from: key, ...moved } } : {}) };
+        summary: `${had ? "Edited" : "Wrote"} the ${name} sect (${tiers.map((t) => t.count + ": " + t.name).join(", ") || "no tiers"})${respelled ? `; ${respelled} hero${respelled === 1 ? "" : "es"} now say ${name}` : ""}`, link: `#/sects/${to}` });
+  return { sect: { key: to, name, theme: row[2], lore: row[3], color, tiers, updatedBy: user, updated: row[7] }, ...(moved ? { renamed: { from: key, ...moved } } : {}), ...(respelled ? { respelled } : {}) };
+}
+
+// Writes `name` as the Sect of every hero whose sect has the key `from` and is spelled otherwise. How many changed.
+async function spellSect(g, from, name) {
+  const [chars] = await g.sheetsGet(["Characters!A2:J"]);
+  const at = now();
+  const writes = [];
+  chars.forEach((r, i) => {
+    if (r[0] && sectKey(r[5]) === from && String(cell(r[5])) !== name) writes.push({ range: `Characters!F${i + 2}`, values: [[name]] }, { range: `Characters!H${i + 2}`, values: [[at]] });
+  });
+  if (writes.length) await g.sheetsUpdate(writes);
+  return writes.length / 2;
 }
 
 // A sect's new name, everywhere the vault keeps its key: the heroes' Sect column, the Roadmap's ticks and race, and
 // the game's default tiers from the last Unity sync (so the old key doesn't linger as an empty sect until the next).
 // The Sects row itself is rewritten by saveSect.
 async function renameSect(g, from, to, name) {
-  const [chars] = await g.sheetsGet(["Characters!A2:J"]);
-  const at = now();
-  const writes = [];
-  chars.forEach((r, i) => {
-    if (r[0] && sectKey(r[5]) === from) writes.push({ range: `Characters!F${i + 2}`, values: [[name]] }, { range: `Characters!H${i + 2}`, values: [[at]] });
-  });
-  if (writes.length) await g.sheetsUpdate(writes);
+  const heroes = await spellSect(g, from, name);
   let ticks = 0;
   const doc = await readRoadmap(g);
   const head = `hero:${from}:`;
@@ -2082,7 +2091,7 @@ async function renameSect(g, from, to, name) {
     for (const d of catalog.defaults) if (d && sectKey(d.key) === from) { d.key = to; defaults = true; }
     if (defaults) await g.kv.put("sectCatalog", JSON.stringify(catalog));
   }
-  return { heroes: writes.length / 2, ticks, race: race !== undefined, defaults };
+  return { heroes, ticks, race: race !== undefined, defaults };
 }
 
 async function saveSectCatalog(g, raw) {
