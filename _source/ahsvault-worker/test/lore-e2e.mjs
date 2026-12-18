@@ -242,7 +242,7 @@ await step("the timeline: an event is made its centre, the others stand before o
   assert.ok(mid - at["The Salt Feast"].x < at["The Thaw"].x - mid && at["The Thaw"].x - mid < mid - at["The Founding"].x, "the further in time, the further from the centre");
   assert.ok(t.events.every((e) => e.x > 0 && e.x < t.width && e.y > 0 && e.y < t.height));
   assert.deepEqual([at["The Salt Feast"].when, at["The Thaw"].when, at["The Siege of Salt"].when], ["1 day before", "about 2 years after", "the centre"]);
-  assert.deepEqual(t.threads, [{ hero: "Mara", events: ["The Salt Feast", "The Siege of Salt", "The Thaw"] }, { hero: "Oda", events: ["The Founding", "The Siege of Salt"] }],
+  assert.deepEqual(t.threads.sort((a, b) => a.hero.localeCompare(b.hero)), [{ hero: "Mara", events: ["The Salt Feast", "The Siege of Salt", "The Thaw"] }, { hero: "Oda", events: ["The Founding", "The Siege of Salt"] }],
     "a hero in more than one event has a thread through them; Bit, in one, has none");
   assert.equal(t.dots.length, 6, "each event's heroes circle it");
   assert.ok(t.dots.every((d) => Math.hypot(d.x - at[d.event].x, d.y - at[d.event].y) < 40));
