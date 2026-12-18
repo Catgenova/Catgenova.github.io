@@ -187,16 +187,17 @@
           if (at.quotes.length < 3 && !at.quotes.includes(clip(s.text))) at.quotes.push(clip(s.text));
           said.get(id).set(si, at);
         }
-        // What is left with a capital: a name the sheet doesn't have, unless it only heads the sentence.
-        const lead = leadOf(rest);
+        // What is left with a capital: a name the sheet doesn't have, unless it only heads the sentence. A word that
+        // is a line by itself (one of a list of names) is kept.
+        const lead = leadOf(rest), alone = rest.slice(lead);
         capRe.lastIndex = 0;
         for (let m; (m = capRe.exec(rest)); ) {
           let words = m[0].split(" ").map((w) => w.replace(/['’]s$/, ""));
           if (rest[m.index + m[0].length] === " " && rest[m.index + m[0].length + 1] === "\u0001") words.pop(); // a title before a name: King Polarus
-          if (m.index <= lead && words.length && (words.length === 1 || OPENERS.has(words[0]) || common.has(words[0].toLowerCase()))) words.shift();
+          if (m.index <= lead && words.length && ((words.length === 1 && m[0] !== alone) || OPENERS.has(words[0]) || common.has(words[0].toLowerCase()))) words.shift();
           words = words.filter((w) => !STOP.has(w));
           const name = words.join(" ");
-          if (name.length < 3) continue;
+          if (name.length < 3 || (words.length === 1 && OPENERS.has(name))) continue;
           const c = cand.get(name) || { name, n: 0, sources: new Set(), quote: clip(s.text) };
           c.n++; c.sources.add(si);
           cand.set(name, c);

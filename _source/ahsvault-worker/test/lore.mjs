@@ -64,7 +64,7 @@ step("the sheet is read against the lore: said where, not to be used, not on it,
   const sources = Lore.sourcesOf({
     sects: [{ key: "northhold", name: "Northhold", lore: "Northhold stands on salt. The Hold's walls were raised by the Old King, whom the south calls the Old Tyrant." }, { key: "x", name: "X", lore: " " }],
     characters: [{ id: "c001", name: "Mara", lore: "Past\n\nWhen General Vane reached Northold, King Mara had gone. General Vane burned the Gone road. I come, Graymalkin." }, { id: "c009", name: "Nobody", lore: "" }],
-    storymap: { items: { a: { id: "a", text: "Act 1\n* Mara meets Kazz\nKazz again" }, b: { id: "b", text: "old", del: true } } },
+    storymap: { items: { a: { id: "a", text: "Act 1\n* Mara meets Kazz\nKazz again\nMarra\nPast\nUp to Five battles" }, b: { id: "b", text: "old", del: true } } },
     lines: [{ stage: "1-1", phase: "pre", speaker: "Mara", text: "To the Hold!" }, { stage: "1-1", phase: "pre", speaker: "Mara", text: "" }],
   });
   assert.deepEqual(sources.map((s) => s.kind), ["sect", "hero", "storymap", "narration"]);
@@ -75,9 +75,10 @@ step("the sheet is read against the lore: said where, not to be used, not on it,
   assert.deepEqual(r.avoided.map((a) => [a.id, a.form]), [["n0002", "Old Tyrant"]]);
   assert.deepEqual(r.unsaid, ["n0003"], "a removed entry and an ignored word aren't missed");
   const names = r.candidates.map((c) => c.name);
-  assert.deepEqual(names, ["Northold", "General Vane", "Gone", "Kazz"], "not King (a title), Past (a heading), Graymalkin (ignored), Act or When (a sentence's first word); Gone was taken off the sheet");
-  assert.equal(r.candidates[0].near, "Northhold", "spelled almost like a name the vault knows");
-  assert.deepEqual([r.candidates[1].n, r.candidates[1].near], [2, ""]);
+  assert.deepEqual(names, ["Marra", "Northold", "General Vane", "Gone", "Kazz"],
+    "not King (a title), Past (a heading), Graymalkin (ignored), Act or When (a sentence's first word), Five (a number); Gone was taken off the sheet");
+  assert.deepEqual(r.candidates.slice(0, 2).map((c) => c.near), ["Mara", "Northhold"], "spelled almost like a name the vault knows; Marra is a line of its own, as in a list of names");
+  assert.deepEqual([r.candidates[2].n, r.candidates[2].near], [2, ""]);
   assert.equal(r.said.has("n0005"), false);
 });
 
