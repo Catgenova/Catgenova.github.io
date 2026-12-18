@@ -114,7 +114,7 @@
     releases: 0.5,       // wound-up strikes a hero's allies release per turn of its own
     woundOdds: 0.25,     // how often an ally is winding up (and Exposed) when a helper looks
     winterWorth: 0.6,    // what Winterstrike's pieces are worth in play, as a share of the above (the sim of 2026-12-18: 37% of fights won at 0.6, with windTurn 1.6)
-    daylightPP: 8,       // Lightseeker: one Daylight on the Quarry (+2% damage taken from everyone for the rest of the fight, up to 10)
+    daylightPP: 8,       // Lightseeker: one Daylight on the Quarry (+2% damage taken from everyone and 8% of its DEF ignored, for the rest of the fight, up to 10)
     daylightTypical: 4,  // the Daylight a payoff typically finds on the Quarry
     quarryOdds: 0.3,     // how often an untargeted hit, or an enemy's, is on or from the Quarry (the enemy with the most max HP)
     chargeOdds: 0.08,    // enemies that start charging per turn of the holder (a boss's heavy skill, a Winterstrike wind-up; most teams never do)
@@ -1089,11 +1089,11 @@
     { id: "packFollows", cat: "stat", game: "packFollows (Unity: Ulfrick)", label: "Stat: it hits the target of an ally's wound-up strike", params: [P("mult", "% ATK", 50, 10, 300, 5)],
       value: (p) => K.winterWorth * K.hit * pct(p.mult) * K.releases, text: (p) => `when an ally releases a wound-up strike, it hits the same target for ${p.mult}% ATK` },
     // Lightseeker (Unity): the Quarry is the enemy with the most max HP (a boss, always); a Lightseeker's skill that hits it leaves a Daylight
-    // (+2% damage taken, up to 10, neither buff nor debuff). Charging: a boss that announced its heavy skill, a hero winding up.
+    // (+2% damage taken and 8% of its DEF ignored, up to 10, neither buff nor debuff). Charging: a boss that announced its heavy skill, a hero winding up.
     { id: "kindle", cat: "combo", game: "kindle (Unity: Marigold)", label: "More Daylight on the Quarry", params: [P("n", "more Daylight", 1, 1, 3)],
       value: (p) => K.lightWorth * p.n * K.daylightPP * K.quarryOdds, text: (p) => `leaves ${p.n} more Daylight on the Quarry` },
-    { id: "noonday", cat: "debuff", game: "noonday (Unity: Marigold)", label: "The Quarry's Daylight counts double", params: [TURNS(2, 3)],
-      value: (p) => K.lightWorth * K.daylightTypical * 0.02 * K.allyTurn * K.focus * p.turns * K.assist, text: (p) => `its Daylight counts double ${turnsTxt(p.turns)}` },
+    { id: "noonday", cat: "debuff", game: "noonday (Unity: Marigold)", label: "The Quarry's Daylight adds twice the damage taken", params: [TURNS(2, 3)],
+      value: (p) => K.lightWorth * K.daylightTypical * 0.02 * K.allyTurn * K.focus * p.turns * K.assist, text: (p) => `its Daylight adds twice the damage taken ${turnsTxt(p.turns)}` },
     { id: "sedate", cat: "debuff", game: "sedate (Unity: Doc)", label: "It loses its ATK buffs", params: [],
       value: () => 10, text: () => `it loses its ATK buffs` },
     { id: "layOpen", cat: "damage", game: "layOpen (Unity: Rafe)", label: "Damage, + for each Daylight on the target", params: [P("mult", "% ATK", 260, 10, 1000, 5), P("per", "% more for each Daylight", 8, 1, 20)],
