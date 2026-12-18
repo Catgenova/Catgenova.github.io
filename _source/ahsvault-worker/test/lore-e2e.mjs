@@ -219,7 +219,11 @@ await step("the Mindmap's Lore box joins the heroes whose lore names one another
     ["Mara's lore Mara held the gate of Northhold with Oda.", "Oda's lore She never forgave Mara for the Siege of Salt."]);
   await pg.uncheck("#sglore");
   await until(async () => /Tick Lore over the map/.test(await side()));
+  // With Mara still picked the other sect stays stepped back; with nothing picked and Lore off, every hero is lit again.
+  assert.equal((await lore()).lit.includes("Bit"), false);
+  await pg.click('#sgside [data-pick=""]');
   await until(async () => (await lore()).lit.includes("Bit"));
+  assert.equal(await pg.$eval("#sgside", (e) => e.hidden), true);
 });
 
 await step("on a phone the Lore tab doesn't scroll sideways", async () => {
