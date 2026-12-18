@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-18.47";
+  const VERSION = "2026-12-18.48";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -114,6 +114,12 @@
     releases: 0.5,       // wound-up strikes a hero's allies release per turn of its own
     woundOdds: 0.25,     // how often an ally is winding up (and Exposed) when a helper looks
     winterWorth: 0.6,    // what Winterstrike's pieces are worth in play, as a share of the above (the sim of 2026-12-18: 37% of fights won at 0.6, with windTurn 1.6)
+    daylightPP: 8,       // Lightseeker: one Daylight on the Quarry (+2% damage taken from everyone for the rest of the fight, up to 10)
+    daylightTypical: 4,  // the Daylight a payoff typically finds on the Quarry
+    quarryOdds: 0.3,     // how often an untargeted hit, or an enemy's, is on or from the Quarry (the enemy with the most max HP)
+    chargeOdds: 0.08,    // enemies that start charging per turn of the holder (a boss's heavy skill, a Winterstrike wind-up; most teams never do)
+    quarryHit: 0.6,      // what a skill hit that has to go to the Quarry is worth next to one aimed freely (against a team the biggest enemy is its tank)
+    lightWorth: 0.5,     // what Lightseeker's pieces are worth in play, as a share of the above (the sim of 2026-12-18: at 1 the kits came out too small; 7% of fights won at 0.5, 48% of the boss ladders)
     occupancy: 0.9,      // a positional only works in its position
     offRow: 0.5,         // …and half as often when that isn't the hero's own row
     band: 0.06,          // ± around the star target
@@ -196,6 +202,7 @@
     "target-frozen": { label: "Target is frozen", up: 0.12 },
     "target-chilled": { label: "Target is slowed or frozen", up: 0.35 },
     "target-winding": { label: "Target is winding up (Winterstrike)", up: 0.25 },
+    "target-quarry": { label: "Target is the Quarry: the enemy with the most max HP (Lightseeker)", up: 0.4 },
     "target-not-frozen": { label: "Target is not frozen", up: 0.88 },
     "target-oiled": { label: "Target is oilslicked", up: 0.3 },
     "attacker-burning": { label: "The one who hit is burning (when hit)", up: 0.35 },
@@ -1081,6 +1088,44 @@
       value: (p) => K.winterWorth * pct(p.pct) * K.allyTurn * K.tempoCap * K.releases, text: (p) => `an ally that starts winding up gains ${p.pct}% action bar` },
     { id: "packFollows", cat: "stat", game: "packFollows (Unity: Ulfrick)", label: "Stat: it hits the target of an ally's wound-up strike", params: [P("mult", "% ATK", 50, 10, 300, 5)],
       value: (p) => K.winterWorth * K.hit * pct(p.mult) * K.releases, text: (p) => `when an ally releases a wound-up strike, it hits the same target for ${p.mult}% ATK` },
+    // Lightseeker (Unity): the Quarry is the enemy with the most max HP (a boss, always); a Lightseeker's skill that hits it leaves a Daylight
+    // (+2% damage taken, up to 10, neither buff nor debuff). Charging: a boss that announced its heavy skill, a hero winding up.
+    { id: "kindle", cat: "combo", game: "kindle (Unity: Marigold)", label: "More Daylight on the Quarry", params: [P("n", "more Daylight", 1, 1, 3)],
+      value: (p) => K.lightWorth * p.n * K.daylightPP * K.quarryOdds, text: (p) => `leaves ${p.n} more Daylight on the Quarry` },
+    { id: "noonday", cat: "debuff", game: "noonday (Unity: Marigold)", label: "The Quarry's Daylight counts double", params: [TURNS(2, 3)],
+      value: (p) => K.lightWorth * K.daylightTypical * 0.02 * K.allyTurn * K.focus * p.turns * K.assist, text: (p) => `its Daylight counts double ${turnsTxt(p.turns)}` },
+    { id: "sedate", cat: "debuff", game: "sedate (Unity: Doc)", label: "It loses its ATK buffs", params: [],
+      value: () => 10, text: () => `it loses its ATK buffs` },
+    { id: "layOpen", cat: "damage", game: "layOpen (Unity: Rafe)", label: "Damage, + for each Daylight on the target", params: [P("mult", "% ATK", 260, 10, 1000, 5), P("per", "% more for each Daylight", 8, 1, 20)],
+      value: (p) => K.quarryHit * K.hit * pct(p.mult) * (1 + K.lightWorth * pct(p.per) * K.daylightTypical), text: (p) => `${p.mult}% ATK damage, +${p.per}% for each Daylight on it` },
+    { id: "sunGuard", cat: "debuff", game: "sunGuard (Unity: Alistair)", label: "The target deals less damage (not resisted)", params: [P("amt", "% less damage", 25, 5, 50, 5), TURNS(2, 3)],
+      value: (p) => pct(p.amt) * K.incomingTurn * p.turns * 1.2, text: (p) => `it deals ${p.amt}% less damage ${turnsTxt(p.turns)}` },
+    { id: "sunbreaker", cat: "damage", game: "sunbreaker (Unity: Reginald)", label: "Damage, tripled against a shield", params: [P("mult", "% ATK", 280, 10, 1000, 5), P("shield", "% of the damage against a shield", 300, 150, 500, 50), P("pct", "% of a turn when the shield breaks", 30, 5, 100, 5)],
+      value: (p) => K.quarryHit * K.hit * pct(p.mult) + K.lightWorth * 0.15 * (K.hit * pct(p.mult) * 0.5 + pct(p.pct) * K.allyTurn * K.tempoCap), text: (p) => `${p.mult}% ATK damage, ${p.shield}% of it against a shield; if the shield breaks it gains ${p.pct}% action bar` },
+    { id: "grapeshot", cat: "damage", game: "grapeshot (Unity: Archibald)", label: "Damage to the Quarry, a share of it to every other enemy", params: [P("mult", "% ATK", 190, 10, 1000, 5), P("share", "% of that to every other enemy", 60, 10, 100, 5)],
+      value: (p) => K.hit * pct(p.mult) * (K.quarryHit + pct(p.share) * (aoe(7) - 1)), text: (p) => `${p.mult}% ATK damage, and ${p.share}% of that to every other enemy` },
+    { id: "breakingShot", cat: "damage", game: "breakingShot (Unity: Elowen)", label: "Damage, + against a charging enemy; a boss's charge breaks", params: [P("mult", "% ATK", 210, 10, 1000, 5), P("bonus", "% more against a charging enemy", 50, 10, 150, 5), P("turns", "turns the broken skill goes back on cooldown", 1, 1, 2)],
+      value: (p) => K.quarryHit * K.hit * pct(p.mult) * (1 + K.lightWorth * K.chargeOdds * pct(p.bonus)) + K.lightWorth * K.chargeOdds * 60 * p.turns, text: (p) => `${p.mult}% ATK damage, +${p.bonus}% against a charging enemy; a boss's charge breaks (its skill goes back on cooldown for ${plural(p.turns, "turn")})` },
+    { id: "sunWall", cat: "heal", game: "sunWall (Unity: Valencia)", label: "Shield (% of the caster's max HP), doubled while an enemy charges", params: [P("pct", "% of its own max HP", 15, 1, 60), TURNS(2, 3)],
+      value: (p) => healPP(p.pct) * 1.2 * K.shieldDecay * (1 + K.lightWorth * K.chargeOdds), multiOverheal: true, text: (p) => `shield for ${p.pct}% of this hero's max HP ${turnsTxt(p.turns)}, doubled while an enemy is charging` },
+    { id: "soak", cat: "buff", game: "soak (Unity: Wellington)", label: "Buff: take a share of what the Quarry deals to allies", params: [P("share", "% of the hit", 50, 5, 80, 5), TURNS(2, 3)],
+      value: (p) => K.lightWorth * pct(p.share) * K.incomingTurn * K.hitsTaken * p.turns * K.quarryOdds * 0.5, text: (p) => `takes ${p.share}% of the damage the Quarry deals to its allies ${turnsTxt(p.turns)}` },
+    { id: "vigil", cat: "stat", game: "vigil (Unity: Marigold)", label: "Stat: a shield on every ally when an enemy starts charging", params: [P("pct", "% of the holder's max HP", 10, 1, 40)],
+      value: (p) => K.lightWorth * healPP(p.pct) * 3 * K.shieldDecay * K.chargeOdds, text: (p) => `when an enemy starts charging, every ally gains a shield of ${p.pct}% of this hero's max HP for 2 turns` },
+    { id: "longShift", cat: "stat", game: "longShift (Unity: Doc)", label: "Stat: heals every ally each of its turns, late in the fight", params: [P("pct", "% max HP", 3, 1, 15), P("from", "from this turn of its own", 10, 4, 20)],
+      value: (p) => K.lightWorth * healPP(p.pct) * 3 * K.overheal * 0.15, text: (p) => `from its turn ${p.from} on, every ally heals ${p.pct}% of its max HP at the start of each of its turns` },
+    { id: "giantKiller", cat: "stat", game: "giantKiller (Unity: Rafe)", label: "Stat: +crit chance against an enemy with more max HP", params: [P("amt", "% crit chance", 25, 1, 60)],
+      value: (p) => pct(p.amt) * K.critMult * K.allyTurn * 0.6, text: (p) => `+${p.amt}% crit chance against an enemy with more max HP than it` },
+    { id: "unbowed", cat: "stat", game: "unbowed (Unity: Alistair)", label: "Stat: −% damage from an enemy with more max HP", params: [P("amt", "% less damage", 20, 1, 50)],
+      value: (p) => pct(p.amt) * K.incomingTurn * K.hitsTaken * 0.35, text: (p) => `it takes ${p.amt}% less damage from an enemy with more max HP than it` },
+    { id: "inRhythm", cat: "stat", game: "inRhythm (Unity: Reginald)", label: "Stat: +% damage for each skill in a row on the same enemy", params: [P("amt", "% damage for each", 6, 1, 20), P("max", "skills counted at most", 5, 1, 8)],
+      value: (p) => pct(p.amt) * K.allyTurn * Math.min(p.max, 1.5), text: (p) => `each skill in a row on the same enemy deals ${p.amt}% more (up to ${plural(p.max, "skill")})` },
+    { id: "watchful", cat: "stat", game: "watchful (Unity: Elowen)", label: "Stat: action bar when an enemy starts charging", params: [P("pct", "% of a turn", 30, 5, 100, 5)],
+      value: (p) => K.lightWorth * pct(p.pct) * K.allyTurn * K.tempoCap * K.chargeOdds, text: (p) => `when an enemy starts charging, it gains ${p.pct}% action bar` },
+    { id: "twinShields", cat: "stat", game: "twinShields (Unity: Valencia)", label: "Stat: the first hit between its turns is −% weaker", params: [P("amt", "% weaker", 30, 5, 60, 5)],
+      value: (p) => pct(p.amt) * K.incomingTurn * 0.6, text: (p) => `the first hit it takes between its turns is ${p.amt}% weaker` },
+    { id: "wellPadded", cat: "stat", game: "wellPadded (Unity: Wellington)", label: "Stat: −% damage from the Quarry", params: [P("amt", "% less damage", 20, 1, 50)],
+      value: (p) => pct(p.amt) * K.incomingTurn * K.hitsTaken * K.quarryOdds, text: (p) => `it takes ${p.amt}% less damage from the Quarry` },
     // Gildsanctum (Unity): Lustre gives hits back (each stack 6% of a hit, up to 5; a hit dulls one; ~6 PP a stack over its life).
     { id: "lustre", cat: "buff", game: "lustre (Unity: Gildsanctum)", label: "Lustre (each stack gives back 6% of a hit; a hit dulls one)", params: [P("n", "Lustre", 1, 1, 5)],
       value: (p) => p.n * K.lustrePP, text: (p) => `gains ${p.n} Lustre (each gives back 6% of a hit, up to 5; a hit dulls one)` },
