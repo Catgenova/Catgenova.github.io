@@ -208,17 +208,17 @@ await step("ticks made faster than they save all land, one save at a time", asyn
   await pg.reload(); await pg.waitForSelector(".rm-bar");
 });
 
-await step("the benchmarks light as the bar passes them", async () => {
+await step("every goal weighs the same, and the benchmarks wait for the bar", async () => {
   const keys = await pg.$$eval("input[data-key]", (els) => els.map((e) => e.dataset.key));
   assert.equal(keys.length, total - untickable, "every goal but the Empty rows' can be ticked");
-  // Every goal weighs the same: 70% of them is 70% of the bar, past pre-alpha (60%) and alpha (70%), short of beta (80%).
-  const half = keys.slice(0, Math.ceil(total * 0.7));
+  // Every goal weighs the same. This board's Empty rows can't be ticked, so every other goal ticked is 295 of 537
+  // (54%): short of the owner's first benchmark, pre-alpha at 60%.
+  const half = keys;
   for (let i = 0; i < half.length; i += 150) assert.equal((await N("PUT", "/api/roadmap", { set: Object.fromEntries(half.slice(i, i + 150).map((k) => [k, true])) })).status, 200); // 200 changes a save at most
   await pg.reload();
-  await pg.waitForSelector(".rm-mark.hit");
-  assert.deepEqual(await pg.$$eval(".rm-mark.hit b", (els) => els.map((e) => e.textContent)), ["Pre-alpha", "Alpha"]);
-  assert.equal(await pg.textContent(".rm-pct b"), "70%");
-  assert.ok((await pg.textContent(".ab-bar")).includes("Alpha reached"));
+  await until(async () => (await pg.textContent(".rm-pct b")) === Math.floor((100 * keys.length) / total) + "%");
+  assert.equal(await pg.$$eval(".rm-mark.hit", (els) => els.length), 0, "no benchmark before 60%");
+  assert.ok((await pg.textContent(".ab-bar")).includes("before pre-alpha · Pre-alpha at 60%"));
   await shot(pg, "rm-02-half");
 });
 
