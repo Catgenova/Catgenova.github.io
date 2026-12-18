@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-17.44";
+  const VERSION = "2026-12-17.45";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -97,6 +97,12 @@
     moltPP: 25,          // one Shedding stack cleansed: Fresh Scales (+15% ATK, +10% speed, 2 turns) and a 4% max HP heal, some wasted
     shedTypical: 3,      // the Shedding a hero typically holds when it molts
     shedWorth: 0.3,      // what Fireshed's pieces are worth in play, as a share of the above (the round robin: strikes back and molts come less often than they read)
+    luckPP: 8,           // one Luck held (Diceroll): +8% crit chance, dodge and effect chance until it is spent on a low roll
+    jinxPP: 6,           // one Jinx on an enemy: -8% crit chance, dodge, effect chance and resistance for 3 turns (dodge is often 0 already)
+    luckTypical: 2.5,    // the Luck a hero typically holds when it spends it
+    jinxTypical: 2,      // the Jinx typically on one enemy
+    dieAvg: 3.6,         // an average die roll, a little over 3.5 for the Luck that pushes low ones up
+    diceWorth: 0.3,      // what Diceroll's pieces are worth in play, as a share of the above (the sim of 2026-12-17: at 1 the kits came out too small)
     occupancy: 0.9,      // a positional only works in its position
     offRow: 0.5,         // …and half as often when that isn't the hero's own row
     band: 0.06,          // ± around the star target
@@ -149,6 +155,7 @@
     "marked-enemy": { label: "The marked enemy (else the chosen one)", side: "enemy", n: 1, w: () => 1 },
     "dullest-ally": { label: "The ally with the least Lustre (Gildsanctum)", side: "ally", n: 1, w: () => 1 },
     "most-shed-ally": { label: "The ally with the most Shedding (Fireshed)", side: "ally", n: 1, w: () => 1.05 },
+    "least-luck-ally": { label: "The ally with the least Luck (Diceroll)", side: "ally", n: 1, w: () => 1.05 },
     "last-attacker": { label: "Whoever hit it last (Gildsanctum)", side: "enemy", n: 1, w: () => 1.05 },
     "lustre-foe": { label: "The enemy that last hit an ally with Lustre (Gildsanctum)", side: "enemy", n: 1, w: () => 1.05 },
     "worst-enemy": { label: "The enemy that has hurt its side most (Gildsanctum)", side: "enemy", n: 1, w: () => 1.1 },
@@ -937,6 +944,68 @@
       value: (p) => K.shedWorth * (0.6 * healPP(p.pct) * K.shieldDecay), text: (p) => `an ally's Shedding stack that runs out leaves a shield of ${p.pct}% max HP` },
     { id: "firstLight", cat: "stat", game: "firstLight (Unity: Solenne)", label: "Stat: an ally that molts from 5 stacks gains action bar", params: [P("amt", "% of a turn", 30, 5, 60, 5)],
       value: (p) => K.shedWorth * (0.25 * pct(p.amt) * K.allyTurn * K.tempoCap), text: (p) => `an ally that molts from 5 stacks gains ${p.amt}% action bar` },
+    // Diceroll (Unity): Luck (+8% crit chance, dodge and effect chance; a low die roll spends it), Jinx (the same off an enemy, and resistance), dice and coins.
+    { id: "luck", cat: "buff", game: "luck (Unity: Diceroll)", label: "Luck (+crit, dodge and chance; spent on low rolls)", params: [P("n", "Luck", 1, 1, 5)],
+      value: (p) => K.diceWorth * p.n * K.luckPP, text: (p) => `gains ${p.n} Luck (up to 5; each +8% crit chance, dodge and effect chance; a low die roll spends it)` },
+    { id: "jinx", cat: "debuff", game: "jinx (Unity: Diceroll)", label: "Jinx (-crit, dodge, chance and resistance)", params: [P("n", "Jinx", 1, 1, 5)],
+      chance: true, value: (p) => K.diceWorth * p.n * K.jinxPP, text: (p) => `${p.n} Jinx (up to 5, 3 turns each; -8% crit chance, dodge, effect chance and resistance)` },
+    { id: "diceHit", cat: "damage", game: "diceHit (Unity: Aurox, Gravitas)", label: "Die roll: damage per pip",
+      params: [P("mult", "% ATK per pip", 35, 5, 200, 5), P("drain", "% action bar on 5-6", 0, 0, 60, 5), P("stun", "stun turns on a 6", 0, 0, 2)],
+      value: (p) => K.hit * pct(p.mult) * K.dieAvg + pct(p.drain) * K.allyTurn * K.tempoCap * (2 / 6) * K.accuracy + K.allyTurn * p.stun * (1 / 6) * K.accuracy,
+      text: (p) => `rolls a die: ${p.mult}% ATK per pip${p.drain ? `; a 5 or 6 drains ${p.drain}% action bar` : ""}${p.stun ? `; a 6 stuns ${turnsTxt(p.stun)}` : ""}` },
+    { id: "fanHammer", cat: "damage", game: "fanHammer (Unity: Sixpence)", label: "Die roll: that many shots at random enemies", params: [P("mult", "% ATK a shot", 30, 5, 200, 5)],
+      value: (p) => K.hit * pct(p.mult) * K.dieAvg, text: (p) => `rolls a die: that many shots of ${p.mult}% ATK at random enemies` },
+    { id: "roulette", cat: "damage", game: "roulette (Unity: Sixpence)", label: "Die roll: 2-6 a big hit, a 1 jams (Luck)", params: [P("mult", "% ATK", 260, 10, 1000, 10), P("n", "Luck on a 1", 3, 0, 5)],
+      value: (p) => K.hit * pct(p.mult) * (5.5 / 6) + K.diceWorth * p.n * K.luckPP * (0.5 / 6), text: (p) => `rolls a die: 2 to 6 deals ${p.mult}% ATK; a 1 jams and it gains ${p.n} Luck` },
+    { id: "coinFlip", cat: "damage", game: "coinFlip (Unity: Divedenda)", label: "Coin flip: heads a big hit, tails a small one and Luck",
+      params: [P("high", "% ATK on heads", 150, 10, 600, 10), P("low", "% ATK on tails", 60, 0, 300, 10), P("n", "Luck on tails", 1, 0, 3)],
+      value: (p) => K.hit * (pct(p.high) * 0.6 + pct(p.low) * 0.4) + K.diceWorth * p.n * K.luckPP * 0.4, text: (p) => `flips a coin: heads ${p.high}% ATK; tails ${p.low}% ATK and ${p.n} Luck` },
+    { id: "doubleOrNothing", cat: "damage", game: "doubleOrNothing (Unity: Divedenda)", label: "Coin flip: heads hits 2 random enemies, tails Luck",
+      params: [P("mult", "% ATK", 120, 10, 600, 10), P("n", "Luck on tails", 2, 0, 5)],
+      value: (p) => K.hit * pct(p.mult) * (1 + K.aoeDecay) * 0.6 + K.diceWorth * p.n * K.luckPP * 0.4, text: (p) => `flips a coin: heads ${p.mult}% ATK to 2 random enemies; tails ${p.n} Luck` },
+    { id: "dividends", cat: "damage", game: "dividends (Unity: Divedenda)", label: "Spend all Luck: a hit, + per Luck spent",
+      params: [P("mult", "% ATK", 80, 5, 600, 5), P("per", "% more per Luck", 30, 0, 100, 5)],
+      value: (p) => K.hit * pct(p.mult) * (1 + pct(p.per) * K.luckTypical) - K.diceWorth * K.luckTypical * K.luckPP * 0.3, text: (p) => `spends all its Luck: ${p.mult}% ATK, +${p.per}% for each Luck spent` },
+    { id: "shareLuck", cat: "buff", game: "shareLuck (Unity: Fortuna)", label: "Spend all Luck: each target gains that much", params: [],
+      value: () => K.diceWorth * K.luckTypical * K.luckPP * 0.8, text: () => `spends all its Luck: each target gains that much` },
+    { id: "touchOfGold", cat: "damage", game: "touchOfGold (Unity: Aurox)", label: "A hit, + per Jinx on the target; the Jinx turns to Luck",
+      params: [P("mult", "% ATK", 220, 10, 1000, 10), P("per", "% more per Jinx", 40, 0, 100, 5)],
+      value: (p) => K.hit * pct(p.mult) * (1 + pct(p.per) * K.jinxTypical) + K.diceWorth * K.jinxTypical * (K.luckPP - K.jinxPP * 0.5), text: (p) => `${p.mult}% ATK, +${p.per}% for each Jinx on the target; the Jinx turns to its Luck` },
+    { id: "finalTally", cat: "damage", game: "finalTally (Unity: Tally)", label: "A hit, + per Jinx on the enemy side",
+      params: [P("mult", "% ATK", 120, 10, 1000, 10), P("per", "% more per Jinx", 20, 0, 60, 5)],
+      value: (p) => K.hit * pct(p.mult) * (1 + pct(p.per) * K.jinxTypical * 2.5), text: (p) => `${p.mult}% ATK, +${p.per}% for every Jinx on the enemy side` },
+    { id: "wreckingFortune", cat: "damage", game: "wreckingFortune (Unity: Gravitas)", label: "An undodgeable hit; Luck buys a sure crit",
+      params: [P("mult", "% ATK", 230, 10, 1000, 10), P("cost", "Luck", 3, 1, 5)],
+      value: (p) => K.hit * pct(p.mult) * (1.05 + 0.5 * (1 - K.critRate) * K.critMult) - K.diceWorth * 0.5 * p.cost * K.luckPP * 0.5, text: (p) => `${p.mult}% ATK that can't be dodged; with ${p.cost} Luck it spends them and crits` },
+    { id: "gildedGolem", cat: "heal", game: "gildedGolem (Unity: Midas)", label: "Shield of the caster's max HP; attackers gain Jinx",
+      params: [P("pct", "% of its max HP", 12, 1, 50), TURNS(2, 4)],
+      value: (p) => healPP(p.pct * 1.3) * K.shieldDecay + K.diceWorth * K.jinxPP * 0.6 * p.turns / 2, multiOverheal: true, text: (p) => `a shield of ${p.pct}% of its max HP ${turnsTxt(p.turns)}; whoever hits a Gilded ally gains a Jinx` },
+    { id: "luckyVolley", cat: "heal", game: "luckyVolley (Unity: Broadside)", label: "Die roll: that many random allies gain Luck and heal", params: [P("pct", "% max HP a ball", 6, 1, 30)],
+      value: (p) => K.dieAvg * (K.diceWorth * K.luckPP + healPP(p.pct) * K.overheal), text: (p) => `rolls a die: that many random allies each gain 1 Luck and heal ${p.pct}% max HP` },
+    { id: "goldenClutch", cat: "heal", game: "goldenClutch (Unity: Ovette)", label: "Die roll: a heal per pip; a 6 gives action bar",
+      params: [P("pct", "% max HP per pip", 4, 1, 15), P("amt", "% of a turn on a 6", 50, 0, 100, 5)],
+      value: (p) => healPP(p.pct * K.dieAvg) * K.overheal + pct(p.amt) * (1 / 6) * K.allyTurn * K.tempoCap, multiOverheal: true, text: (p) => `rolls a die: heals ${p.pct}% max HP per pip; a 6 gives ${p.amt}% action bar` },
+    { id: "nestEgg", cat: "buff", game: "nestEgg (Unity: Ovette)", label: "A Golden Egg: a random buff after a while",
+      params: [P("amt", "% of the buff", 30, 5, 100, 5), TURNS(2, 3)],
+      value: (p) => pct(p.amt) * K.allyTurn * 2 * K.assist * 0.85 * (7 / 6), text: (p) => `a Golden Egg: in ${p.turns} turns it hatches into a ${p.amt}% buff picked by a die (a 6 gives two)` },
+    { id: "pullStrings", cat: "stat", game: "pullStrings (Unity: Midas)", label: "Stat: re-roll an ally's 1 or 2", params: [P("n", "re-rolls between its turns", 1, 1, 3)],
+      value: (p) => K.diceWorth * p.n * 0.5 * 2.5 * K.hit * 0.35, text: (p) => `${p.n} time(s) between its turns, an ally's die of 1 or 2 is rolled again` },
+    { id: "compoundInterest", cat: "stat", game: "compoundInterest (Unity: Fortuna)", label: "Stat: Luck when it holds enough", params: [P("n", "Luck it needs", 3, 1, 5)],
+      value: (p) => K.diceWorth * K.luckPP * 0.5 * (6 - p.n) / 3, text: (p) => `holding ${p.n} Luck or more as its turn starts, it gains 1 more` },
+    { id: "goldenHands", cat: "stat", game: "goldenHands (Unity: Aurox)", label: "Stat: its crits Jinx the target", params: [P("n", "Jinx", 1, 1, 3)],
+      value: (p) => K.diceWorth * p.n * K.jinxPP * K.critRate * 1.5, text: (p) => `its crits give the target ${p.n} Jinx` },
+    { id: "heavyPurse", cat: "stat", game: "heavyPurse (Unity: Gravitas)", label: "Stat: +ATK for each Luck it holds", params: [P("amt", "% ATK per Luck", 4, 1, 15)],
+      value: (p) => pct(p.amt) * K.luckTypical * K.allyTurn * 0.8, text: (p) => `+${p.amt}% ATK for each Luck it holds` },
+    { id: "loadedScales", cat: "stat", game: "loadedScales (Unity: Tally)", label: "Stat: its side's dice never roll under a floor", params: [P("min", "lowest roll", 2, 2, 4)],
+      value: (p) => K.diceWorth * (p.min - 1) * 3, text: (p) => `its side's dice never roll under ${p.min}` },
+    { id: "luckyEgg", cat: "stat", game: "luckyEgg (Unity: Ovette)", label: "Stat: an ally that rolls a 1 gains Luck", params: [P("n", "Luck", 1, 1, 3)],
+      value: (p) => K.diceWorth * p.n * K.luckPP * 0.3, text: (p) => `an ally that rolls a 1 gains ${p.n} Luck` },
+    { id: "payout", cat: "stat", game: "payout (Unity: Divedenda)", label: "Stat: action bar when an ally gains Luck", params: [P("amt", "% of a turn", 5, 1, 20)],
+      value: (p) => pct(p.amt) * K.allyTurn * K.tempoCap * 1.5, text: (p) => `it gains ${p.amt}% action bar when an ally gains Luck (once a skill)` },
+    { id: "lastChamber", cat: "stat", game: "lastChamber (Unity: Sixpence)", label: "Stat: its rolls of 6 hit harder", params: [P("amt", "% more damage", 50, 10, 150, 10)],
+      value: (p) => pct(p.amt) * (1 / 6) * K.hit * 1.4, text: (p) => `its rolls of 6 deal ${p.amt}% more damage` },
+    { id: "loadedCannons", cat: "stat", game: "loadedCannons (Unity: Broadside)", label: "Stat: its rolls of 1 count higher", params: [P("face", "what a 1 counts as", 6, 2, 6)],
+      value: (p) => (p.face - 1) / 6 * 4, text: (p) => `its rolls of 1 count as ${p.face}` },
     // Gildsanctum (Unity): Lustre gives hits back (each stack 6% of a hit, up to 5; a hit dulls one; ~6 PP a stack over its life).
     { id: "lustre", cat: "buff", game: "lustre (Unity: Gildsanctum)", label: "Lustre (each stack gives back 6% of a hit; a hit dulls one)", params: [P("n", "Lustre", 1, 1, 5)],
       value: (p) => p.n * K.lustrePP, text: (p) => `gains ${p.n} Lustre (each gives back 6% of a hit, up to 5; a hit dulls one)` },
