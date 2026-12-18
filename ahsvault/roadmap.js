@@ -14,7 +14,8 @@
     ["battleart", "Battle Art", "The battle animations are done"],
     ["portraits", "Portraits", "The dialogue portraits are done"],
   ];
-  // A sect's row has a sixth mark, Lore (the owner, 2026-12-18); the bosses keep the five.
+  // A sect's row has a sixth mark, Lore (the owner, 2026-12-18); the bosses keep the five. Lore isn't ticked by hand:
+  // it ticks itself once every hero of the sect has lore written on the Characters tab (`auto`, filled by sects()).
   const SECT_COLS = [...HERO_COLS, ["lore", "Lore", "Every hero of the sect has its lore written"]];
   const CHAPTERS = 10, BATTLES = 12, TESTERS = 25;
   // Bosses that are owed and not made yet: so many Empty rows each (counted, not tickable), under the heroes' five marks.
@@ -60,7 +61,7 @@
   // Always offered in a sect's race drop-down, whether or not a sect is filed under them yet.
   const RACES = ["Avian", "Bear", "Boar", "Cat", "Drake", "Human", "Wolf"];
 
-  let V, root = null, doc = { checks: {}, races: {} }, timer = 0;
+  let V, root = null, doc = { checks: {}, races: {} }, timer = 0, auto = {};
   // Saves go to the Worker one at a time: it rewrites one file, so two saves at once would each start from the same
   // copy and the later would undo the earlier. Ticks made while a save is out wait in `pending` and all go in the
   // next one. `server` is the roadmap as the Worker last gave it; what is shown is that with the waiting changes on top.
@@ -107,12 +108,14 @@
       if (!key) continue;
       const s = by.get(key) || { key, name: String(c.sect).trim(), heroes: 0, lore: 0, els: {} };
       s.heroes++;
-      if (String(c.lore || "").trim()) s.lore++; // the Lore box's tooltip says how many have it written
+      if (String(c.lore || "").trim()) s.lore++; // Lore ticks itself when this reaches the sect's heroes
       if (c.element) s.els[c.element] = (s.els[c.element] || 0) + 1;
       by.set(key, s);
     }
     const list = [...by.values()];
+    auto = {};
     for (const s of list) {
+      auto[`hero:${s.key}:lore`] = s.lore === s.heroes;
       s.element = Object.entries(s.els).sort((a, b) => b[1] - a[1])[0]?.[0] || "";
       s.race = doc.races[s.key] || KNOWN_RACE[s.key] || NO_RACE;
     }
@@ -166,14 +169,16 @@
       heroKeys: heroes.flatMap((r) => r.keys), narrKeys: chapters.flatMap((c) => c.keys), prodKeys: [...store.map((s) => s.key), ...testers],
     };
   }
-  const done = (keys) => keys.filter((k) => doc.checks[k]).length;
+  // A goal that ticks itself (a sect's Lore) is done when the vault says so; any other when someone ticked it.
+  const done = (keys) => keys.filter((k) => (k in auto ? auto[k] : doc.checks[k])).length;
+  const autoBox = (key, label, note) => `<label class="rm-box auto" title="${esc(`${label} · ${note} · ticks itself`)}"><input type="checkbox" disabled data-auto="${esc(key)}"${auto[key] ? " checked" : ""} aria-label="${esc(label)}"><span></span></label>`;
   const pct = (keys) => (keys.length ? Math.floor((done(keys) / keys.length) * 100) : 0);
   const count = (keys) => `<span class="rm-count">${done(keys)}/${keys.length}</span>`;
   const mini = (keys) => `<span class="rm-mini" aria-hidden="true"><i style="width:${keys.length ? (done(keys) / keys.length) * 100 : 0}%"></i></span>`;
 
-  function box(key, label, note) {
+  function box(key, label) {
     const c = doc.checks[key];
-    const when = (c ? `${label}: ticked by ${c.by || "someone"}${c.at ? " on " + new Date(c.at).toLocaleDateString() : ""}` : label) + (note ? " · " + note : "");
+    const when = c ? `${label}: ticked by ${c.by || "someone"}${c.at ? " on " + new Date(c.at).toLocaleDateString() : ""}` : label;
     return `<label class="rm-box${saving.has(key) ? " saving" : ""}" title="${esc(saving.has(key) ? label + ": saving…" : when)}"><input type="checkbox" data-key="${esc(key)}"${c ? " checked" : ""} aria-label="${esc(label)}"><span></span></label>`;
   }
 
@@ -199,7 +204,7 @@
             <td class="rm-race"></td>
           </tr>` : `<tr>
             <th class="rm-name"><span class="rm-el el-${esc(s.element)}" title="${esc(s.element)}"></span><a href="#/sects/${esc(s.key)}">${esc(s.name)}</a><small>${esc(s.element || "no element")} · ${s.heroes} hero${s.heroes === 1 ? "" : "es"}</small></th>
-            ${SECT_COLS.map(([id, label]) => `<td>${box(`hero:${s.key}:${id}`, `${s.name}: ${label}`, id === "lore" ? `${s.lore} of ${s.heroes} heroes have lore written` : "")}</td>`).join("")}
+            ${SECT_COLS.map(([id, label]) => `<td>${id === "lore" ? autoBox(`hero:${s.key}:lore`, `${s.name}: ${label}`, `${s.lore} of ${s.heroes} heroes have lore written`) : box(`hero:${s.key}:${id}`, `${s.name}: ${label}`)}</td>`).join("")}
             <td class="rm-race${saving.has("race:" + s.key) ? " saving" : ""}"><select data-race="${esc(s.key)}" aria-label="${esc(s.name)}'s race">
               ${s.race === NO_RACE ? `<option value="" selected>Choose…</option>` : ""}
               ${m.races.map((x) => `<option${x === s.race ? " selected" : ""}>${esc(x)}</option>`).join("")}

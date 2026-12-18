@@ -926,6 +926,9 @@ p.clip-stale, .clip-ask { margin: 6px 0 0; }
 @keyframes rm-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .rm-box.saving::after { animation: none; } }
 .rm-empty .rm-name { color: var(--dim); font-style: italic; }
+.rm-box.auto { cursor: default; }
+.rm-box.auto:hover span { border-color: var(--line-2); }
+.rm-box.auto input:checked + span, .rm-box.auto:hover input:checked + span { border-color: var(--ok); }
 .rm-box.off { cursor: not-allowed; }
 .rm-box.off span { background: repeating-linear-gradient(45deg, var(--well), var(--well) 4px, var(--panel-2) 4px, var(--panel-2) 8px); border-style: dashed; }
 .rm-box.off:hover span { border-color: var(--line-2); }

@@ -120,10 +120,10 @@ await step("the tab shows the bar, its four benchmarks and the three sections", 
   assert.deepEqual(await pg.$$eval(".rm-mark small", (els) => els.map((e) => e.textContent)), ["60%", "70%", "80%", "100%"]);
   assert.deepEqual(await pg.$$eval(".rm-main h2", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Heroes", "MC", "Loot Bosses", "Elemental Bosses", "Dungeon Bosses", "World Bosses", "Guild Bosses", "Narration", "UI", "Events", "Economy", "Production"]);
   assert.ok((await pg.textContent(".ab-bar")).includes(`0 of ${total} goals`));
-  // Heroes: a subsection a race, a row a sect, six ticks a row (Lore is the sixth; a boss has five). Chiseldrake has no race on record.
+  // Heroes: a subsection a race, a row a sect, five ticks a row and Lore, which ticks itself (a boss has the five). Chiseldrake has no race on record.
   assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub h3", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Cat", "Human", "No race yet"]);
-  assert.equal(await pg.$$eval('input[data-key^="hero:crystalbound:"]', (els) => els.length), 6);
-  assert.match(await pg.$eval('label:has(input[data-key="hero:crystalbound:lore"])', (e) => e.title), /Crystalbound: Lore · 0 of 2 heroes have lore written/);
+  assert.equal(await pg.$$eval('input[data-key^="hero:crystalbound:"]', (els) => els.length), 5);
+  assert.deepEqual(await pg.$eval('input[data-auto="hero:crystalbound:lore"]', (e) => [e.disabled, e.checked, e.parentElement.title]), [true, false, "Crystalbound: Lore · 0 of 2 heroes have lore written · ticks itself"]);
   assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub:first-of-type thead th", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Sect", "Design", "Kit", "Balance", "Battle Art", "Portraits", "Lore", "Race"]);
   // A race's missing elements are Empty rows: they count, and can't be ticked.
   assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub:first-of-type tbody tr", (els) => els.map((e) => e.querySelector("th").firstElementChild.title + ":" + (e.classList.contains("rm-empty") ? "empty" : "sect"))), ["fire:sect", "wind:empty", "water:empty", "dark:empty", "light:empty"]);
@@ -164,6 +164,27 @@ await step("the tab shows the bar, its four benchmarks and the three sections", 
   assert.equal(await pg.$$eval('input[data-key^="prod:tester:"]', (els) => els.length), 25);
   assert.deepEqual(await pg.$$eval('select[data-race="crystalbound"] option', (els) => els.map((e) => e.textContent)), ["Avian", "Bear", "Boar", "Cat", "Drake", "Human", "Wolf", "New race…"]);
   await shot(pg, "rm-01-empty");
+});
+
+await step("a sect's Lore ticks itself once every one of its heroes has lore", async () => {
+  const two = (await N("GET", "/api/state")).body.characters.filter((c) => c.sect === "Crystalbound");
+  assert.equal(two.length, 2);
+  const lore = async (c, text) => assert.equal((await N("PUT", "/api/characters/" + c.id, { ...c, lore: text })).status, 200);
+  const box = () => pg.$eval('input[data-auto="hero:crystalbound:lore"]', (e) => [e.checked, e.parentElement.title]);
+  await lore(two[0], "Born of glass.");
+  await pg.reload(); await pg.waitForSelector(".rm-bar");
+  assert.deepEqual(await box(), [false, "Crystalbound: Lore · 1 of 2 heroes have lore written · ticks itself"]);
+  assert.ok((await pg.textContent(".ab-bar")).includes(`0 of ${total} goals`));
+  await lore(two[1], "Salt and cold.");
+  await pg.reload(); await pg.waitForSelector(".rm-bar");
+  assert.deepEqual(await box(), [true, "Crystalbound: Lore · 2 of 2 heroes have lore written · ticks itself"]);
+  assert.ok((await pg.textContent(".ab-bar")).includes(`1 of ${total} goals`), "it counts on the bar");
+  assert.deepEqual((await N("GET", "/api/roadmap")).body.checks, {}, "nothing was saved for it");
+  await shot(pg, "rm-01b-lore");
+  // Back to no lore, for the counts below.
+  await lore(two[0], ""); await lore(two[1], "");
+  await pg.reload(); await pg.waitForSelector(".rm-bar");
+  assert.ok((await pg.textContent(".ab-bar")).includes(`0 of ${total} goals`));
 });
 
 await step("a tick is saved, moves the bar and shows for the other person", async () => {
@@ -211,8 +232,8 @@ await step("ticks made faster than they save all land, one save at a time", asyn
 
 await step("every goal weighs the same, and the benchmarks wait for the bar", async () => {
   const keys = await pg.$$eval("input[data-key]", (els) => els.map((e) => e.dataset.key));
-  assert.equal(keys.length, total - untickable, "every goal but the Empty rows' can be ticked");
-  // Every goal weighs the same. This board's Empty rows can't be ticked, so every other goal ticked is 298 of 548
+  assert.equal(keys.length, total - untickable - 3, "every goal but the Empty rows' and the three sects' Lore can be ticked");
+  // Every goal weighs the same. This board's Empty rows can't be ticked, so every other goal ticked is 295 of 548
   // (54%): short of the owner's first benchmark, pre-alpha at 60%.
   const half = keys;
   for (let i = 0; i < half.length; i += 150) assert.equal((await N("PUT", "/api/roadmap", { set: Object.fromEntries(half.slice(i, i + 150).map((k) => [k, true])) })).status, 200); // 200 changes a save at most
