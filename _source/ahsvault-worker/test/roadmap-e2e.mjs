@@ -155,7 +155,7 @@ await step("the tab shows the bar, its four benchmarks and the three sections", 
   assert.equal(await pg.$$eval('input[data-key^="event:"]', (els) => els.length), 21);
   assert.deepEqual(await pg.$$eval('.rm-main[data-section="economy"] .rm-sub h3', (els) => els.map((e) => e.firstChild.textContent.trim())), ["Event Store", "Gem Store", "Cash Store"]);
   assert.deepEqual(await pg.$$eval('input[data-key^="econ:"]', (els) => els.map((e) => e.dataset.key)), ["econ:event:content", "econ:event:balance", "econ:event:cost", "econ:gem:content", "econ:gem:balance", "econ:gem:cost", "econ:cash:content", "econ:cash:balance", "econ:cash:cost"]);
-  assert.ok((await pg.textContent(".rm-main:nth-of-type(1) .rm-sub:first-of-type h3")).includes("0/25"));
+  assert.ok((await pg.textContent(".rm-main:nth-of-type(1) .rm-sub:first-of-type h3")).includes("0/30"));
   assert.equal(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub:nth-of-type(3) .rm-empty", (els) => els.length), 0, "no Empty rows under No race yet");
   await pg.click(".rm-empty .rm-box", { force: true });
   assert.equal(await pg.$$eval(".rm-empty input:checked", (els) => els.length), 0);
