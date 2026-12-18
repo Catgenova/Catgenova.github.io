@@ -83,7 +83,7 @@ assert.equal((await call("PUT", "/export/sect-catalog", { body: catalog, headers
 const sl = (await call("GET", "/api/sects", { token })).body;
 assert.equal(sl.catalog.effects.length, 2); assert.deepEqual(sl.sects, []);
 assert.equal((await call("PUT", "/api/sects/cryst", { token, body: { name: "Cryst", tiers: [{ count: 2, effect: "nope" }] } })).status, 400);
-assert.equal((await call("PUT", "/api/sects/cryst", { token, body: { name: "Other", tiers: [] } })).status, 400);
+assert.equal((await call("PUT", "/api/sects/cryst", { token, body: { name: "123", tiers: [] } })).status, 400); // a name needs letters (other letters rename: sects-e2e)
 const saved = await call("PUT", "/api/sects/cryst", { token, body: { name: "Cryst", theme: "Cold iron", lore: "Old", color: "#88ccff",
   tiers: [{ count: 3, name: "Chisel", effect: "chisel", a: 25 }, { count: 2, name: "Iron", effect: "def", a: "12.5" }] } });
 assert.equal(saved.status, 200);
