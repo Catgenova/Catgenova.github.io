@@ -124,7 +124,7 @@ await step("the tab shows the bar, its four benchmarks and the three sections", 
   assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub h3", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Cat", "Human", "No race yet"]);
   assert.equal(await pg.$$eval('input[data-key^="hero:crystalbound:"]', (els) => els.length), 6);
   assert.match(await pg.$eval('label:has(input[data-key="hero:crystalbound:lore"])', (e) => e.title), /Crystalbound: Lore · 0 of 2 heroes have lore written/);
-  assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub:first-of-type thead th", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Sect", "Design", "Kit", "Balance", "Battle Art", "Portraits", "Race"]);
+  assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub:first-of-type thead th", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Sect", "Design", "Kit", "Balance", "Battle Art", "Portraits", "Lore", "Race"]);
   // A race's missing elements are Empty rows: they count, and can't be ticked.
   assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub:first-of-type tbody tr", (els) => els.map((e) => e.querySelector("th").firstElementChild.title + ":" + (e.classList.contains("rm-empty") ? "empty" : "sect"))), ["fire:sect", "wind:empty", "water:empty", "dark:empty", "light:empty"]);
   assert.equal(await pg.$$eval(".rm-empty input", (els) => els.filter((e) => e.disabled && !e.checked).length), untickable);
