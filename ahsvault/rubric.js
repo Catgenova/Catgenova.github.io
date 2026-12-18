@@ -84,7 +84,7 @@
     eggRevivePP: 20,     // a hatching's revive at 10% HP, weighed by how often someone has fallen
     flareSwell: 0.2,     // a Flare's typical bonus: +1% per 1% max HP over base (Sunpulse's Swells and Sunrise)
     gustEdge: 0.3,       // a Gust's typical bonus: +1% per point of speed over the target, with Whisperchime's speed buffs and slows
-    rekindleRise: 0.35,  // how often a Rekindle is spent on a lethal blow before it runs out (Phoenix Court)
+    rekindleRise: 0.35,  // how often a Rekindle is spent on a lethal blow before it runs out (Phoenixcourt)
     hexLands: 1.0,       // other debuffs landing on a Hexed enemy per turn, each a bite (Nightbane)
     hexHaunt: 0.2,       // the share of a hex that lives again by haunting the next enemy
     curseTurnPP: 7,      // one more turn on every debuff a hero lands (Vex)
@@ -500,8 +500,8 @@
       value: (p) => K.incomingTurn * 1.5 * (1 - Math.pow(0.4, p.turns)), text: (p) => `bubble: the next hit is swallowed whole, ${turnsTxt(p.turns)}` },
     { id: "revive", cat: "heal", game: "revive, eggBearer", label: "Revive", params: [P("pct", "% max HP restored", 30, 1, 100)],
       value: (p) => 150 + healPP(p.pct) * 0.5, text: (p) => `revive with ${p.pct}% HP` },
-    // Rekindle (Unity: Phoenix Court): a lethal blow while it holds raises the hero at pct% HP instead (twice a fight at most).
-    { id: "rekindle", cat: "heal", game: "rekindle (Unity: Phoenix Court)", label: "Rekindle (a lethal blow raises it instead)", params: [P("pct", "% max HP it rises with", 30, 5, 100, 5), TURNS(2, 4)],
+    // Rekindle (Unity: Phoenixcourt): a lethal blow while it holds raises the hero at pct% HP instead (twice a fight at most).
+    { id: "rekindle", cat: "heal", game: "rekindle (Unity: Phoenixcourt)", label: "Rekindle (a lethal blow raises it instead)", params: [P("pct", "% max HP it rises with", 30, 5, 100, 5), TURNS(2, 4)],
       value: (p) => (150 + healPP(p.pct) * 0.5) * K.rekindleRise * Math.min(1, p.turns / 3),
       text: (p) => `Rekindled ${turnsTxt(p.turns)} (a lethal blow raises it at ${p.pct}% HP instead)` },
     { id: "cheatDeath", cat: "heal", game: "lastEmber (Stella), Nemeris", label: "Cheat death (once a battle)", params: [P("pct", "% max HP left standing", 1, 1, 60)],
