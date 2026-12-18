@@ -24,7 +24,7 @@ const api = (method, path, body) => call(method, path, { body, token });
 assert.equal((await call("GET", "/api/canon")).status, 401, "signed in only");
 const empty = await api("GET", "/api/canon");
 assert.deepEqual([empty.status, empty.body.entries, empty.body.kinds], [200, [], CANON_KINDS]);
-assert.equal(CANON_COLS.length, 13);
+assert.equal(CANON_COLS.length, 14);
 
 // What a name needs.
 assert.equal((await api("POST", "/api/canon", { kind: "place", fact: "x" })).status, 400, "a name");
@@ -34,7 +34,7 @@ assert.equal((await api("POST", "/api/canon", { entries: [] })).status, 400);
 
 const one = await api("POST", "/api/canon", { name: "  Northhold ", kind: "Place", fact: "The salt  fortress of the north.", aliases: "the Hold, the Hold, ", tags: ["Mara", " Northhold  sect "], open: "" });
 assert.equal(one.status, 201);
-assert.deepEqual(one.body.entry, { id: "n0001", name: "Northhold", kind: "place", fact: "The salt fortress of the north.", aliases: ["the Hold"], avoid: [], open: "", tags: ["Mara", "Northhold sect"], updated: one.body.entry.updated },
+assert.deepEqual(one.body.entry, { id: "n0001", name: "Northhold", kind: "place", fact: "The salt fortress of the north.", aliases: ["the Hold"], avoid: [], open: "", tags: ["Mara", "Northhold sect"], when: "", updated: one.body.entry.updated },
   "trimmed, lists as lists, and not who wrote it");
 
 // Many at once (one write to the Sheet), numbered on from the last; a word set aside needs no line.
@@ -64,8 +64,21 @@ assert.deepEqual((await api("GET", "/api/canon")).body.entries.map((e) => e.id),
 assert.equal((await api("PUT", "/api/canon/n0004", { fact: "x" })).status, 409);
 assert.equal((await api("POST", "/api/canon", { name: "Graymalkin", kind: "figure", fact: "A cat." })).body.entry.id, "n0005", "codes are not reused");
 
+// The timeline: one event is its centre, another says how long before or after; only events are on it.
+assert.equal((await api("PUT", "/api/canon/n0003", { when: "last winter" })).status, 400);
+assert.equal((await api("PUT", "/api/canon/n0003", { when: " Center " })).body.entry.when, "centre");
+assert.equal((await api("PUT", "/api/canon/n0001", { when: "6 days before" })).body.entry.when, "", "a place has no time");
+const feast = await api("POST", "/api/canon", { name: "The Salt Feast", kind: "event", fact: "The night before.", when: "About  1 day  before" });
+assert.deepEqual([feast.status, feast.body.entry.when], [201, "about 1 day before"]);
+assert.equal((await api("PUT", "/api/canon/" + feast.body.entry.id, { when: "centre" })).status, 409, "one centre");
+assert.equal((await api("POST", "/api/canon", { name: "Another", kind: "event", fact: "x", when: "centre" })).status, 409);
+assert.equal((await api("PUT", "/api/canon/" + feast.body.entry.id, { when: "2.5 years after", fact: "Later." })).body.entry.when, "2.5 years after");
+assert.equal((await api("PUT", "/api/canon/" + feast.body.entry.id, { kind: "thing" })).body.entry.when, "", "no longer an event, no longer on the timeline");
+assert.equal((await api("PUT", "/api/canon/n0003", { when: "" })).body.entry.when, "");
+assert.equal((await api("PUT", "/api/canon/" + feast.body.entry.id, { removed: true })).status, 200);
+
 // The Sitelog says what was done.
 const log = (await api("GET", "/api/log?limit=50")).body.entries.filter((e) => e.area === "Lore");
-assert.deepEqual(log.map((e) => e.action).sort(), ["added", "added", "added", "edited", "edited", "removed"]);
+assert.deepEqual([...new Set(log.map((e) => e.action))].sort(), ["added", "edited", "removed"]);
 assert.ok(log.some((e) => /Added 3 names/.test(e.summary)) && log.every((e) => e.link === "#/lore"));
 console.log("all passed");

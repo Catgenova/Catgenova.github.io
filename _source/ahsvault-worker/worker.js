@@ -25,8 +25,9 @@
 //   POST /api/attributes            { name, category, hero?, description, example } -> new proposal
 //   PUT  /api/attributes/<id>       { name?, category?, hero?, description?, example?, withdrawn? }
 //   GET  /api/canon                 the Lore tab's names (the Sheet's Canon tab): places, peoples, figures, events, things
-//   POST /api/canon                 { name, kind, fact, aliases?, avoid?, open?, tags? } or { entries: [those] } -> new names
-//   PUT  /api/canon/<id>            { name?, kind?, fact?, aliases?, avoid?, open?, tags?, removed? }
+//   POST /api/canon                 { name, kind, fact, aliases?, avoid?, open?, tags?, when? } or { entries: [those] } -> new names
+//   PUT  /api/canon/<id>            { name?, kind?, fact?, aliases?, avoid?, open?, tags?, when?, removed? }
+//                                   (when, an event's place on the timeline: "centre", or "[about ]6 days before|after")
 //   GET  /api/kits                  every saved skill kit (the Sheet's Kits tab)
 //   GET  /api/sects                 the Sects tab (name, theme, lore, colour, tiers) and the game's effect catalog
 //   PUT  /api/sects/<key>           { name, theme, lore, color, tiers: [{ count, name, effect, a, b, flavor?, atk?, hp? }] }
@@ -1831,24 +1832,27 @@ async function updateAttribute(g, id, body, user) {
 // written lore agrees on, the other names it goes by, names it must not be called, a question still to settle, and
 // tags (a hero, a sect, an event on this sheet, or any word). Where a name is said isn't stored: the page reads the
 // lore for that (ahsvault/lore.js). A kind of "ignore" is a word the page should stop offering as a name.
+// An event can be placed on the Lore tab's timeline: one event is its centre ("centre"), and any other says how long
+// before or after the centre it happened ("6 days before", "about 3 years after").
 
-export const CANON_COLS = ["ID", "Name", "Kind", "Fact", "Aliases", "Avoid", "Open", "Tags", "Created By", "Created", "Updated By", "Updated", "Removed"];
+export const CANON_COLS = ["ID", "Name", "Kind", "Fact", "Aliases", "Avoid", "Open", "Tags", "Created By", "Created", "Updated By", "Updated", "Removed", "When"];
+const CANON_WHEN = /^(about )?\d{1,6}(\.\d{1,2})? (day|week|month|year)s? (before|after)$/;
 export const CANON_KINDS = ["place", "people", "figure", "event", "thing", "ignore"];
 
 const rowToCanon = (r, i) => ({
   id: String(r[0]), name: String(cell(r[1])), kind: String(cell(r[2])), fact: String(cell(r[3])), aliases: String(cell(r[4])), avoid: String(cell(r[5])),
   open: String(cell(r[6])), tags: String(cell(r[7])), createdBy: String(cell(r[8])), created: String(cell(r[9])), updatedBy: String(cell(r[10])), updated: String(cell(r[11])),
-  removed: String(cell(r[12])), row: i + 2,
+  removed: String(cell(r[12])), when: String(cell(r[13])), row: i + 2,
 });
-const canonToRow = (a) => [a.id, a.name, a.kind, a.fact, a.aliases, a.avoid, a.open, a.tags, a.createdBy, a.created, a.updatedBy, a.updated, a.removed || ""];
+const canonToRow = (a) => [a.id, a.name, a.kind, a.fact, a.aliases, a.avoid, a.open, a.tags, a.createdBy, a.created, a.updatedBy, a.updated, a.removed || "", a.when || ""];
 const canonWords = (v) => [...new Set((Array.isArray(v) ? v : String(v || "").split(",")).map((x) => String(x).trim().replace(/\s+/g, " ").slice(0, 60)).filter(Boolean))].slice(0, 24);
 // What the page gets: the lists as lists, and when it was last changed (not by whom: that is in the Sitelog).
-const canonOut = (a) => ({ id: a.id, name: a.name, kind: a.kind, fact: a.fact, aliases: canonWords(a.aliases), avoid: canonWords(a.avoid), open: a.open, tags: canonWords(a.tags), updated: a.updated });
+const canonOut = (a) => ({ id: a.id, name: a.name, kind: a.kind, fact: a.fact, aliases: canonWords(a.aliases), avoid: canonWords(a.avoid), open: a.open, tags: canonWords(a.tags), when: a.when || "", updated: a.updated });
 const canonKey = (s) => String(s || "").trim().toLowerCase().replace(/^the\s+/, "").replace(/\s+/g, " ");
 
 async function readCanon(g) {
   await ensureTab(g, "Canon", CANON_COLS);
-  const [rows] = await g.sheetsGet(["Canon!A2:M"]);
+  const [rows] = await g.sheetsGet(["Canon!A2:N"]);
   return rows.map(rowToCanon).filter((a) => a.id);
 }
 
@@ -1865,8 +1869,19 @@ function cleanCanon(a, body, partial) {
     if (!CANON_KINDS.includes(k)) throw new HttpError(400, "kind is one of " + CANON_KINDS.join(", "));
     a.kind = k;
   }
+  if (body.when !== undefined) {
+    const w = String(body.when === null ? "" : body.when).trim().toLowerCase().replace(/\s+/g, " ").replace(/^center$/, "centre");
+    if (w && w !== "centre" && !CANON_WHEN.test(w)) throw new HttpError(400, "when is \"centre\", or how long before or after it: \"6 days before\", \"about 3 years after\"");
+    a.when = w;
+  }
+  if (a.kind !== "event") a.when = ""; // only an event is on the timeline
   if (!a.name) throw new HttpError(400, "give it a name");
   if (a.kind !== "ignore" && !a.fact) throw new HttpError(400, "say in one line what it is");
+}
+// The timeline has one centre.
+function oneCentre(all, a) {
+  const other = a.when === "centre" && all.find((x) => x !== a && !x.removed && x.when === "centre");
+  if (other) throw new HttpError(409, `the timeline's centre is "${other.name}": only one event can be`);
 }
 
 async function addCanon(g, body, user) {
@@ -1879,15 +1894,16 @@ async function addCanon(g, body, user) {
   let next = all.reduce((m, a) => Math.max(m, Number(a.id.replace(/\D/g, "")) || 0), 0);
   const made = [];
   for (const one of asked) {
-    const a = { id: "", name: "", kind: "", fact: "", aliases: "", avoid: "", open: "", tags: "", createdBy: user, created: now(), updatedBy: user, updated: now(), removed: "" };
+    const a = { id: "", name: "", kind: "", fact: "", aliases: "", avoid: "", open: "", tags: "", when: "", createdBy: user, created: now(), updatedBy: user, updated: now(), removed: "" };
     cleanCanon(a, one || {}, false);
+    oneCentre([...all, ...made], a);
     if (taken.has(canonKey(a.name))) throw new HttpError(409, `"${a.name}" is on the sheet already`);
     taken.add(canonKey(a.name));
     a.id = "n" + String(++next).padStart(4, "0");
     made.push(a);
   }
-  await g.sheetsUpdate([{ range: "Canon!A1:M1", values: [CANON_COLS] }]);
-  await g.sheetsAppend("Canon!A:M", made.map(canonToRow));
+  await g.sheetsUpdate([{ range: "Canon!A1:N1", values: [CANON_COLS] }]);
+  await g.sheetsAppend("Canon!A:N", made.map(canonToRow));
   await logChange(g, { area: "Lore", action: "added", target: made.length === 1 ? made[0].id : "", link: "#/lore",
     summary: made.length === 1 ? `Added "${made[0].name}" to the lore's names` : `Added ${made.length} names to the lore's names` });
   return many ? { entries: made.map(canonOut) } : { entry: canonOut(made[0]) };
@@ -1903,9 +1919,11 @@ async function updateCanon(g, id, body, user) {
   else {
     cleanCanon(a, body, true);
     if (all.some((x) => x !== a && !x.removed && canonKey(x.name) === canonKey(a.name))) throw new HttpError(409, `"${a.name}" is on the sheet already`);
+    oneCentre(all, a);
   }
   a.updatedBy = user; a.updated = now();
-  await g.sheetsUpdate([{ range: `Canon!A${a.row}:M${a.row}`, values: [canonToRow(a)] }]);
+  // The When column came after the tab's first rows: keep the header row complete.
+  await g.sheetsUpdate([{ range: "Canon!A1:N1", values: [CANON_COLS] }, { range: `Canon!A${a.row}:N${a.row}`, values: [canonToRow(a)] }]);
   await logChange(g, { area: "Lore", action: body.removed ? "removed" : "edited", target: a.id, link: "#/lore",
     summary: `${body.removed ? "Took" : "Edited"} "${a.name}" ${body.removed ? "off" : "in"} the lore's names` });
   return { entry: canonOut(a) };

@@ -82,5 +82,34 @@ step("the sheet is read against the lore: said where, not to be used, not on it,
   assert.equal(r.said.has("n0005"), false);
 });
 
+step("the timeline: events by how long before or after the centre, their heroes, and a thread for a hero in several", () => {
+  assert.deepEqual(Lore.when("Centre"), { centre: true, about: false, amount: 0, unit: "day", side: "", days: 0 });
+  assert.deepEqual(Lore.when("about 3 years before"), { centre: false, about: true, amount: 3, unit: "year", side: "before", days: -1095.75 });
+  assert.equal(Lore.when("6 days after").days, 6);
+  assert.equal(Lore.when("last winter"), null);
+  assert.equal(Lore.when(""), null);
+  assert.deepEqual(["centre", "1 day before", "about 2.5 years after"].map((t) => Lore.whenText(Lore.when(t))), ["centre", "1 day before", "about 2.5 years after"]);
+  // Tenfold the days, one step further: a week is told from the centre, and a century still fits.
+  assert.equal(Lore.timeX(0), 0);
+  assert.equal(Lore.timeX(-9), -1);
+  assert.equal(Lore.timeX(99), 2);
+  assert.ok(Lore.timeX(-36525) > -5 && Lore.timeX(-6) < -0.8);
+  const cast = [{ id: "c001", name: "Mara", element: "water" }, { id: "c002", name: "Oda", element: "light" }, { id: "c003", name: "Bit", element: "fire" }];
+  const t = Lore.timeline([
+    { id: "n1", name: "The Siege of Salt", kind: "event", when: "centre", tags: ["Mara", "oda", "Northhold", "walls"] },
+    { id: "n2", name: "The Salt Feast", kind: "event", when: "1 day before", tags: "Mara, Bit" },
+    { id: "n3", name: "The Thaw", kind: "event", when: "about 2 years after", tags: ["Mara"] },
+    { id: "n4", name: "The Founding", kind: "event", when: "", tags: ["Oda"] },
+    { id: "n5", name: "Northhold", kind: "place", when: "3 days before", tags: ["Mara"] },
+    { id: "n6", name: "Gone", kind: "event", when: "9 days before", removed: "x" },
+  ], cast);
+  assert.equal(t.centre.name, "The Siege of Salt");
+  assert.deepEqual(t.events.map((e) => [e.name, e.heroes.map((h) => h.name).join("+")]), [["The Salt Feast", "Mara+Bit"], ["The Siege of Salt", "Mara+Oda"], ["The Thaw", "Mara"]], "earliest first; a tag that is a hero is in it");
+  assert.ok(t.events[0].x < 0 && t.events[1].x === 0 && t.events[2].x > 2.8);
+  assert.deepEqual(t.threads.map((th) => [th.hero.name, th.events.map((e) => e.id).join(">")]), [["Mara", "n2>n1>n3"]], "only a hero in more than one event has a thread");
+  assert.deepEqual(t.unplaced.map((e) => e.name), ["The Founding"]);
+  assert.equal(Lore.timeline([{ id: "n2", name: "X", kind: "event", when: "1 day before" }], cast).centre, null);
+});
+
 console.log(failures ? `\n${failures} step(s) failed` : "\nAll steps passed");
 process.exit(failures ? 1 : 0);

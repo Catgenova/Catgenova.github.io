@@ -11,7 +11,8 @@
   const KINDS = [["place", "Places"], ["people", "Peoples"], ["figure", "Figures"], ["event", "Events"], ["thing", "Things"]];
   const KIND_NAME = { place: "Place", people: "People", figure: "Figure", event: "Event", thing: "Thing" };
   let V, root = null, entries = [], sources = [], rep = null, heroes = [], sects = [];
-  let filter = { q: "", kind: "", tag: "" }, open = new Set(), draft = null, busy = false;
+  let filter = { q: "", kind: "", tag: "" }, open = new Set(), draft = null, busy = false, time = null;
+  const UNITS = ["day", "week", "month", "year"];
 
   const esc = (s) => String(s === undefined || s === null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const keyOf = (s) => String(s || "").toLowerCase().replace(/[^a-z]/g, "");
@@ -68,7 +69,8 @@
     draw();
   }
   function unmount() {
-    root = null; draft = null; busy = false; open = new Set(); filter = { q: "", kind: "", tag: "" };
+    root = null; draft = null; busy = false; open = new Set(); filter = { q: "", kind: "", tag: "" }; time = null;
+    if (window.LoreTimeline) LoreTimeline.stop();
     const d = document.getElementById("cndlg");
     if (d && d.open) d.close();
   }
@@ -85,7 +87,7 @@
   function row(e) {
     const said = rep.said.get(e.id) || [], n = saidCount(e), wide = open.has(e.id);
     return `<article class="cn-row${e.open ? " unsettled" : ""}" id="cn-${esc(e.id)}">
-      <header><h3>${esc(e.name)}</h3>${(e.aliases || []).length ? `<span class="cn-aka">also ${e.aliases.map(esc).join(", ")}</span>` : ""}
+      <header><h3>${esc(e.name)}</h3>${(e.aliases || []).length ? `<span class="cn-aka">also ${e.aliases.map(esc).join(", ")}</span>` : ""}${whenOf(e)}
         <span class="spacer"></span>${e.open ? `<span class="chip cn-warn">to settle</span>` : ""}<button class="ghost small" data-edit="${esc(e.id)}">Edit</button></header>
       <p class="cn-fact">${esc(e.fact)}</p>
       ${tagsOf(e).length ? `<div class="cn-tags">${tagsOf(e).map((t) => chip(t)).join("")}</div>` : ""}
@@ -97,12 +99,45 @@
     </article>`;
   }
 
+  // An event's place in time, in words: "6 days before The fall of Cryst".
+  function whenOf(e) {
+    const w = e.kind === "event" && Lore.when(e.when);
+    if (!w) return "";
+    const centre = entries.find((x) => x.kind === "event" && x.id !== e.id && (Lore.when(x.when) || {}).centre);
+    return `<span class="cn-whenis">${w.centre ? "the centre of the timeline" : esc(Lore.whenText(w)) + (centre ? " " + esc(centre.name) : "")}</span>`;
+  }
+  // Events in the order they happened, the ones not placed last; every other kind by name.
+  const inOrder = (a, b) => {
+    const x = a.kind === "event" && Lore.when(a.when), y = b.kind === "event" && Lore.when(b.when);
+    return (x && y ? x.days - y.days : !!y - !!x) || Lore.bare(a.name).localeCompare(Lore.bare(b.name));
+  };
+
+  // The timeline, between the tags and the list: drawn by timeline.js once the page is in place.
+  function timeHTML() {
+    time = Lore.timeline(entries, heroes);
+    if (!time.events.length && !time.unplaced.length) return "";
+    const said = time.events.map((e) => `${e.name}, ${e.when.centre ? "the centre" : Lore.whenText(e.when)}`).join("; ");
+    return `<section class="cn-time" aria-label="Timeline">
+      <div class="cn-timehead"><h2>Timeline</h2>
+        <span class="muted small">${time.centre ? `how long before or after <b>${esc(time.centre.name)}</b> · each mark is ten times as far in time · a hero's thread joins the events it is in`
+          : time.events.length ? "no event is its centre yet: open one and make it the centre" : "open an event and say when it happened to place it here"}</span></div>
+      ${time.events.length ? `<canvas id="cntime" class="cn-timeline" role="img" aria-label="The timeline: ${esc(said)}"></canvas>` : ""}
+      ${time.unplaced.length ? `<p class="cn-unplaced small"><span class="muted">Not placed yet</span>${time.unplaced.map((e) => `<button class="chip cn-tag cn-event" data-edit="${esc(e.id)}" title="Say when it happened">${esc(e.name)}</button>`).join("")}</p>` : ""}
+    </section>`;
+  }
+  function startTime() {
+    const c = root && root.querySelector("#cntime");
+    if (!window.LoreTimeline) return;
+    if (!c) return LoreTimeline.stop();
+    LoreTimeline.start(c, time, { tag: filter.tag, pick: (name) => { filter.tag = same(filter.tag, name) ? "" : name; draw(); } });
+  }
+
   function listHTML() {
     const list = shown();
     if (!live().length) return `<div class="panel pad"><b>Nothing on the sheet yet.</b> <span class="muted">Add the world's names one at a time, or start from the names the page found in the lore, on the right.</span></div>`;
     if (!list.length) return `<div class="panel pad muted">No name matches. <button class="link" data-clear="1">Show all</button></div>`;
     return KINDS.map(([kind, title]) => {
-      const mine = list.filter((e) => e.kind === kind).sort((a, b) => Lore.bare(a.name).localeCompare(Lore.bare(b.name)));
+      const mine = list.filter((e) => e.kind === kind).sort(inOrder);
       return mine.length ? `<h2 class="cn-kind">${title} <span class="muted small">${mine.length}</span></h2><div class="panel cn-list">${mine.map(row).join("")}</div>` : "";
     }).join("");
   }
@@ -173,8 +208,10 @@
         <button class="primary" data-new="1">Add a name</button>
       </div>
       ${tagBar()}
+      ${timeHTML()}
       <div class="cn-cols"><section id="cnlist">${pickedTag()}${listHTML()}</section><aside>${side()}</aside></div>
     </div>`;
+    startTime();
     window.scrollTo(0, y);
   }
 
@@ -197,8 +234,13 @@
   }
 
   function edit(e, name) {
+    const w = (e && Lore.when(e.when)) || null;
     draft = e ? { id: e.id, name: e.name, kind: e.kind, fact: e.fact, aliases: (e.aliases || []).join(", "), avoid: (e.avoid || []).join(", "), open: e.open || "", tags: [...tagsOf(e)] }
       : { id: "", name: name || "", kind: filter.kind || "place", fact: "", aliases: "", avoid: "", open: "", tags: filter.tag ? [tagOf(filter.tag).text] : [] };
+    Object.assign(draft, { wside: !w ? "" : w.centre ? "centre" : w.side, wamount: w && !w.centre ? String(w.amount) : "", wunit: w && !w.centre ? w.unit : "day", wabout: !!(w && w.about) });
+    // The timeline's centre, when it is another event: this one is placed before or after it, and can't be the centre too.
+    const centre = entries.find((x) => x.kind === "event" && x.id !== draft.id && (Lore.when(x.when) || {}).centre);
+    const far = draft.wside === "before" || draft.wside === "after";
     let d = document.getElementById("cndlg");
     if (!d) { d = document.createElement("dialog"); d.id = "cndlg"; d.className = "cn-dlg"; document.body.append(d); }
     const used = [...new Set(live().flatMap(tagsOf))];
@@ -210,6 +252,20 @@
       <label>In one line<textarea id="cnfact" rows="2" maxlength="300" required placeholder="What the lore agrees on about it, in a sentence.">${esc(draft.fact)}</textarea></label>
       <div class="cn-two"><label title="Other names the lore uses for it: they count as the same name">Also called<input id="cnaliases" maxlength="400" value="${esc(draft.aliases)}" placeholder="separated by commas"></label>
         <label title="Old or wrong names: lore that still uses one is listed under To settle">Never call it<input id="cnavoid" maxlength="400" value="${esc(draft.avoid)}" placeholder="separated by commas"></label></div>
+      <div id="cnwhen"${draft.kind === "event" ? "" : " hidden"}>
+        <label for="cnwside">On the timeline <span class="cn-hint">${centre ? `how long before or after ${esc(centre.name)}` : "one event is its centre; the others say how long before or after it"}</span></label>
+        <div class="cn-whenline">
+          <select id="cnwside" aria-label="Where on the timeline">
+            <option value=""${draft.wside === "" ? " selected" : ""}>Not placed</option>
+            <option value="centre"${draft.wside === "centre" ? " selected" : ""}${centre ? " disabled" : ""}>The centre${centre ? ` (it is ${esc(centre.name)})` : ""}</option>
+            <option value="before"${draft.wside === "before" ? " selected" : ""}>Before${centre ? " " + esc(centre.name) : " the centre"}</option>
+            <option value="after"${draft.wside === "after" ? " selected" : ""}>After${centre ? " " + esc(centre.name) : " the centre"}</option>
+          </select>
+          <span class="cn-about"><input type="checkbox" id="cnwabout"${draft.wabout ? " checked" : ""}${far ? "" : " disabled"}><label for="cnwabout">about</label></span>
+          <input id="cnwamount" type="number" min="0" max="999999" step="any" inputmode="decimal" aria-label="How many" placeholder="how many" value="${esc(draft.wamount)}"${far ? " required" : " disabled"}>
+          <select id="cnwunit" aria-label="Days, weeks, months or years"${far ? "" : " disabled"}>${UNITS.map((u) => `<option value="${u}"${u === draft.wunit ? " selected" : ""}>${u}s</option>`).join("")}</select>
+        </div>
+      </div>
       <label for="cntag">Tags <span class="cn-hint">a hero, a sect, an event on the sheet, or any word</span></label>
       <div id="cntags">${tagArea()}</div>
       <div class="cn-addtag"><input id="cntag" list="cntaglist" maxlength="60" placeholder="Type a tag and press Enter" autocomplete="off"><button type="button" class="ghost" data-pushtag="1">Tag</button></div>
@@ -217,7 +273,24 @@
       <label title="A question the lore leaves open, or two lines of it that disagree">To settle<textarea id="cnopen" rows="2" maxlength="600" placeholder="Leave empty when there is nothing to settle.">${esc(draft.open)}</textarea></label>
       <div class="row end">${e ? `<button type="button" class="danger" data-remove="1">Take off the sheet</button><span class="spacer"></span>` : ""}
         <button type="button" data-cancel="1">Cancel</button><button class="primary" id="cnsave">Save</button></div></form>`;
-    const sync = () => { for (const k of ["name", "kind", "fact", "aliases", "avoid", "open"]) draft[k] = d.querySelector("#cn" + k).value; };
+    const sync = () => {
+      for (const k of ["name", "kind", "fact", "aliases", "avoid", "open", "wside", "wamount", "wunit"]) draft[k] = d.querySelector("#cn" + k).value;
+      draft.wabout = d.querySelector("#cnwabout").checked;
+    };
+    // The timeline's row is an event's only, and its "how long" is for one placed before or after the centre.
+    const timed = () => {
+      const event = d.querySelector("#cnkind").value === "event", side = d.querySelector("#cnwside").value, on = event && (side === "before" || side === "after");
+      d.querySelector("#cnwhen").hidden = !event;
+      for (const id of ["cnwabout", "cnwamount", "cnwunit"]) d.querySelector("#" + id).disabled = !on;
+      d.querySelector("#cnwamount").required = on;
+    };
+    d.querySelector("#cnkind").onchange = d.querySelector("#cnwside").onchange = timed;
+    const whenWords = () => {
+      if (draft.kind !== "event" || !draft.wside) return "";
+      if (draft.wside === "centre") return "centre";
+      const n = Math.round(Math.abs(Number(draft.wamount) || 0) * 100) / 100;
+      return `${draft.wabout ? "about " : ""}${n} ${draft.wunit}${n === 1 ? "" : "s"} ${draft.wside}`;
+    };
     const retag = () => { sync(); d.querySelector("#cntags").innerHTML = tagArea(); };
     const push = () => {
       const box = d.querySelector("#cntag");
@@ -242,7 +315,7 @@
       ev.preventDefault();
       sync();
       for (const t of Lore.list(d.querySelector("#cntag").value)) if (!draft.tags.some((x) => same(x, t))) draft.tags.push(tagOf(t).text);
-      const json = { name: draft.name, kind: draft.kind, fact: draft.fact, aliases: Lore.list(draft.aliases), avoid: Lore.list(draft.avoid), open: draft.open, tags: draft.tags };
+      const json = { name: draft.name, kind: draft.kind, fact: draft.fact, aliases: Lore.list(draft.aliases), avoid: Lore.list(draft.avoid), open: draft.open, tags: draft.tags, when: whenWords() };
       d.close();
       save(() => (draft.id ? V.api("/api/canon/" + draft.id, { method: "PUT", json }) : V.api("/api/canon", { method: "POST", json })), `${draft.name} saved.`, () => edit(e, name));
     };
@@ -267,7 +340,9 @@
   function refill() {
     const d = document.getElementById("cndlg");
     if (!d || !draft) return;
-    for (const k of ["name", "kind", "fact", "aliases", "avoid", "open"]) d.querySelector("#cn" + k).value = draft[k];
+    for (const k of ["name", "kind", "fact", "aliases", "avoid", "open", "wside", "wamount", "wunit"]) d.querySelector("#cn" + k).value = draft[k];
+    d.querySelector("#cnwabout").checked = draft.wabout;
+    d.querySelector("#cnkind").onchange(); // the timeline's row as the kind and the side typed have it
     d.querySelector("#cntags").innerHTML = tagArea();
   }
 

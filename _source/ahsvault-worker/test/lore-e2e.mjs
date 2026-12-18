@@ -196,6 +196,84 @@ await step("a name already on the sheet is refused, and the form keeps what was 
   assert.equal((await rows()).length, 4);
 });
 
+await step("the timeline: an event is made its centre, the others stand before or after it, and a hero's thread joins its events", async () => {
+  const T = () => pg.evaluate(() => window.LoreTimeline.state());
+  assert.equal(await pg.$("#cntime"), null, "nothing is placed yet, so there is nothing to draw");
+  assert.match((await pg.textContent(".cn-time")).replace(/\s+/g, " "), /Timeline open an event and say when it happened to place it here Not placed yet ?The Siege of Salt/);
+  await pg.click('.cn-unplaced [data-edit="n0003"]');
+  await pg.waitForSelector("#cndlg[open]");
+  assert.equal(await pg.isVisible("#cnwhen"), true);
+  assert.equal(await pg.isDisabled("#cnwamount"), true, "how long is for an event before or after the centre");
+  await pg.selectOption("#cnwside", "centre");
+  await pg.fill("#cntag", "Mara, Oda");
+  await pg.click("#cnsave");
+  await pg.waitForSelector("#cntime");
+  let t = await T();
+  assert.deepEqual([t.centre, t.events.length, t.events[0].heroes.join("+")], ["The Siege of Salt", 1, "Mara+Oda"]);
+  assert.ok(Math.abs(t.events[0].x - t.width / 2) < 1 && t.events[0].y === t.line, "the centre is in the middle, on the line");
+  assert.equal((await pg.textContent("#cn-n0003 .cn-whenis")).trim(), "the centre of the timeline");
+
+  // Three more, one of them through the form: a day before, about two years after, a century before.
+  const made = (await N("POST", "/api/canon", { entries: [
+    { name: "The Salt Feast", kind: "event", fact: "The night before the siege.", tags: "Mara, Bit", when: "1 day before" },
+    { name: "The Founding", kind: "event", fact: "The first stone of Northhold.", tags: "Oda", when: "100 years before" },
+    { name: "The Thaw", kind: "event", fact: "The marsh opens again.", tags: "Mara" }] })).body.entries;
+  await pg.reload();
+  await pg.waitForSelector("#cntime");
+  assert.match(await pg.textContent(".cn-unplaced"), /The Thaw/);
+  await pg.click(`.cn-unplaced [data-edit="${made[2].id}"]`);
+  await pg.waitForSelector("#cndlg[open]");
+  assert.equal(await pg.$eval('#cnwside option[value="centre"]', (o) => o.disabled), true, "the timeline has its centre already");
+  await pg.selectOption("#cnwside", "after");
+  assert.equal(await pg.isDisabled("#cnwamount"), false);
+  await pg.check("#cnwabout"); await pg.fill("#cnwamount", "2"); await pg.selectOption("#cnwunit", "year");
+  await pg.selectOption("#cnkind", "place");
+  assert.equal(await pg.isVisible("#cnwhen"), false, "only an event is on the timeline");
+  await pg.selectOption("#cnkind", "event");
+  await pg.click("#cnsave");
+  await until(async () => ((await T()) || { events: [] }).events.length === 4);
+  assert.equal((await N("GET", "/api/canon")).body.entries.find((e) => e.name === "The Thaw").when, "about 2 years after");
+  assert.equal(await pg.$(".cn-unplaced"), null);
+
+  t = await T();
+  const at = Object.fromEntries(t.events.map((e) => [e.name, e])), mid = t.width / 2;
+  assert.deepEqual(t.events.map((e) => e.name), ["The Founding", "The Salt Feast", "The Siege of Salt", "The Thaw"], "earliest first");
+  assert.ok(at["The Founding"].x < at["The Salt Feast"].x && at["The Salt Feast"].x < mid && mid < at["The Thaw"].x, "before is to the left, after to the right");
+  assert.ok(mid - at["The Salt Feast"].x < at["The Thaw"].x - mid && at["The Thaw"].x - mid < mid - at["The Founding"].x, "the further in time, the further from the centre");
+  assert.ok(t.events.every((e) => e.x > 0 && e.x < t.width && e.y > 0 && e.y < t.height));
+  assert.deepEqual([at["The Salt Feast"].when, at["The Thaw"].when, at["The Siege of Salt"].when], ["1 day before", "about 2 years after", "the centre"]);
+  assert.deepEqual(t.threads, [{ hero: "Mara", events: ["The Salt Feast", "The Siege of Salt", "The Thaw"] }, { hero: "Oda", events: ["The Founding", "The Siege of Salt"] }],
+    "a hero in more than one event has a thread through them; Bit, in one, has none");
+  assert.equal(t.dots.length, 6, "each event's heroes circle it");
+  assert.ok(t.dots.every((d) => Math.hypot(d.x - at[d.event].x, d.y - at[d.event].y) < 40));
+  const before = t.dots[0];
+  await until(async () => { const d = (await T()).dots[0]; return Math.hypot(d.x - before.x, d.y - before.y) > 1; });
+
+  // The list has the events in order, each with its place in time.
+  await pg.click('.cn-kinds [data-kind="event"]');
+  assert.deepEqual(await rows(), ["The Founding", "The Salt Feast", "The Siege of Salt", "The Thaw"]);
+  assert.equal((await pg.textContent(`#cn-${made[0].id} .cn-whenis`)).trim(), "1 day before The Siege of Salt");
+  await pg.click('.cn-kinds [data-kind=""]');
+  await shot(pg, "lore-05-timeline");
+
+  // A click on an event, or on a hero circling one, picks it as the tag the list is shown by.
+  const box = await pg.$eval("#cntime", (c) => { const b = c.getBoundingClientRect(); return { x: b.left, y: b.top }; });
+  await pg.mouse.click(box.x + at["The Salt Feast"].x, box.y + at["The Salt Feast"].y);
+  await until(async () => /Tagged The Salt Feast/.test(((await pg.$(".cn-picked")) && (await pg.textContent(".cn-picked"))) || ""));
+  assert.deepEqual(await rows(), ["The Salt Feast"]);
+  await pg.emulateMedia({ reducedMotion: "reduce" }); // the circling stops, so a hero can be aimed at
+  await pg.waitForTimeout(100);
+  const bit = (await T()).dots.find((d) => d.hero === "Bit"), box2 = await pg.$eval("#cntime", (c) => { const b = c.getBoundingClientRect(); return { x: b.left, y: b.top }; });
+  await pg.mouse.move(box2.x + bit.x, box2.y + bit.y);
+  await until(async () => (await T()).hover === "Bit");
+  await pg.mouse.click(box2.x + bit.x, box2.y + bit.y);
+  await until(async () => /Tagged Bit/.test(await pg.textContent(".cn-picked")));
+  assert.deepEqual(await rows(), ["The Salt Feast"]);
+  await pg.emulateMedia({ reducedMotion: "no-preference" });
+  await pg.click(".cn-picked [data-tag]");
+  assert.equal((await rows()).length, 7);
+});
+
 await step("the Mindmap's Lore box joins the heroes whose lore names one another", async () => {
   // The game's fight counts aren't part of this: a picked hero's panel asks for them, and gets none.
   await pg.route("**/api/moderation/hero-usage*", (r) => r.fulfill({ status: 200, contentType: "application/json", body: "{}",
@@ -231,6 +309,9 @@ await step("on a phone the Lore tab doesn't scroll sideways", async () => {
   await ph.goto("http://localhost:8080/ahsvault/#/lore");
   await ph.waitForSelector(".cn-row");
   assert.ok(await ph.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways scroll");
+  await ph.waitForSelector("#cntime");
+  const tl = await ph.evaluate(() => window.LoreTimeline.state());
+  assert.ok(tl.width <= 390 && tl.events.length === 4 && tl.events.every((e) => e.x > 20 && e.x < tl.width - 20), "the timeline fits a phone");
   await ph.click("[data-new]");
   await ph.waitForSelector("#cndlg[open]");
   assert.ok(await ph.$eval("#cndlg", (d) => d.getBoundingClientRect().right <= window.innerWidth + 1));

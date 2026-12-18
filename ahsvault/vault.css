@@ -1045,3 +1045,20 @@ dialog.cn-dlg { width: min(620px, calc(100vw - 24px)); }
 .sg-lore { margin: 6px 0; padding-left: 8px; border-left: 2px solid var(--gold); }
 .sg-lore q { display: block; color: var(--muted); font-style: italic; quotes: "“" "”"; }
 .sg-lore .who { color: var(--dim); font-size: 11px; }
+
+/* Lore: the timeline (timeline.js draws it), and an event's place on it */
+.cn-time { margin: 0 0 14px; }
+.cn-timehead { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 4px 0 6px; }
+.cn-timehead h2 { font-size: 13px; margin: 0; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
+.cn-timeline { display: block; width: 100%; height: 182px; border: 1px solid var(--line); border-radius: 6px; background: #07080b; touch-action: pan-y; }
+.cn-unplaced { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 0; }
+.cn-unplaced button.chip { cursor: pointer; }
+.cn-whenis { color: #ffd36b; font-size: 12px; margin-left: 10px; }
+.cn-whenline { display: grid; grid-template-columns: minmax(0, 2fr) auto minmax(0, 1fr) minmax(0, 1fr); gap: 0 8px; align-items: center; }
+.cn-dlg .cf .cn-about { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; }
+.cn-dlg .cf .cn-about input { width: auto; margin: 0; }
+.cn-dlg .cf .cn-about label { margin: 0; text-transform: none; letter-spacing: 0; font-weight: 400; }
+@media (max-width: 720px) {
+  .cn-whenline { grid-template-columns: 1fr auto; gap: 0 8px; }
+  .cn-whenis { display: block; margin: 2px 0 0; flex-basis: 100%; }
+}

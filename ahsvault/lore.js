@@ -218,7 +218,50 @@
     return { said: new Map([...said].map(([id, by]) => [id, [...by.values()].sort((a, b) => b.n - a.n)])), avoided, candidates, unsaid };
   }
 
-  const api = { bare, list, matcher, scan, sentences, commonWords, distance, heroTies, sourcesOf, report };
+  // ---- the timeline ------------------------------------------------------------------------------------------------
+
+  const UNIT_DAYS = { day: 1, week: 7, month: 30.44, year: 365.25 };
+  /** When an event happened, from the sheet's words ("centre", "6 days before", "about 3 years after"); null when it isn't placed. */
+  function when(text) {
+    const t = String(text || "").trim().toLowerCase().replace(/\s+/g, " ");
+    if (t === "centre" || t === "center") return { centre: true, about: false, amount: 0, unit: "day", side: "", days: 0 };
+    const m = /^(about )?(\d+(?:\.\d+)?) (day|week|month|year)s? (before|after)$/.exec(t);
+    if (!m) return null;
+    const amount = Number(m[2]);
+    return { centre: false, about: !!m[1], amount, unit: m[3], side: m[4], days: (m[4] === "before" ? -1 : 1) * amount * UNIT_DAYS[m[3]] };
+  }
+  /** The sheet's words for a time. */
+  const whenText = (w) => (!w ? "" : w.centre ? "centre" : `${w.about ? "about " : ""}${w.amount} ${w.unit}${w.amount === 1 ? "" : "s"} ${w.side}`);
+  /**
+   * Where a time sits along the timeline: 0 at the centre, and the same step for every tenfold of days, so that six
+   * days and a century can both be told from the centre and from one another.
+   */
+  const timeX = (days) => Math.sign(days) * Math.log10(1 + Math.abs(days));
+
+  /**
+   * The timeline of the sheet's events: the centre, every event that says when it was (earliest first, with the heroes
+   * it is tagged with), a thread for each hero in more than one of them (its events in order), and the events not
+   * placed yet. `heroes` are the vault's ({ id, name, element }).
+   */
+  function timeline(entries, heroes) {
+    const byName = new Map((heroes || []).map((h) => [bare(h.name).toLowerCase(), h]));
+    const events = [], unplaced = [];
+    for (const e of entries || []) {
+      if (!e || e.removed || e.kind !== "event") continue;
+      const w = when(e.when);
+      if (!w) { unplaced.push(e); continue; }
+      const cast = [...new Set(list(e.tags).map((t) => byName.get(bare(t).toLowerCase())).filter(Boolean))];
+      events.push({ id: e.id, name: e.name, when: w, days: w.days, x: timeX(w.days), heroes: cast });
+    }
+    events.sort((a, b) => a.days - b.days || a.name.localeCompare(b.name));
+    const centre = events.find((e) => e.when.centre) || null;
+    const seen = new Map();
+    for (const e of events) for (const h of e.heroes) { if (!seen.has(h)) seen.set(h, []); seen.get(h).push(e); }
+    const threads = [...seen].filter(([, evs]) => evs.length > 1).map(([hero, evs]) => ({ hero, events: evs }));
+    return { centre, events, threads, unplaced };
+  }
+
+  const api = { bare, list, matcher, scan, sentences, commonWords, distance, heroTies, sourcesOf, report, when, whenText, timeX, timeline };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Lore = api;
 })(typeof window !== "undefined" ? window : globalThis);
