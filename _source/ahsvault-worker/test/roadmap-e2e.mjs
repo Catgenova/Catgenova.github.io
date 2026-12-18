@@ -117,7 +117,7 @@ await step("the tab shows the bar, its four benchmarks and the three sections", 
   await pg.waitForSelector(".rm-bar");
   assert.equal(await pg.textContent(".rm-pct b"), "0%");
   assert.deepEqual(await pg.$$eval(".rm-mark b", (els) => els.map((e) => e.textContent)), ["Pre-alpha", "Alpha", "Beta", "Launch"]);
-  assert.deepEqual(await pg.$$eval(".rm-mark small", (els) => els.map((e) => e.textContent)), ["25%", "50%", "75%", "100%"]);
+  assert.deepEqual(await pg.$$eval(".rm-mark small", (els) => els.map((e) => e.textContent)), ["60%", "70%", "80%", "100%"]);
   assert.deepEqual(await pg.$$eval(".rm-main h2", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Heroes", "MC", "Loot Bosses", "Elemental Bosses", "Dungeon Bosses", "World Bosses", "Guild Bosses", "Narration", "UI", "Events", "Economy", "Production"]);
   assert.ok((await pg.textContent(".ab-bar")).includes(`0 of ${total} goals`));
   // Heroes: a subsection a race, a row a sect, five ticks a row. Chiseldrake has no race on record.
@@ -211,13 +211,13 @@ await step("ticks made faster than they save all land, one save at a time", asyn
 await step("the benchmarks light as the bar passes them", async () => {
   const keys = await pg.$$eval("input[data-key]", (els) => els.map((e) => e.dataset.key));
   assert.equal(keys.length, total - untickable, "every goal but the Empty rows' can be ticked");
-  // Every goal weighs the same: half of them is half the bar.
-  const half = keys.slice(0, Math.ceil(total * 0.5));
+  // Every goal weighs the same: 70% of them is 70% of the bar, past pre-alpha (60%) and alpha (70%), short of beta (80%).
+  const half = keys.slice(0, Math.ceil(total * 0.7));
   for (let i = 0; i < half.length; i += 150) assert.equal((await N("PUT", "/api/roadmap", { set: Object.fromEntries(half.slice(i, i + 150).map((k) => [k, true])) })).status, 200); // 200 changes a save at most
   await pg.reload();
   await pg.waitForSelector(".rm-mark.hit");
   assert.deepEqual(await pg.$$eval(".rm-mark.hit b", (els) => els.map((e) => e.textContent)), ["Pre-alpha", "Alpha"]);
-  assert.equal(await pg.textContent(".rm-pct b"), "50%");
+  assert.equal(await pg.textContent(".rm-pct b"), "70%");
   assert.ok((await pg.textContent(".ab-bar")).includes("Alpha reached"));
   await shot(pg, "rm-02-half");
 });
