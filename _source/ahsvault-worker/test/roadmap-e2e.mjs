@@ -64,8 +64,8 @@ const as = (s) => async (method, p, body) => {
 };
 const N = as(nick);
 const E = as(erik);
-await N("POST", "/api/characters", { name: "Aniani", element: "water", stars: 5, sect: "Cryst" });
-await N("POST", "/api/characters", { name: "Brine", element: "water", stars: 3, sect: "Cryst" });
+await N("POST", "/api/characters", { name: "Aniani", element: "water", stars: 5, sect: "Crystalbound" });
+await N("POST", "/api/characters", { name: "Brine", element: "water", stars: 3, sect: "Crystalbound" });
 await N("POST", "/api/characters", { name: "Rock", element: "light", stars: 4, sect: "Chiseldrake" });
 await N("POST", "/api/characters", { name: "Ember", element: "fire", stars: 4, sect: "Emberpride" });
 const rime = (await N("POST", "/api/bosses", { name: "Rime" })).body;
@@ -75,18 +75,18 @@ await N("POST", "/api/mc", { name: "Wanderer" }); await N("POST", "/api/mc", {})
 await step("the roadmap API starts empty, keeps ticks and races, refuses bad keys", async () => {
   assert.deepEqual((await N("GET", "/api/roadmap")).body, { checks: {}, races: {} });
   assert.equal((await N("PUT", "/api/roadmap", { set: { "nope": true } })).status, 400);
-  assert.equal((await N("PUT", "/api/roadmap", { set: { "hero:cryst:kit": "yes" } })).status, 400);
+  assert.equal((await N("PUT", "/api/roadmap", { set: { "hero:crystalbound:kit": "yes" } })).status, 400);
   assert.equal((await N("PUT", "/api/roadmap", {})).status, 400);
-  const a = await N("PUT", "/api/roadmap", { set: { "hero:cryst:kit": true, "narr:c1:b1": true } });
+  const a = await N("PUT", "/api/roadmap", { set: { "hero:crystalbound:kit": true, "narr:c1:b1": true } });
   assert.equal(a.status, 200);
-  assert.equal(a.body.checks["hero:cryst:kit"].by, "Nick");
+  assert.equal(a.body.checks["hero:crystalbound:kit"].by, "Nick");
   assert.ok(!JSON.stringify(a.body).includes("@"), "no emails in the roadmap");
   const b = await E("PUT", "/api/roadmap", { set: { "narr:c1:b1": false, "prod:tester:25": true }, races: { chiseldrake: "  Golem " } });
-  assert.deepEqual(Object.keys(b.body.checks).sort(), ["hero:cryst:kit", "prod:tester:25"]);
+  assert.deepEqual(Object.keys(b.body.checks).sort(), ["hero:crystalbound:kit", "prod:tester:25"]);
   assert.deepEqual(b.body.races, { chiseldrake: "Golem" });
   assert.deepEqual((await E("PUT", "/api/roadmap", { races: { ["boss_" + rimeId]: "Wolf" } })).body.races, { chiseldrake: "Golem", ["boss_" + rimeId]: "Wolf" });
   assert.equal((await E("PUT", "/api/roadmap", { races: { "Boss 1": "Wolf" } })).status, 400);
-  await E("PUT", "/api/roadmap", { set: { "prod:tester:25": false, "hero:cryst:kit": false }, races: { chiseldrake: "", ["boss_" + rimeId]: "" } });
+  await E("PUT", "/api/roadmap", { set: { "prod:tester:25": false, "hero:crystalbound:kit": false }, races: { chiseldrake: "", ["boss_" + rimeId]: "" } });
   assert.deepEqual((await N("GET", "/api/roadmap")).body, { checks: {}, races: {} });
   const log = (await N("GET", "/api/log")).body.entries.filter((e) => e.area === "Roadmap");
   assert.equal(log.length, 2, "one Sitelog line a person, not one a tick");
@@ -122,7 +122,7 @@ await step("the tab shows the bar, its four benchmarks and the three sections", 
   assert.ok((await pg.textContent(".ab-bar")).includes(`0 of ${total} goals`));
   // Heroes: a subsection a race, a row a sect, five ticks a row. Chiseldrake has no race on record.
   assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub h3", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Cat", "Human", "No race yet"]);
-  assert.equal(await pg.$$eval('input[data-key^="hero:cryst:"]', (els) => els.length), 5);
+  assert.equal(await pg.$$eval('input[data-key^="hero:crystalbound:"]', (els) => els.length), 5);
   assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub:first-of-type thead th", (els) => els.map((e) => e.firstChild.textContent.trim())), ["Sect", "Design", "Kit", "Balance", "Battle Art", "Portraits", "Race"]);
   // A race's missing elements are Empty rows: they count, and can't be ticked.
   assert.deepEqual(await pg.$$eval(".rm-main:nth-of-type(1) .rm-sub:first-of-type tbody tr", (els) => els.map((e) => e.querySelector("th").firstElementChild.title + ":" + (e.classList.contains("rm-empty") ? "empty" : "sect"))), ["fire:sect", "wind:empty", "water:empty", "dark:empty", "light:empty"]);
@@ -161,7 +161,7 @@ await step("the tab shows the bar, its four benchmarks and the three sections", 
   assert.equal(await pg.$$eval('input[data-key^="narr:"]', (els) => els.length), 120);
   assert.equal(await pg.$$eval('input[data-key^="narr:c10:"]', (els) => els.length), 12);
   assert.equal(await pg.$$eval('input[data-key^="prod:tester:"]', (els) => els.length), 25);
-  assert.deepEqual(await pg.$$eval('select[data-race="cryst"] option', (els) => els.map((e) => e.textContent)), ["Avian", "Bear", "Boar", "Cat", "Drake", "Human", "Wolf", "New race…"]);
+  assert.deepEqual(await pg.$$eval('select[data-race="crystalbound"] option', (els) => els.map((e) => e.textContent)), ["Avian", "Bear", "Boar", "Cat", "Drake", "Human", "Wolf", "New race…"]);
   await shot(pg, "rm-01-empty");
 });
 
@@ -169,21 +169,21 @@ await step("a tick is saved, moves the bar and shows for the other person", asyn
   // While the save is on its way the tick wears a spinner and a "Saving…" badge shows; both go when it lands.
   let release; const held = new Promise((r) => { release = r; });
   await pg.route("**/api/roadmap", async (r) => { if (r.request().method() === "PUT") await held; await r.continue(); });
-  await pg.click('label:has(input[data-key="hero:cryst:design"])');
-  await pg.waitForSelector('.rm-box.saving input[data-key="hero:cryst:design"]', { state: "attached" });
+  await pg.click('label:has(input[data-key="hero:crystalbound:design"])');
+  await pg.waitForSelector('.rm-box.saving input[data-key="hero:crystalbound:design"]', { state: "attached" });
   assert.ok((await pg.textContent(".rm-saving")).includes("Saving"));
   await shot(pg, "rm-01b-saving");
   release();
-  await until(async () => (await N("GET", "/api/roadmap")).body.checks["hero:cryst:design"]);
+  await until(async () => (await N("GET", "/api/roadmap")).body.checks["hero:crystalbound:design"]);
   await pg.waitForSelector(".rm-saving", { state: "detached" });
   assert.equal(await pg.$$eval(".rm-box.saving", (els) => els.length), 0);
   await pg.unroute("**/api/roadmap");
   assert.ok((await pg.textContent(".ab-bar")).includes(`1 of ${total} goals`));
   const other = await open(erik);
   await other.goto("http://localhost:8080/ahsvault/#/roadmap");
-  await other.waitForSelector('input[data-key="hero:cryst:design"]:checked', { state: "attached" });
-  await other.click('label:has(input[data-key="hero:cryst:design"])');
-  await until(async () => !(await N("GET", "/api/roadmap")).body.checks["hero:cryst:design"]);
+  await other.waitForSelector('input[data-key="hero:crystalbound:design"]:checked', { state: "attached" });
+  await other.click('label:has(input[data-key="hero:crystalbound:design"])');
+  await until(async () => !(await N("GET", "/api/roadmap")).body.checks["hero:crystalbound:design"]);
 });
 
 await step("ticks made faster than they save all land, one save at a time", async () => {

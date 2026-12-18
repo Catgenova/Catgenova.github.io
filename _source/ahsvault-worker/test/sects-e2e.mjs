@@ -70,11 +70,11 @@ const as = (s) => async (method, p, body) => {
   return { status: r.status, body: await r.json() };
 };
 const N = as(nick);
-await N("POST", "/api/characters", { name: "Aniani", element: "water", stars: 5, sect: "Cryst" });
+await N("POST", "/api/characters", { name: "Aniani", element: "water", stars: 5, sect: "Crystalbound" });
 await N("POST", "/api/characters", { name: "Rock", element: "light", stars: 4, sect: "Chiseldrake" });
 const catalog = { effects: [{ id: "def", text: "+{a}% DEF", a: 10, b: 0, stat: true }, { id: "chisel", text: "ignore {a}% of the DEF of an enemy whose DEF is down", a: 20, b: 0 },
   { id: "lastRites", text: "+{a}% damage to enemies below {b}% HP", a: 30, b: 25 }, { id: "longReach", text: "front-row sweeps also reach the enemy centre", a: 0, b: 0 }],
-  defaults: [{ key: "cryst", tiers: [{ count: 2, name: "Cold Iron Court", effect: "def", a: 10, b: 0 }] },
+  defaults: [{ key: "crystalbound", tiers: [{ count: 2, name: "Cold Iron Court", effect: "def", a: 10, b: 0 }] },
     { key: "chiseldrake", tiers: [{ count: 2, name: "Marble Skin", effect: "def", a: 12, b: 0 }, { count: 3, name: "Chisel and Mallet", effect: "chisel", a: 20, b: 0 }] }] };
 await fetch(W + "/export/sect-catalog", { method: "PUT", headers: { "X-Export-Key": env.UNITY_EXPORT_KEY }, body: JSON.stringify(catalog) });
 
@@ -97,7 +97,7 @@ await step("the tab lists every sect, defaults included", async () => {
   await pg.goto("http://localhost:8080/ahsvault/#/sects/chiseldrake");
   await pg.waitForSelector(".sx-tier");
   const names = await pg.$$eval(".sx-item .sx-name", (l) => l.map((x) => x.textContent));
-  assert.deepEqual(names, ["Chiseldrake", "Cryst"]);
+  assert.deepEqual(names, ["Chiseldrake", "Crystalbound"]);
   assert.equal(await pg.$$eval(".sx-tier", (l) => l.length), 2);
   assert.match(await pg.textContent(".sx-tier .sx-label"), /\+12% DEF/);
   await shot(pg, "sx-01-defaults");
@@ -130,9 +130,34 @@ await step("edit theme, lore, colour and tiers, then save", async () => {
 
 await step("switching with unsaved changes asks first", async () => {
   await pg.fill("#sxtheme", "changed");
-  await pg.click(".sx-item[data-sect=cryst]");
+  await pg.click(".sx-item[data-sect=crystalbound]");
   await pg.waitForSelector("#confirm[open]");
   await shot(pg, "sx-03-confirm");
+});
+
+await step("a new name with other letters renames the sect, its heroes and its Roadmap ticks", async () => {
+  await pg.click("#confirm .cf-cancel");
+  const pg2 = await open(nick);
+  await pg2.goto("http://localhost:8080/ahsvault/#/sects/crystalbound");
+  await pg2.waitForSelector(".sx-tier");
+  await N("PUT", "/api/roadmap", { set: { "hero:crystalbound:kit": true }, races: { crystalbound: "Human" } });
+  await pg2.fill("#sxname", "Glassmarch");
+  await pg2.click("[data-act=save]");
+  await pg2.waitForSelector("#confirm[open]");
+  await pg2.click("#confirm button[value=ok]");
+  await until(async () => (await pg2.evaluate(() => location.hash)) === "#/sects/glassmarch");
+  await until(async () => (await pg2.$$eval(".sx-item .sx-name", (l) => l.map((x) => x.textContent))).join() === "Chiseldrake,Glassmarch");
+  const st = (await N("GET", "/api/state")).body;
+  assert.equal(st.characters.find((c) => c.name === "Aniani").sect, "Glassmarch");
+  const rm = (await N("GET", "/api/roadmap")).body;
+  assert.ok(rm.checks["hero:glassmarch:kit"] && !rm.checks["hero:crystalbound:kit"]);
+  assert.equal(rm.races.glassmarch, "Human");
+  assert.equal(rm.races.crystalbound, undefined);
+  const r = (await N("GET", "/api/sects")).body;
+  assert.deepEqual(r.sects.map((s) => s.key).sort(), ["chiseldrake", "glassmarch"]);
+  assert.ok(!r.catalog.defaults.some((d) => d.key === "crystalbound"), "the game's defaults follow the new key");
+  assert.equal((await N("PUT", "/api/sects/glassmarch", { name: "Chiseldrake", tiers: [] })).status, 409, "a name already taken is refused");
+  await shot(pg2, "sx-03b-renamed");
 });
 
 await step("on a phone", async () => {

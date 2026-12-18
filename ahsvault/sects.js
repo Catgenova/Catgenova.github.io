@@ -102,7 +102,7 @@
       <h2><span class="sx-dot big" id="sxdot" style="background:${esc(d.color || "var(--line, #555)")}"></span>${esc(d.name)}
         <span class="small muted" style="margin-left:auto">${s.row ? `edited by ${esc(s.row.updatedBy)}, ${esc(when(s.row.updated))}` : "the game's defaults: not saved here yet"}</span></h2>
       <div class="sx-grid">
-        <label title="Keep the same letters as the heroes' sect (${esc(s.key)}); spaces and capitals may change">Name<input id="sxname" maxlength="40" value="${esc(d.name)}"></label>
+        <label title="Spaces and capitals change only the name shown; other letters rename the sect, and its heroes move with it">Name<input id="sxname" maxlength="40" value="${esc(d.name)}"></label>
         <label>Colour<input id="sxcolor" type="color" value="${esc(d.color || "#7c5cff")}"></label>
       </div>
       <label class="sx-block">Theme<input id="sxtheme" maxlength="200" placeholder="One line: what the sect is about (the Stampede: all offence, stronger as the fight runs on)" value="${esc(d.theme)}"></label>
@@ -179,12 +179,23 @@
     } else if (act === "discard") {
       startDraft(); draw();
     } else if (act === "save") {
+      const s = sects().find((x) => x.key === pick);
+      if (keyOf(draft.name) && keyOf(draft.name) !== pick && !(await V.confirmBox({ title: `Rename ${s ? s.name : pick} to ${draft.name}?`,
+        body: `Its ${s ? s.heroes.length : 0} heroes, its Roadmap ticks and its race move with it. The game takes the new name at the next Sync from Vault and build.`,
+        ok: "Rename", danger: false }))) return;
       b.disabled = true;
       try {
         const body = { name: draft.name, theme: draft.theme, lore: draft.lore, color: draft.color,
           tiers: catalog ? draft.tiers : ((sects().find((x) => x.key === pick) || {}).row || { tiers: draft.tiers }).tiers };
         const r = await V.api("/api/sects/" + encodeURIComponent(pick), { method: "PUT", json: body });
         rows = rows.filter((x) => x.key !== pick).concat([r.sect]);
+        if (r.renamed) {
+          dirty = false;
+          await V.load(true);
+          V.toast(`Renamed to ${r.sect.name}: ${r.renamed.heroes} heroes moved. It reaches the game at the next Sync from Vault and build.`);
+          location.hash = "#/sects/" + r.sect.key;
+          return;
+        }
         startDraft(); draw();
         V.toast(`Saved ${r.sect.name}. It reaches the game at the next Sync from Vault and build.`);
       } catch (e) { b.disabled = false; V.toast(e.message, true); }

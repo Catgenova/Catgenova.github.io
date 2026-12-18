@@ -48,7 +48,7 @@
   const MARKS = [[60, "Pre-alpha"], [70, "Alpha"], [80, "Beta"], [100, "Launch"]];
   // The web game's three races, by sect. Newer sects have none on record: file them from the page.
   const KNOWN_RACE = {
-    cryst: "Human", firetroupe: "Human", nightflower: "Human", reverence: "Human", whisperchime: "Human",
+    crystalbound: "Human", firetroupe: "Human", nightflower: "Human", reverence: "Human", whisperchime: "Human",
     gulldigger: "Avian", hollowbone: "Avian", phoenixcourt: "Avian", razorwings: "Avian", sunbrood: "Avian",
     emberpride: "Cat", nightbane: "Cat", stillwater: "Cat", sunpulse: "Cat", zephyrclaw: "Cat",
   };
