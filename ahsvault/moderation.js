@@ -60,6 +60,25 @@
   let errors = [];
   async function loadErrors() {
     try { errors = await V.api("/api/moderation/errors"); if (!Array.isArray(errors)) errors = []; } catch { errors = []; }
+    try { bugs = await V.api("/api/moderation/bugs"); if (!Array.isArray(bugs)) bugs = []; } catch { bugs = []; }
+  }
+  // Players' bug reports (Settings › Report a bug in the game; last 30 days): open ones first.
+  let bugs = [];
+  const BUG_STATUS = { new: "New", seen: "Seen", fixed: "Fixed", wontfix: "Won't fix" };
+  function drawBugs() {
+    const open = bugs.filter((x) => x.status === "new" || x.status === "seen"), done = bugs.filter((x) => !(x.status === "new" || x.status === "seen"));
+    const row = (x) => `<details class="md-mute"${x.status === "new" ? " open" : ""}>
+        <summary><span class="chip">#${Number(x.id)}</span> <span class="chip">${esc(BUG_STATUS[x.status] || x.status)}</span>
+          <b>${esc((x.names || []).join(", ") || "A player")}</b> <span class="muted small">${esc(when(x.at))} · ${esc(x.version)} · ${esc(x.device || x.platform || "")}</span>
+          <div>${esc(x.message.length > 160 ? x.message.slice(0, 160) + "…" : x.message)}</div></summary>
+        ${x.message.length > 160 ? `<div class="md-text">${esc(x.message)}</div>` : ""}
+        ${(x.fights || []).length ? `<div class="muted small">Last fights: ${x.fights.map((f) => `${esc(f.mode)}${f.key ? " " + esc(f.key) : ""}${f.stage ? " " + Number(f.stage) : ""} ${f.won ? "won" : "lost"} in ${Number(f.turns)} turns (${esc(when(f.at))})`).join("; ")}</div>` : ""}
+        ${x.has_save ? `<div class="muted small">A copy of the save came with it (private.bug_reports #${Number(x.id)}).</div>` : ""}
+        ${x.errors ? `<pre class="md-raw muted small" style="white-space:pre-wrap">${esc(x.errors.slice(0, 1500))}</pre>` : ""}
+        ${x.note ? `<div class="muted small">Note: ${esc(x.note)}</div>` : ""}
+        <div>${Object.entries(BUG_STATUS).filter(([k]) => k !== x.status).map(([k, n]) => `<button data-act="bug" data-id="${Number(x.id)}" data-status="${k}">${n}</button>`).join(" ")}</div></details>`;
+    root.querySelector("#mdbugs").innerHTML = bugs.length ? open.concat(done).slice(0, 40).map(row).join("")
+      : `<p class="muted">No bug reports in the last 30 days.</p>`;
   }
 
   function shell() {
@@ -77,6 +96,7 @@
           <div class="panel md-mutes"><h2>To review</h2><div id="mdreview"></div></div>
           <div class="panel md-mutes"><h2>Banned</h2><div id="mdbans"></div></div>
           <div class="panel md-mutes"><h2>Muted</h2><div id="mdmutes"></div></div>
+          <div class="panel md-mutes"><h2>Bug reports <span class="muted small">from players, 30 days</span></h2><div id="mdbugs"></div></div>
           <div class="panel md-mutes"><h2>Game errors <span class="muted small">phones and server, 7 days</span></h2><div id="mderrors"></div></div>
         </aside>
       </div></div>`;
@@ -89,6 +109,7 @@
     root.querySelector("#mdmutes").onclick = onAction;
     root.querySelector("#mdbans").onclick = onAction;
     root.querySelector("#mdreview").onclick = onAction;
+    root.querySelector("#mdbugs").onclick = onAction;
   }
 
   function draw() {
@@ -148,6 +169,7 @@
         ${x.message.length > 140 ? `<div class="md-text">${esc(x.message)}</div>` : ""}
         <pre class="md-raw muted small" style="white-space:pre-wrap">${esc(x.stack || "")}</pre></details>`).join("")
       : `<p class="muted">No errors from phones or the server in the last 7 days.</p>`;
+    drawBugs();
     root.querySelector("#mdreview").innerHTML = flags.length + reports.length ? reports.concat(flags).join("")
       : `<p class="muted">Nothing to review: no open cheat flags or chat reports in the last 14 days.</p>`;
   }
@@ -155,9 +177,13 @@
   async function onAction(e) {
     const b = e.target.closest("button[data-act]");
     if (!b) return;
-    const { act, user, name, id, why, flag, report } = b.dataset;
+    const { act, user, name, id, why, flag, report, status } = b.dataset;
     try {
-      if (act === "ban") {
+      if (act === "bug") {
+        await V.api("/api/moderation/bug-status", { method: "POST", json: { id: Number(id), status } });
+        V.toast(`Bug report #${id}: ${BUG_STATUS[status]}`);
+        await loadErrors();
+      } else if (act === "ban") {
         const ok = await V.confirmBox({
           title: `Ban ${name || "this player"}`, ok: "Ban", danger: true,
           body: `They can't sign in or play while it lasts; their sessions end now.<br><br>

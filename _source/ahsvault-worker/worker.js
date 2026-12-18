@@ -1605,6 +1605,20 @@ async function moderationRoute(request, env, g, parts, url, method) {
     const days = Math.min(90, Math.max(1, Number(url.searchParams.get("days")) || 7));
     return json(await moderation(env, "POST", "errors", { days }));
   }
+  // Players' bug reports (the game's Settings › Report a bug), newest first, with their last fights; no saves.
+  if (parts.length === 2 && method === "GET" && action === "bugs") {
+    const days = Math.min(180, Math.max(1, Number(url.searchParams.get("days")) || 30));
+    return json(await moderation(env, "POST", "bugs", { days }));
+  }
+  // A bug report marked new, seen, fixed or won't fix (logged).
+  if (parts.length === 2 && method === "POST" && action === "bug-status") {
+    const b = (await request.json().catch(() => ({}))) || {};
+    const status = ["new", "seen", "fixed", "wontfix"].includes(b.status) ? b.status : "";
+    if (!status) throw new HttpError(400, "status: new, seen, fixed or wontfix");
+    const res = await moderation(env, "POST", "bug-status", { id: Number(b.id), status, note: b.note == null ? null : String(b.note).slice(0, 1000), by: g.who.name });
+    await logChange(g, { area: "Moderation", action: "bug-" + status, target: "Bug report #" + Number(b.id), summary: `Marked bug report #${Number(b.id)} ${status === "wontfix" ? "won't fix" : status}`, link: "#/moderation" });
+    return json(res);
+  }
   // Flags and reports looked at: they leave the review list (not logged: nothing changes for a player).
   if (parts.length === 2 && method === "POST" && action === "seen") {
     const b = (await request.json().catch(() => ({}))) || {};
