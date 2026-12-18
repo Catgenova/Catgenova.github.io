@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-17.45";
+  const VERSION = "2026-12-18.46";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -103,6 +103,11 @@
     jinxTypical: 2,      // the Jinx typically on one enemy
     dieAvg: 3.6,         // an average die roll, a little over 3.5 for the Luck that pushes low ones up
     diceWorth: 0.3,      // what Diceroll's pieces are worth in play, as a share of the above (the sim of 2026-12-17: at 1 the kits came out too small)
+    drownDef: 0.8,       // Drown (Sewercourt): 1% of the TARGET's DEF, ignoring DEF, in % of a caster's ordinary hit (a target's DEF is about 100 where an ATK is 130 to 190 and a hit loses a quarter to DEF)
+    drownCount: 3,       // the buffs and debuffs a Drown typically counts, itself included
+    decorTypical: 2.5,   // the buffs and debuffs typically on an enemy the court hits
+    drownOdds: 0.6,      // how often a payoff finds its target Drowning
+    drownWorth: 0.4,      // what Sewercourt's pieces are worth in play, as a share of the above (the sim of 2026-12-18: at 1 the kits came out too small, 17% of fights won)
     occupancy: 0.9,      // a positional only works in its position
     offRow: 0.5,         // …and half as often when that isn't the hero's own row
     band: 0.06,          // ± around the star target
@@ -1006,6 +1011,37 @@
       value: (p) => pct(p.amt) * (1 / 6) * K.hit * 1.4, text: (p) => `its rolls of 6 deal ${p.amt}% more damage` },
     { id: "loadedCannons", cat: "stat", game: "loadedCannons (Unity: Broadside)", label: "Stat: its rolls of 1 count higher", params: [P("face", "what a 1 counts as", 6, 2, 6)],
       value: (p) => (p.face - 1) / 6 * 4, text: (p) => `its rolls of 1 count as ${p.face}` },
+    // Sewercourt (Unity): Drown deals a share of the target's own DEF for each buff and debuff on it (itself counted, to 8), ignoring DEF; one a fighter.
+    { id: "drown", cat: "debuff", game: "drown (Unity: Sewercourt)", label: "Drown (% of the target's DEF per buff and debuff on it, per turn)", params: [P("pct", "% of its DEF, for each buff and debuff on it", 20, 2, 80, 1), TURNS(2, 5)],
+      chance: true, value: (p) => K.drownWorth * K.hit * pct(p.pct) * K.drownDef * K.drownCount * p.turns * K.dotDelay, text: (p) => `Drown ${turnsTxt(p.turns)}: each turn ${p.pct}% of its own DEF for each buff and debuff on it (to 8), ignoring DEF` },
+    { id: "waterlog", cat: "debuff", game: "waterlog (Unity: Sewercourt)", label: "Weigh down (a DEF buff on an enemy: more for its Drown)", params: [P("amt", "% DEF, on the enemy", 20, 5, 50, 5), TURNS(2, 4)],
+      value: (p) => Math.max(5, (K.drownWorth * K.hit * 0.2 * K.drownDef * K.drownCount * ((1 + pct(p.amt)) * (K.drownCount + 1) / K.drownCount - 1) * K.drownOdds - pct(p.amt) * K.defGain * K.allyTurn) * p.turns), text: (p) => `weighs it down: +${p.amt}% DEF ${turnsTxt(p.turns)} (a buff, so one more for its Drown to count)` },
+    { id: "extendDrown", cat: "debuff", game: "extendDrown (Unity: Marielle, Fontaine)", label: "Extend Drown", params: [P("turns", "extra turns", 1, 1, 3)],
+      value: (p) => K.drownWorth * p.turns * K.hit * 0.2 * K.drownDef * K.drownCount * K.drownOdds * K.dotDelay, text: (p) => `its Drown lasts ${plural(p.turns, "turn")} longer` },
+    { id: "drownHit", cat: "damage", game: "drownHit (Unity: Alexandre)", label: "A hit, + % per buff and debuff on the target", params: [P("mult", "% ATK", 150, 10, 1000, 5), P("per", "% more per buff and debuff (to 8)", 15, 0, 60, 5)],
+      value: (p) => K.hit * pct(p.mult) * (1 + pct(p.per) * K.decorTypical), text: (p) => `${p.mult}% ATK damage, +${p.per}% for each buff and debuff on the target (to 8)` },
+    { id: "dragUnder", cat: "damage", game: "dragUnder (Unity: Dredge)", label: "A hit; a Drowning target's Drown bites at once", params: [P("mult", "% ATK", 100, 10, 1000, 5), P("pct", "% of the Drown's bite", 100, 10, 300, 5)],
+      value: (p) => K.hit * pct(p.mult) + K.drownWorth * pct(p.pct) * K.hit * 0.2 * K.drownDef * K.drownCount * K.drownOdds, text: (p) => `${p.mult}% ATK damage; a Drowning target's Drown bites at once at ${p.pct}% strength` },
+    { id: "refract", cat: "damage", game: "refract (Unity: Rosette)", label: "A hit; the target's Drown is copied to the other enemies", params: [P("mult", "% ATK", 170, 10, 1000, 5), P("pct", "% of its Drown copied", 100, 10, 200, 5)],
+      value: (p) => K.hit * pct(p.mult) + K.drownWorth * pct(p.pct) * K.hit * 0.2 * K.drownDef * K.drownCount * 2 * K.dotDelay * K.drownOdds * 2.5 * K.accuracy, text: (p) => `${p.mult}% ATK damage; the target's Drown is copied to every other enemy at ${p.pct}% strength` },
+    { id: "moat", cat: "stat", game: "moat (Unity: Rill)", label: "Stat: an enemy whose skill hits it gains Drown", params: [P("pct", "% of its DEF, for each buff and debuff", 15, 2, 60, 1), TURNS(2, 4)],
+      value: (p) => K.drownWorth * K.hit * pct(p.pct) * K.drownDef * K.drownCount * K.accuracy * 0.5 * p.turns, text: (p) => `an enemy whose skill hits it gains Drown (${p.pct}% DEF, ${plural(p.turns, "turn")})` },
+    { id: "bigSplash", cat: "stat", game: "bigSplash (Unity: Deluge)", label: "Stat: when it falls, every enemy gains Drown", params: [P("pct", "% of its DEF, for each buff and debuff", 20, 2, 80, 1), TURNS(2, 4)],
+      value: (p) => K.drownWorth * K.hit * pct(p.pct) * K.drownDef * K.drownCount * p.turns * K.dotDelay * K.accuracy * 3 / K.horizon, text: (p) => `when it falls, every enemy gains Drown (${p.pct}% DEF, ${plural(p.turns, "turn")})` },
+    { id: "hostess", cat: "stat", game: "hostess (Unity: Marielle)", label: "Stat: an enemy's buffs count again for its Drown", params: [P("n", "more times each buff counts", 1, 1, 2)],
+      value: (p) => K.drownWorth * p.n * K.hit * 0.2 * K.drownDef * K.drownCount / K.drownCount * 1.5, text: (p) => `for an enemy's Drown, each of its buffs counts ${plural(p.n, "more time")}` },
+    { id: "bedside", cat: "stat", game: "bedside (Unity: Stillheart)", label: "Stat: Drown damage heals the most hurt ally", params: [P("pct", "% of the Drown damage", 30, 5, 100, 5)],
+      value: (p) => K.drownWorth * pct(p.pct) * K.hit * 0.2 * K.drownDef * K.drownCount * 1.5 * K.overheal, text: (p) => `when an enemy takes Drown damage, the most hurt ally heals ${p.pct}% of it` },
+    { id: "drownBane", cat: "stat", game: "drownBane (Unity: Rosette)", label: "Stat: +% damage to a Drowning enemy", params: [P("amt", "% damage", 15, 1, 60)],
+      value: (p) => pct(p.amt) * K.allyTurn * K.drownOdds, text: (p) => `+${p.amt}% damage to a Drowning enemy` },
+    { id: "noAir", cat: "stat", game: "noAir (Unity: Belladelle)", label: "Stat: its side's Drown lasts longer", params: [P("turns", "turns longer", 1, 1, 2)],
+      value: (p) => K.drownWorth * p.turns * K.hit * 0.2 * K.drownDef * K.drownCount * 0.5, text: (p) => `the Drown its side places lasts ${plural(p.turns, "turn")} longer` },
+    { id: "sinker", cat: "stat", game: "sinker (Unity: Dredge)", label: "Stat: +% damage per buff and debuff on the target", params: [P("amt", "% damage for each", 5, 1, 20, 0.5), P("max", "counted at most", 6, 1, 8)],
+      value: (p) => pct(p.amt) * Math.min(p.max, K.decorTypical) * K.allyTurn, text: (p) => `+${p.amt}% damage for each buff and debuff on the target (to ${p.max})` },
+    { id: "backwash", cat: "stat", game: "backwash (Unity: Alexandre)", label: "Stat: its hits drain a Drowning enemy's action bar", params: [P("pct", "% of a turn", 8, 1, 30)],
+      value: (p) => pct(p.pct) * K.allyTurn * K.tempoCap * 1.1 * K.drownOdds * 1.3, text: (p) => `its skill hits drain ${p.pct}% action bar from a Drowning enemy` },
+    { id: "highWater", cat: "stat", game: "highWater (Unity: Fontaine)", label: "Stat: an enemy's Drown grows each time it bites", params: [P("amt", "% stronger each turn", 15, 5, 60, 5)],
+      value: (p) => K.drownWorth * pct(p.amt) * K.hit * 0.2 * K.drownDef * K.drownCount * 1.2, text: (p) => `an enemy's Drown grows ${p.amt}% stronger each time it bites on its turn` },
     // Gildsanctum (Unity): Lustre gives hits back (each stack 6% of a hit, up to 5; a hit dulls one; ~6 PP a stack over its life).
     { id: "lustre", cat: "buff", game: "lustre (Unity: Gildsanctum)", label: "Lustre (each stack gives back 6% of a hit; a hit dulls one)", params: [P("n", "Lustre", 1, 1, 5)],
       value: (p) => p.n * K.lustrePP, text: (p) => `gains ${p.n} Lustre (each gives back 6% of a hit, up to 5; a hit dulls one)` },
