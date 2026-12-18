@@ -9,7 +9,9 @@
 // Hero usage tab (herousage.js), and a line joins it to the heroes it is fielded with most. The game's bosses are
 // lights too (hexagons, by their race and element): one picked shows the fights against it and the heroes brought to
 // them. Chips over the map leave only heroes of an element, role, line or star count lit, and a hero's light can be
-// sized by how often it is fielded instead of by its stars.
+// sized by how often it is fielded instead of by its stars. With Lore ticked, a gold line joins every two heroes whose
+// written lore names one another (lore.js reads it; brighter when each names the other) and the heroes the lore says
+// nothing of step back; a hero's panel quotes the lines that tie it to the others.
 //
 // The lights are drawn with WebGL (no library): soft points and arcs added together, a glow laid over the bright ones,
 // and lights away from where you are looking drawn wider and fainter. Names and outlines go over that on a plain canvas.
@@ -82,6 +84,11 @@
   let pickedHero = null, hoverHero = null, friends = new Map(), friendSects = new Set(), heroById = new Map();
   // The game's fight counts, read the first time a hero is picked: the days asked for, and what came back.
   let usage = { days: 7, data: null, error: "", loading: false };
+  // The Lore box: the heroes whose lore names one another ({ a, b, mutual, says }, a and b the heroes' lights), those
+  // a tie touches, and the picked hero's.
+  let loreOn = false, loreLines = [], loreHeroes = new Set(), loreFriends = new Set();
+  const GOLD = "#ffd36b";
+  const loreOf = (h) => loreLines.filter((t) => t.a === h || t.b === h);
 
   // ---- the graph ---------------------------------------------------------------------------------------------------
 
@@ -157,6 +164,9 @@
     }
     for (const n of nodes) { if (n.ax !== undefined) { n.x = n.ax; n.y = n.ay; n.z = n.az; } n.vx = 0; n.vy = 0; n.vz = 0; }
     for (const h of heroes) heroById.set(h.id, h);
+    // The lore: a tie for every two heroes on the map whose lore names one another.
+    loreLines = (window.Lore ? window.Lore.heroTies(state.characters || []).ties : []).map((t) => ({ ...t, a: heroById.get(t.a), b: heroById.get(t.b) })).filter((t) => t.a && t.b);
+    loreHeroes = new Set(loreLines.flatMap((t) => [t.a, t.b]));
 
     // Narration: a scene ties every pair of sects with a hero standing in it or speaking in it.
     const said = state.lines || [], pair = new Map(), byScene = new Map();
@@ -526,11 +536,23 @@
       // A ring in the flat, tipped over by `tilt`, then swung round by `lean`.
       const ox = Math.cos(h.angle) * h.orbit, oz = Math.sin(h.angle) * h.orbit, ty = -oz * h.st, tz = oz * h.ct;
       const x = h.sect.x + ox * h.cl + tz * h.sl, y = h.sect.y + ty, z = h.sect.z - ox * h.sl + tz * h.cl;
-      h.p = place(x, y, z);
-      // With a hero picked, it and its partners stay bright and the rest step back.
-      const c = rgb(h.color), on = (h === pickedHero || friends.has(h) ? 1 : pickedHero || friends.size ? h.sect.on * mix(1, 0.45, dim) : h.sect.on) * h.fade;
+      h.p = place(x, y, z); h.x = x; h.y = y; h.z = z;
+      // With a hero picked, it and its partners stay bright and the rest step back. With Lore ticked and no hero
+      // picked, the heroes the lore ties to another stay bright.
+      const c = rgb(h.color), near = h === pickedHero || friends.has(h) || loreFriends.has(h);
+      const on = (h.on = (near ? 1 : pickedHero || friends.size ? h.sect.on * mix(1, 0.45, dim) : loreOn && !loreHeroes.has(h) ? h.sect.on * 0.3 : h.sect.on) * h.fade);
       dot(x, y, z, h.world * 2.5 * h.shape[1], c, 0.85 * on, 0, h.shape[0]);
       dot(x, y, z, h.world * 6, c, (h === pickedHero ? 0.35 : 0.1) * on, 1);
+    }
+    if (loreOn && !lines) {
+      const gold = rgb(GOLD);
+      for (const t of loreLines) {
+        // Every tie when nothing is picked; a picked hero's own; a picked sect's heroes'.
+        const mine = pickedHero ? t.a === pickedHero || t.b === pickedHero : picked && picked.kind === "sect" ? t.a.sect === picked || t.b.sect === picked : !picked;
+        const a = (t.mutual ? 0.85 : 0.5) * (mine ? 1 : 0.12) * Math.min(t.a.fade, t.b.fade);
+        seg(t.a.x, t.a.y, t.a.z, gold, a); seg(t.b.x, t.b.y, t.b.z, gold, a);
+        if (mine) { dot(t.a.x, t.a.y, t.a.z, t.a.world * 9, gold, 0.16, 1); dot(t.b.x, t.b.y, t.b.z, t.b.world * 9, gold, 0.16, 1); }
+      }
     }
     for (const n of nodes) {
       if (n.kind === "boss" && (!show.boss || lines)) { n.p = null; continue; } // bosses can be put away, and are not part of a constellation
@@ -642,7 +664,7 @@
     }
     // Close to a sect, its heroes are named: fading in as you come near, and stepping round names already there.
     ctx.textAlign = "left";
-    const marked = (h) => h === pickedHero || h === hoverHero || friends.has(h);
+    const marked = (h) => h === pickedHero || h === hoverHero || friends.has(h) || loreFriends.has(h);
     // A hero named a frame ago keeps its place before others are fitted in, and a name comes and goes by fading, so
     // heroes passing one another don't make their names blink.
     const nameOf = (h, sure) => {
@@ -753,7 +775,8 @@
 
   // The picked hero's most usual partners, or the heroes most used against the picked boss: for the lines on the map.
   function friendsOf() {
-    friends = new Map(); friendSects = new Set();
+    friends = new Map(); friendSects = new Set(); loreFriends = new Set();
+    if (loreOn && pickedHero) for (const t of loreOf(pickedHero)) { const o = t.a === pickedHero ? t.b : t.a; loreFriends.add(o); friendSects.add(o.sect); }
     if (!usage.data) return;
     let list = [];
     if (pickedHero) list = (usage.data.partners[pickedHero.id] || []).slice(0, 6).map((x) => [x.other, x.fights]);
@@ -811,7 +834,46 @@
         : usage.error ? `<p class="muted small">Its usage can't be read: ${esc(usage.error)}</p>`
         : usage.data ? usageOf(h, usage.data) : ""}
       <p class="muted small">Counts of the fights the game server ran, test accounts left out; owners and defenses are as they stand now. Every hero side by side is on the <a href="#/herousage">Hero usage</a> tab.</p>
+      ${loreOfHero(h)}
       <p><button data-pick="${esc(h.sect.id)}">Back to ${esc(h.sect.name)}</button> <button data-pick="">All sects</button></p>`;
+  }
+
+  // What the lore says ties a hero to others: each of them, with the line that names it and whose lore the line is in.
+  const heroLink = (h) => `<button class="link" data-hero="${esc(h.id)}" style="color:${h.color}">${esc(h.c.name)}</button>`;
+  function loreOfHero(h) {
+    const other = (t) => (t.a === h ? t.b : t.a);
+    const mine = loreOf(h).sort((a, b) => b.mutual - a.mutual || String(other(a).c.name).localeCompare(other(b).c.name));
+    const has = String(h.c.lore || "").trim();
+    if (!mine.length) return `<h3>In the lore</h3><p class="muted small">${has ? "Its lore names no other hero, and no other hero's lore names it." : "No lore written for it yet."} <a href="#/c/${esc(h.c.id)}">${has ? "Open its lore" : "Write it"}</a></p>`;
+    return `<h3>In the lore</h3>${mine.map((t) => {
+      const o = other(t);
+      return `<div class="small">${heroLink(o)}${o.sect !== h.sect ? ` <span class="muted">of ${esc(o.sect.name)}</span>` : ""}${t.mutual ? "" : ` <span class="muted">${t.says[0].by === h.id ? "named here" : "names it"}</span>`}</div>
+        ${t.says.map((s) => `<div class="sg-lore small"><span class="who">${esc(heroName(s.by))}'s lore</span> <q>${esc(s.quote)}</q></div>`).join("")}`;
+    }).join("")}${loreOn ? "" : `<p class="muted small">Tick Lore over the map to see these as lines.</p>`}`;
+  }
+  // With Lore ticked and nothing picked: how much of the lore there is, and every tie.
+  function lorePanel() {
+    const written = heroes.filter((h) => String(h.c.lore || "").trim()).length;
+    const rows = loreLines.slice().sort((a, b) => b.mutual - a.mutual || String(a.a.c.name).localeCompare(b.a.c.name) || String(a.b.c.name).localeCompare(b.b.c.name));
+    return `<h3 style="color:${GOLD}">Lore</h3>
+      <p class="muted small">${written} of ${heroes.length} heroes have lore written. A gold line joins two heroes when the lore of one names the other; it is brighter when each names the other.</p>
+      <h3>${rows.length} tie${rows.length === 1 ? "" : "s"} between ${loreHeroes.size} heroes</h3>
+      ${rows.map((t) => `<div class="small">${heroLink(t.a)} <span class="muted">${t.mutual ? "and" : t.says[0].by === t.a.id ? "names" : "is named by"}</span> ${heroLink(t.b)}</div>`).join("") || `<p class="muted small">No hero's lore names another hero yet.</p>`}
+      <p class="muted small">The world's own names (places, peoples, events) are on the <a href="#/lore">Lore</a> tab.</p>`;
+  }
+  // A sect's heroes the lore ties to heroes of other sects.
+  function sectLore(n) {
+    const out = new Map();
+    for (const t of loreLines) {
+      if ((t.a.sect === n) === (t.b.sect === n)) continue;
+      const [mine, other] = t.a.sect === n ? [t.a, t.b] : [t.b, t.a];
+      if (!out.has(other.sect)) out.set(other.sect, []);
+      out.get(other.sect).push(`${heroLink(mine)} and ${heroLink(other)}`);
+    }
+    const inside = loreLines.filter((t) => t.a.sect === n && t.b.sect === n).length;
+    if (!out.size && !inside) return "";
+    return `<h3>In the lore</h3>${inside ? `<div class="small muted">${inside} tie${inside === 1 ? "" : "s"} among its own heroes</div>` : ""}
+      ${[...out].map(([s, pairs]) => `<div class="small">with ${sectLink(s)}: ${pairs.join(", ")}</div>`).join("")}`;
   }
 
   // The heroes the chips over the map leave lit.
@@ -862,13 +924,13 @@
     const box = root && root.querySelector("#sgside");
     if (!box) return;
     // Nothing picked and no chip on: no panel at all, and the map has the whole width.
-    const bare = !pickedHero && !picked && !filtering;
+    const bare = !pickedHero && !picked && !filtering && !loreOn;
     if (box.hidden !== bare) { box.hidden = bare; if (canvas && gl) fit(); }
     if (bare) { box.innerHTML = ""; return; }
     if (pickedHero) { box.innerHTML = heroPanel(pickedHero); return; }
     const n = picked;
     if (n && n.kind === "boss") { box.innerHTML = bossPanel(n); return; }
-    if (!n) { box.innerHTML = matchList(); return; }
+    if (!n) { box.innerHTML = filtering ? matchList() : lorePanel(); return; }
     if (n.kind === "sect") {
       const mine = ties.filter((t) => t.kind === "narration" && (t.a === n || t.b === n));
       const kin = nodes.filter((x) => x.kind === "sect" && x !== n && x.race === n.race);
@@ -882,6 +944,7 @@
         <h3>In the narration</h3>
         ${n.scenes.length ? `<div class="small">Scenes: ${n.scenes.map(sceneName).join(", ")}</div>` : `<p class="muted small">None of its heroes is in a written scene yet.</p>`}
         ${mine.map((t) => `<div class="small">with ${sectLink(t.a === n ? t.b : t.a)} <span class="muted">${t.scenes.map(sceneName).join(", ")}</span></div>`).join("")}
+        ${sectLore(n)}
         ${n.changed.length ? `<h3>Changed this week</h3>${n.changed.map((c) => `<div class="small">${esc(c.area)} <span class="muted">${esc(c.action)}, ${esc(ago(c.at))}</span></div>`).join("")}` : ""}
         <p><button data-pick="">Back to all sects</button></p>`;
       return;
@@ -1026,6 +1089,7 @@
         <label class="md-check"><input type="checkbox" data-show="element" checked> Element ties</label>
         <label class="md-check"><input type="checkbox" data-show="narration" checked> Narration ties</label>
         <label class="md-check"><input type="checkbox" data-show="boss" checked> Bosses</label>
+        <label class="md-check" title="A gold line between every two heroes whose written lore names one another; the heroes the lore says nothing of step back"><input type="checkbox" id="sglore"> Lore</label>
         <label class="md-check"><input type="checkbox" id="sgturn" checked> Turning</label>
         <label class="md-check" title="A hero's light as big as it is fielded often, in place of its stars (over the days chosen in a hero's or a boss's panel)"><input type="checkbox" id="sguse"> Size by usage</label>
         <select id="sglines" aria-label="Constellation: one kind of tie as sharp lines, and nothing else">
@@ -1064,6 +1128,7 @@
       const key = e.target.dataset && e.target.dataset.show;
       if (key) { show[key] = e.target.checked; heat = 1; }
       if (e.target.id === "sgturn") turning = e.target.checked;
+      if (e.target.id === "sglore") { loreOn = e.target.checked; friendsOf(); panel(); }
       if (e.target.id === "sguse") { sizeBy = e.target.checked ? "usage" : "stars"; if (e.target.checked && !usage.data && !usage.loading) loadUsage(); else resize(); }
       if (e.target.id === "sglines") lines = e.target.value;
       if (e.target.id === "sgfind") find(e.target.value);
@@ -1110,7 +1175,9 @@
     pickedHero = null; hoverHero = null; friends = new Map(); friendSects = new Set(); usage = { days: 7, data: null, error: "", loading: false };
     pointers.clear(); held.clear();
     show = { race: true, element: true, narration: true, boss: true };
+    loreOn = false; loreLines = []; loreHeroes = new Set(); loreFriends = new Set();
   }
 
-  window.SectMap = { mount, unmount };
+  // `lore` is for the tests: whether the box is ticked, the ties as names, and the heroes left bright.
+  window.SectMap = { mount, unmount, lore: () => ({ on: loreOn, ties: loreLines.map((t) => [t.a.c.name, t.b.c.name, t.mutual]), lit: heroes.filter((h) => h.on > 0.5).map((h) => h.c.name) }) };
 })();

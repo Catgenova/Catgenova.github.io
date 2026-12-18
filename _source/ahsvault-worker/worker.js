@@ -24,6 +24,9 @@
 //   GET  /api/attributes            proposed skill attributes (the Sheet's Attributes tab)
 //   POST /api/attributes            { name, category, hero?, description, example } -> new proposal
 //   PUT  /api/attributes/<id>       { name?, category?, hero?, description?, example?, withdrawn? }
+//   GET  /api/canon                 the Lore tab's names (the Sheet's Canon tab): places, peoples, figures, events, things
+//   POST /api/canon                 { name, kind, fact, aliases?, avoid?, open?, tags? } or { entries: [those] } -> new names
+//   PUT  /api/canon/<id>            { name?, kind?, fact?, aliases?, avoid?, open?, tags?, removed? }
 //   GET  /api/kits                  every saved skill kit (the Sheet's Kits tab)
 //   GET  /api/sects                 the Sects tab (name, theme, lore, colour, tiers) and the game's effect catalog
 //   PUT  /api/sects/<key>           { name, theme, lore, color, tiers: [{ count, name, effect, a, b, flavor?, atk?, hp? }] }
@@ -266,6 +269,9 @@ async function route(request, env, url) {
   if (parts[0] === "attributes" && parts.length === 1 && method === "GET") return json(await listAttributes(g));
   if (parts[0] === "attributes" && parts.length === 1 && method === "POST") return json(await proposeAttribute(g, await request.json(), user), 201);
   if (parts[0] === "attributes" && parts.length === 2 && method === "PUT") return json(await updateAttribute(g, parts[1], await request.json(), user));
+  if (parts[0] === "canon" && parts.length === 1 && method === "GET") return json(await listCanon(g));
+  if (parts[0] === "canon" && parts.length === 1 && method === "POST") return json(await addCanon(g, await request.json(), user), 201);
+  if (parts[0] === "canon" && parts.length === 2 && method === "PUT") return json(await updateCanon(g, parts[1], await request.json(), user));
   if (parts[0] === "kits" && parts.length === 1 && method === "GET") return json(await listKits(g));
   if (parts[0] === "sects" && parts.length === 1 && method === "GET") return json(await listSects(g));
   if (parts[0] === "sects" && parts.length === 2 && method === "PUT") return json(await saveSect(g, parts[1], await request.json(), user));
@@ -1817,6 +1823,92 @@ async function updateAttribute(g, id, body, user) {
     summary: `${body.withdrawn ? "Withdrew" : "Edited"} the attribute proposal "${a.name}" (${a.id})`, link: `#/skills/attr/${a.id}` });
   const { row, ...out } = a;
   return { attribute: out };
+}
+
+// ---------------------------------------------------------- lore: the canon sheet
+//
+// The Lore tab's sheet of the world's names: a place, a people, a figure, an event or a thing, each with one line the
+// written lore agrees on, the other names it goes by, names it must not be called, a question still to settle, and
+// tags (a hero, a sect, an event on this sheet, or any word). Where a name is said isn't stored: the page reads the
+// lore for that (ahsvault/lore.js). A kind of "ignore" is a word the page should stop offering as a name.
+
+export const CANON_COLS = ["ID", "Name", "Kind", "Fact", "Aliases", "Avoid", "Open", "Tags", "Created By", "Created", "Updated By", "Updated", "Removed"];
+export const CANON_KINDS = ["place", "people", "figure", "event", "thing", "ignore"];
+
+const rowToCanon = (r, i) => ({
+  id: String(r[0]), name: String(cell(r[1])), kind: String(cell(r[2])), fact: String(cell(r[3])), aliases: String(cell(r[4])), avoid: String(cell(r[5])),
+  open: String(cell(r[6])), tags: String(cell(r[7])), createdBy: String(cell(r[8])), created: String(cell(r[9])), updatedBy: String(cell(r[10])), updated: String(cell(r[11])),
+  removed: String(cell(r[12])), row: i + 2,
+});
+const canonToRow = (a) => [a.id, a.name, a.kind, a.fact, a.aliases, a.avoid, a.open, a.tags, a.createdBy, a.created, a.updatedBy, a.updated, a.removed || ""];
+const canonWords = (v) => [...new Set((Array.isArray(v) ? v : String(v || "").split(",")).map((x) => String(x).trim().replace(/\s+/g, " ").slice(0, 60)).filter(Boolean))].slice(0, 24);
+// What the page gets: the lists as lists, and when it was last changed (not by whom: that is in the Sitelog).
+const canonOut = (a) => ({ id: a.id, name: a.name, kind: a.kind, fact: a.fact, aliases: canonWords(a.aliases), avoid: canonWords(a.avoid), open: a.open, tags: canonWords(a.tags), updated: a.updated });
+const canonKey = (s) => String(s || "").trim().toLowerCase().replace(/^the\s+/, "").replace(/\s+/g, " ");
+
+async function readCanon(g) {
+  await ensureTab(g, "Canon", CANON_COLS);
+  const [rows] = await g.sheetsGet(["Canon!A2:M"]);
+  return rows.map(rowToCanon).filter((a) => a.id);
+}
+
+async function listCanon(g) {
+  return { entries: (await readCanon(g)).filter((a) => !a.removed).map(canonOut), kinds: CANON_KINDS };
+}
+
+function cleanCanon(a, body, partial) {
+  const set = (k, max) => { if (body[k] !== undefined) a[k] = String(body[k] === null ? "" : body[k]).trim().replace(/\s+/g, " ").slice(0, max); };
+  set("name", 80); set("fact", 300); set("open", 600);
+  for (const k of ["aliases", "avoid", "tags"]) if (body[k] !== undefined) a[k] = canonWords(body[k]).join(", ");
+  if (body.kind !== undefined || !partial) {
+    const k = String(body.kind || "").trim().toLowerCase();
+    if (!CANON_KINDS.includes(k)) throw new HttpError(400, "kind is one of " + CANON_KINDS.join(", "));
+    a.kind = k;
+  }
+  if (!a.name) throw new HttpError(400, "give it a name");
+  if (a.kind !== "ignore" && !a.fact) throw new HttpError(400, "say in one line what it is");
+}
+
+async function addCanon(g, body, user) {
+  body = body || {};
+  const many = Array.isArray(body.entries);
+  const asked = many ? body.entries : [body];
+  if (!asked.length || asked.length > 100) throw new HttpError(400, "send one name, or up to 100 as entries");
+  const all = await readCanon(g);
+  const taken = new Set(all.filter((a) => !a.removed).map((a) => canonKey(a.name)));
+  let next = all.reduce((m, a) => Math.max(m, Number(a.id.replace(/\D/g, "")) || 0), 0);
+  const made = [];
+  for (const one of asked) {
+    const a = { id: "", name: "", kind: "", fact: "", aliases: "", avoid: "", open: "", tags: "", createdBy: user, created: now(), updatedBy: user, updated: now(), removed: "" };
+    cleanCanon(a, one || {}, false);
+    if (taken.has(canonKey(a.name))) throw new HttpError(409, `"${a.name}" is on the sheet already`);
+    taken.add(canonKey(a.name));
+    a.id = "n" + String(++next).padStart(4, "0");
+    made.push(a);
+  }
+  await g.sheetsUpdate([{ range: "Canon!A1:M1", values: [CANON_COLS] }]);
+  await g.sheetsAppend("Canon!A:M", made.map(canonToRow));
+  await logChange(g, { area: "Lore", action: "added", target: made.length === 1 ? made[0].id : "", link: "#/lore",
+    summary: made.length === 1 ? `Added "${made[0].name}" to the lore's names` : `Added ${made.length} names to the lore's names` });
+  return many ? { entries: made.map(canonOut) } : { entry: canonOut(made[0]) };
+}
+
+async function updateCanon(g, id, body, user) {
+  const all = await readCanon(g);
+  const a = all.find((x) => x.id === id);
+  if (!a) throw new HttpError(404, "no name " + id);
+  if (a.removed) throw new HttpError(409, "that name was taken off the sheet");
+  body = body || {};
+  if (body.removed) a.removed = now();
+  else {
+    cleanCanon(a, body, true);
+    if (all.some((x) => x !== a && !x.removed && canonKey(x.name) === canonKey(a.name))) throw new HttpError(409, `"${a.name}" is on the sheet already`);
+  }
+  a.updatedBy = user; a.updated = now();
+  await g.sheetsUpdate([{ range: `Canon!A${a.row}:M${a.row}`, values: [canonToRow(a)] }]);
+  await logChange(g, { area: "Lore", action: body.removed ? "removed" : "edited", target: a.id, link: "#/lore",
+    summary: `${body.removed ? "Took" : "Edited"} "${a.name}" ${body.removed ? "off" : "in"} the lore's names` });
+  return { entry: canonOut(a) };
 }
 
 // ------------------------------------------------------------------ export (Unity)

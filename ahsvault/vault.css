@@ -971,3 +971,77 @@ p.clip-stale, .clip-ask { margin: 6px 0 0; }
   .sg-stage { flex: none; height: 62vh; }
   .sg-side { width: auto; border-left: 0; border-top: 1px solid var(--line); }
 }
+
+/* Lore tab (canon.js): the sheet of the world's names, with what there is to settle beside it. */
+.cn-tools { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 10px 0 6px; }
+.cn-tools input[type="search"] { flex: 1 1 240px; min-width: 0; max-width: 420px; }
+.cn-kinds { display: flex; flex-wrap: wrap; gap: 2px; }
+.cn-kinds .opt { width: auto; min-height: 26px; padding: 2px 10px; }
+.cn-tools .primary { margin-left: auto; }
+.cn-tagbar { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; margin: 0 0 10px; }
+.cn-taggroup { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.cn-cols { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; align-items: start; }
+.cn-kind { font-size: 13px; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
+.cn-kind:first-child { margin-top: 0; }
+.cn-list { padding: 0; }
+.cn-row { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.cn-row:last-child { border-bottom: 0; }
+.cn-row.unsettled { box-shadow: inset 2px 0 0 var(--warn); }
+.cn-row.flash { background: #263248; transition: background .4s; }
+.cn-row header { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.cn-row h3 { margin: 0; font-size: 15px; }
+.cn-aka { color: var(--dim); font-size: 12px; }
+.cn-fact { margin: 4px 0 6px; max-width: 78ch; }
+.cn-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 6px; }
+.cn-tag { text-transform: none; cursor: pointer; font-size: 12px; padding: 2px 7px; min-height: 0; font-family: inherit; }
+.cn-tag:hover { border-color: var(--sel); }
+.cn-tag.on { border-color: var(--sel); background: #263248; }
+.cn-tag i { font-style: normal; font-family: var(--mono); color: var(--dim); }
+.cn-tag.cn-sect { color: var(--ink); }
+.cn-tag.cn-event { color: var(--gold); }
+.cn-tag.cn-hero:not([class*="el-"]), .cn-tag.cn-hero.el- { color: var(--ink); }
+span.cn-tag { cursor: default; }
+.cn-x { border: 0; background: none; color: inherit; padding: 0 0 0 4px; min-height: 0; font-size: 14px; line-height: 1; cursor: pointer; opacity: .7; }
+.cn-x:hover { opacity: 1; }
+.cn-warn { color: var(--warn); border-color: var(--warn); background: transparent; text-transform: none; }
+.cn-open { margin: 0 0 6px; padding: 6px 8px; border-left: 2px solid var(--warn); background: var(--well); max-width: 78ch; }
+.cn-open b { color: var(--warn); font-weight: 500; margin-right: 6px; text-transform: uppercase; font-size: 11px; letter-spacing: .06em; }
+.cn-said { margin: 0; font-size: 12px; color: var(--muted); }
+.cn-said button.link { padding: 0 .3rem; }
+.cn-quotes { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.cn-quotes li { padding-left: 10px; border-left: 2px solid var(--line-2); }
+.cn-quotes b { color: var(--ink); font-weight: 500; margin-right: 6px; }
+.cn-picked { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--sel); border-radius: var(--radius); background: #1d2535; }
+.cn-settle { position: sticky; top: 64px; max-height: calc(100vh - 80px); overflow: auto; overflow-wrap: anywhere; }
+.cn-settle h2 { margin: 0 0 4px; font-size: 15px; }
+.cn-settle h3 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); }
+.cn-settle p { margin: 0 0 6px; }
+.cn-settle button.link { padding: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.cn-quote { display: block; margin-top: 2px; color: var(--dim); font-size: 12px; font-style: italic; }
+.cn-cand { display: flex; gap: 8px; justify-content: space-between; align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--line); }
+.cn-candacts { display: flex; flex-direction: column; gap: 2px; align-items: flex-end; flex: none; }
+.cn-candacts button.link { color: var(--muted); text-decoration: none; }
+.cn-near { color: var(--warn); }
+.cn-ignored { margin-top: 10px; }
+.cn-how { margin-top: 14px !important; padding-top: 10px; border-top: 1px solid var(--line); }
+dialog.cn-dlg { width: min(620px, calc(100vw - 24px)); }
+.cn-dlg .cf label { margin: 10px 0 0; }
+.cn-dlg .cf input, .cn-dlg .cf textarea, .cn-dlg .cf select { width: 100%; margin-top: 4px; }
+.cn-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.cn-hint { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: 6px; }
+.cn-dlg #cntags { margin-top: 6px; }
+.cn-sug { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 0 0 6px; }
+.cn-addtag { display: flex; gap: 8px; }
+.cn-addtag input { flex: 1; margin-top: 0 !important; }
+.cn-dlg .row.end { margin-top: 14px; }
+@media (max-width: 900px) {
+  .cn-cols { grid-template-columns: minmax(0, 1fr); }
+  .cn-settle { position: static; max-height: none; }
+  .cn-two { grid-template-columns: 1fr; }
+  .cn-tools .primary { margin-left: 0; }
+}
+
+/* Mindmap: what the lore says of a hero and the heroes it names. */
+.sg-lore { margin: 6px 0; padding-left: 8px; border-left: 2px solid var(--gold); }
+.sg-lore q { display: block; color: var(--muted); font-style: italic; quotes: "“" "”"; }
+.sg-lore .who { color: var(--dim); font-size: 11px; }
