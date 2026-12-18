@@ -1,6 +1,6 @@
 // AH Vault roadmap: how far the game is toward launch. A progress bar over every goal (benchmarks at 60, 70, 80 and
 // 100%: pre-alpha, alpha, beta, launch; the owner set them on 2026-12-14), then the goals as a chart to tick: Heroes (each race, then each sect of it:
-// design, kit, balance, battle art, portraits), Narration (ten chapters of twelve battles) and Production (the Play
+// design, kit, balance, battle art, portraits, lore), Narration (ten chapters of twelve battles) and Production (the Play
 // Store's steps and its 25 tester slots). Every goal weighs the same. Loot Bosses sits under Heroes: a boss a race
 // (from the Bosses tab), the same five marks, and an Empty row for a race with no boss yet. The ticks are kept by the Worker
 // (/api/roadmap, a roadmap.json in the vault's Drive folder); the sects come from the Characters tab.
@@ -14,6 +14,8 @@
     ["battleart", "Battle Art", "The battle animations are done"],
     ["portraits", "Portraits", "The dialogue portraits are done"],
   ];
+  // A sect's row has a sixth mark, Lore (the owner, 2026-12-18); the bosses keep the five.
+  const SECT_COLS = [...HERO_COLS, ["lore", "Lore", "Every hero of the sect has its lore written"]];
   const CHAPTERS = 10, BATTLES = 12, TESTERS = 25;
   // Bosses that are owed and not made yet: so many Empty rows each (counted, not tickable), under the heroes' five marks.
   const SLOT_SECTIONS = [["eboss", "Elemental Bosses", "elemental boss", 5], ["dboss", "Dungeon Bosses", "dungeon boss", 5], ["wboss", "World Bosses", "world boss", 5], ["gboss", "Guild Bosses", "guild boss", 5]];
@@ -103,8 +105,9 @@
     for (const c of V.state().characters || []) {
       const key = sectKey(c.sect);
       if (!key) continue;
-      const s = by.get(key) || { key, name: String(c.sect).trim(), heroes: 0, els: {} };
+      const s = by.get(key) || { key, name: String(c.sect).trim(), heroes: 0, lore: 0, els: {} };
       s.heroes++;
+      if (String(c.lore || "").trim()) s.lore++; // the Lore box's tooltip says how many have it written
       if (c.element) s.els[c.element] = (s.els[c.element] || 0) + 1;
       by.set(key, s);
     }
@@ -129,7 +132,7 @@
         for (const e of ELEMENTS) if (!rows.some((s) => s.element === e)) rows.push({ empty: true, key: `${sectKey(race)}_${e}`, element: e, name: "Empty" });
         rows.sort((a, b) => ELEMENTS.indexOf(a.element) - ELEMENTS.indexOf(b.element) || (a.empty ? 1 : 0) - (b.empty ? 1 : 0) || a.name.localeCompare(b.name));
       }
-      return { race, rows, keys: rows.flatMap((s) => HERO_COLS.map(([id]) => `hero:${s.empty ? "empty" : s.key}:${s.empty ? s.key + "_" + id : id}`)) };
+      return { race, rows, keys: rows.flatMap((s) => SECT_COLS.map(([id]) => `hero:${s.empty ? "empty" : s.key}:${s.empty ? s.key + "_" + id : id}`)) };
     });
     // Loot bosses: every race is owed one. A race's bosses, or an Empty row; bosses with no race last.
     const bossList = (V.state().bosses || []).map((b) => ({ id: b.id, name: b.name || b.id, raceKey: bossRaceKey(b.id),
@@ -168,9 +171,9 @@
   const count = (keys) => `<span class="rm-count">${done(keys)}/${keys.length}</span>`;
   const mini = (keys) => `<span class="rm-mini" aria-hidden="true"><i style="width:${keys.length ? (done(keys) / keys.length) * 100 : 0}%"></i></span>`;
 
-  function box(key, label) {
+  function box(key, label, note) {
     const c = doc.checks[key];
-    const when = c ? `${label}: ticked by ${c.by || "someone"}${c.at ? " on " + new Date(c.at).toLocaleDateString() : ""}` : label;
+    const when = (c ? `${label}: ticked by ${c.by || "someone"}${c.at ? " on " + new Date(c.at).toLocaleDateString() : ""}` : label) + (note ? " · " + note : "");
     return `<label class="rm-box${saving.has(key) ? " saving" : ""}" title="${esc(saving.has(key) ? label + ": saving…" : when)}"><input type="checkbox" data-key="${esc(key)}"${c ? " checked" : ""} aria-label="${esc(label)}"><span></span></label>`;
   }
 
@@ -189,14 +192,14 @@
       <section class="rm-sub">
         <h3>${esc(r.race)} ${count(r.keys)} ${mini(r.keys)}</h3>
         <div class="rm-scroll"><table class="rm-table">
-          <thead><tr><th class="rm-name">Sect</th>${HERO_COLS.map(([, label, tip]) => `<th title="${esc(tip)}">${esc(label)}${label === "Design" ? `<small>at least 1 idle</small>` : ""}</th>`).join("")}<th class="rm-race">Race</th></tr></thead>
+          <thead><tr><th class="rm-name">Sect</th>${SECT_COLS.map(([, label, tip]) => `<th title="${esc(tip)}">${esc(label)}${label === "Design" ? `<small>at least 1 idle</small>` : ""}</th>`).join("")}<th class="rm-race">Race</th></tr></thead>
           <tbody>${r.rows.map((s) => s.empty ? `<tr class="rm-empty">
             <th class="rm-name"><span class="rm-el el-${esc(s.element)}" title="${esc(s.element)}"></span>Empty<small>${esc(s.element)} · no ${esc(r.race)} sect of this element yet</small></th>
-            ${HERO_COLS.map(([, label]) => `<td><label class="rm-box off" title="${esc(`${label}: no ${s.element} ${r.race} sect yet`)}"><input type="checkbox" disabled aria-label="${esc(`Empty ${s.element} ${r.race} sect: ${label}`)}"><span></span></label></td>`).join("")}
+            ${SECT_COLS.map(([, label]) => `<td><label class="rm-box off" title="${esc(`${label}: no ${s.element} ${r.race} sect yet`)}"><input type="checkbox" disabled aria-label="${esc(`Empty ${s.element} ${r.race} sect: ${label}`)}"><span></span></label></td>`).join("")}
             <td class="rm-race"></td>
           </tr>` : `<tr>
             <th class="rm-name"><span class="rm-el el-${esc(s.element)}" title="${esc(s.element)}"></span><a href="#/sects/${esc(s.key)}">${esc(s.name)}</a><small>${esc(s.element || "no element")} · ${s.heroes} hero${s.heroes === 1 ? "" : "es"}</small></th>
-            ${HERO_COLS.map(([id, label]) => `<td>${box(`hero:${s.key}:${id}`, `${s.name}: ${label}`)}</td>`).join("")}
+            ${SECT_COLS.map(([id, label]) => `<td>${box(`hero:${s.key}:${id}`, `${s.name}: ${label}`, id === "lore" ? `${s.lore} of ${s.heroes} heroes have lore written` : "")}</td>`).join("")}
             <td class="rm-race${saving.has("race:" + s.key) ? " saving" : ""}"><select data-race="${esc(s.key)}" aria-label="${esc(s.name)}'s race">
               ${s.race === NO_RACE ? `<option value="" selected>Choose…</option>` : ""}
               ${m.races.map((x) => `<option${x === s.race ? " selected" : ""}>${esc(x)}</option>`).join("")}

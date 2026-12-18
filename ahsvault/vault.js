@@ -386,10 +386,12 @@
     const b = balanceMemo.get(key);
     return { built: true, balanced: !!(b && b.balanced), b, rec: k };
   }
-  const kitBoxes = (id) => {
+  // `c` (the hero, on a card in the Characters list) adds a third box: whether its lore is written.
+  const kitBoxes = (id, c) => {
     const k = kitInfo(id);
     const box = (on, label, tip) => `<span class="kbx${on ? " on" : ""}" title="${esc(tip)}"><i aria-hidden="true">${on ? "✓" : ""}</i>${label}</span>`;
-    return `<span class="kboxes">${box(k.built, "Kit", k.built ? "Kit built" : "No kit yet")}${box(k.balanced, "Balanced", k.balanced ? "In band at level 1 and at max" : k.built ? "Built, not balanced yet" : "No kit yet")}</span>`;
+    const lore = c ? !!String(c.lore || "").trim() : false;
+    return `<span class="kboxes">${box(k.built, "Kit", k.built ? "Kit built" : "No kit yet")}${box(k.balanced, "Balanced", k.balanced ? "In band at level 1 and at max" : k.built ? "Built, not balanced yet" : "No kit yet")}${c ? box(lore, "Lore", lore ? "Lore written" : "No lore yet") : ""}</span>`;
   };
   const pips = (has) => `<span class="pips" aria-hidden="true">${SLOT_ORDER.map((s) => `<i class="${has[s] ? "on" : ""}" title="${s}"></i>`).join("")}</span>`;
 
@@ -535,7 +537,7 @@
       <div class="${floorCls(c.element)}${bust || (!a.idle && a.portrait) ? " bust" : ""}">${inner || '<span class="muted small" style="align-self:center">No idle</span>'}</div>
       <div class="nm"><span class="sq el-${esc(c.element || "none")}"></span><span>${esc(c.name)}</span></div>
       <div class="sub"><span>${esc(c.id)}</span><span>${c.stars ? c.stars + "★" : ""}</span></div>
-      ${pips(i.has)}${kitBoxes(c.id)}</button>`;
+      ${pips(i.has)}${kitBoxes(c.id, c)}</button>`;
   }
 
   function select(id) {
