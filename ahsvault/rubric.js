@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-18.49";
+  const VERSION = "2026-12-19.50";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -126,6 +126,13 @@
     flareSize: 16,       // the size of a typical Flare, in % of its lighter's max HP
     freshOdds: 0.35,     // how often a target is above 75% HP
     flareWorth: 0.25,    // what Luxworks's pieces are worth in play, as a share of the above (the sim of 2026-12-18: at 1 the kits came out too small, 2% of fights won and 42% of the boss ladders)
+    chainStep: 0.7,      // Thunderhorn: what each jump of a chain hits for, of the hit before it
+    chainReach: 0.85,    // how often a jump still finds an enemy the bolt has not hit (each jump further, less often)
+    chargedOdds: 0.3,    // how often an enemy lightning hits is Charged (the jump on from it is free and loses nothing)
+    chargePP: 15,        // one Charge left on an enemy: the free, full-strength jump it gives the next chain, when one comes in time
+    chainOwn: 0.2,       // chains a chain-caster starts per turn of its own (a third skill, mostly)
+    sideJumps: 2.5,      // jumps of lightning a Thunderhorn side makes per round
+    thunderWorth: 0.625, // what Thunderhorn's lightning (a chain's hits, Struck Oak's answer) is worth in play, as a share of the above (the sim of 2026-12-19: at 1 the kits came out too small, 25% of fights won; at 0.625, with chains 1.6 times the size, 45%)
     occupancy: 0.9,      // a positional only works in its position
     offRow: 0.5,         // …and half as often when that isn't the hero's own row
     band: 0.06,          // ± around the star target
@@ -388,6 +395,9 @@
   // Average charges held: a counter gained as fast as it is lost sits near its
   // cap (it starts full); one drained faster sits at gain/loss of the cap.
   const avgCharges = (p) => Math.min(p.max, p.max * (p.loss > 0 ? Math.min(1, p.gain / p.loss) : 1)) * 0.85;
+  // Thunderhorn: what a chain's jumps add to its first hit, in first hits (each jump a body further, like an area's extra bodies).
+  const chainSum = (jumps, step) => { let s = 0, m = 1; for (let i = 1; i <= jumps; i++) { m *= step; s += m * Math.pow(K.chainReach, i); } return s; };
+  const chainPP = (hitPP, jumps, step) => K.thunderWorth * hitPP * (1 + K.aoeDecay * chainSum(jumps, step === undefined ? K.chainStep : step) * (1 + K.chargedOdds * 0.5));
   const P = (k, label, def, min, max, step) => ({ k, label, def, min, max, ...(step ? { step } : {}) });
   // The caps on stat buffs and debuffs (the owner, 2026-12-16): one kind's buffs add up to +100% at most and its debuffs to
   // 50%, unless a skill says how far (limit: that kind's cap while this one lasts) or a passive does (buffCapUp, debuffCapUp).
@@ -1171,6 +1181,42 @@
       value: (p) => pct(p.share) * healPP(p.cap) * K.shieldDecay * 0.3, text: (p) => `what its heals have over becomes a shield, up to ${p.cap}% of the ally's max HP` },
     { id: "brightSide", cat: "stat", game: "brightSide (Unity: Penny)", label: "Stat: allies above 80% HP take less damage", params: [P("amt", "% less damage", 10, 1, 40)],
       value: (p) => pct(p.amt) * K.incomingTurn * 3 * 0.35, text: (p) => `allies above 80% HP take ${p.amt}% less damage` },
+    // Thunderhorn (Unity): a chain is lightning that jumps to the nearest enemy not yet hit, each jump 70% of the hit before. Lightning that hits a
+    // Charged enemy (a debuff: resisted, cleansed) jumps on for free at full strength, and the Charge is used up.
+    { id: "charged", cat: "debuff", game: "charged (Unity: Thunderhorn)", label: "Charged (lightning that hits it jumps on for free, at full strength)", params: [TURNS(2, 4)],
+      chance: true, value: (p) => K.chargePP * (0.7 + 0.15 * p.turns), text: (p) => `Charged ${turnsTxt(p.turns)}: lightning that hits it jumps on for free, at full strength (the Charge is used up)` },
+    { id: "chain", cat: "damage", game: "chain (Unity: Thunderhorn)", label: "Chain lightning (% ATK, jumps at 70% each)", params: [P("mult", "% ATK", 110, 10, 1000, 5), P("jumps", "jumps", 1, 1, 6)],
+      value: (p) => chainPP(K.hit * pct(p.mult), p.jumps), text: (p) => `${p.mult}% ATK lightning that chains: ${plural(p.jumps, "jump")}, each to the nearest enemy not yet hit, at 70% of the hit before` },
+    { id: "forkedArrow", cat: "damage", game: "forkedArrow (Unity: Zeraya)", label: "Chain lightning; each enemy it fells adds a jump", params: [P("mult", "% ATK", 190, 10, 1000, 5), P("jumps", "jumps", 3, 1, 6)],
+      value: (p) => chainPP(K.hit * pct(p.mult), p.jumps) * 1.05, text: (p) => `${p.mult}% ATK lightning that chains (${plural(p.jumps, "jump")}, each at 70% of the hit before); each enemy it fells adds a jump` },
+    { id: "thunderYoke", cat: "damage", game: "thunderYoke (Unity: Torvak)", label: "Chain lightning of DEF; everyone it reaches is Charged", params: [P("mult", "% DEF", 160, 10, 1000, 5), P("jumps", "jumps", 2, 1, 6), TURNS(2, 4)],
+      value: (p) => chainPP(K.hit * pct(p.mult) * K.defPerAtk, p.jumps) + K.chargePP * (0.7 + 0.15 * p.turns) * (1 + p.jumps * K.chainReach), text: (p) => `${p.mult}% DEF lightning that chains (${plural(p.jumps, "jump")}, each at 70% of the hit before); every enemy it reaches is Charged ${turnsTxt(p.turns)}` },
+    { id: "thunderclap", cat: "damage", game: "thunderclap (Unity: Knuckles)", label: "Chain lightning; each enemy it reaches loses action bar", params: [P("mult", "% ATK", 210, 10, 1000, 5), P("jumps", "jumps", 4, 1, 6), P("drain", "% of a turn", 15, 5, 50, 5)],
+      value: (p) => chainPP(K.hit * pct(p.mult), p.jumps) + pct(p.drain) * K.allyTurn * K.tempoCap * (1 + K.aoeDecay * p.jumps * K.chainReach), text: (p) => `${p.mult}% ATK lightning that chains (${plural(p.jumps, "jump")}, each at 70% of the hit before); each enemy it reaches loses ${p.drain}% action bar` },
+    { id: "thunderCannon", cat: "damage", game: "thunderCannon (Unity: Brakka)", label: "Chain lightning that grows with each jump", params: [P("mult", "% ATK", 150, 10, 1000, 5), P("jumps", "jumps", 4, 1, 6), P("grow", "% harder each jump", 15, 0, 50, 5)],
+      value: (p) => chainPP(K.hit * pct(p.mult), p.jumps, 1 + pct(p.grow)), text: (p) => `${p.mult}% ATK lightning that chains (${plural(p.jumps, "jump")}); each jump hits ${p.grow}% harder than the hit before` },
+    { id: "skysWrath", cat: "damage", game: "skysWrath (Unity: Zoltan)", label: "Chain lightning through every enemy; a share of its damage heals every ally", params: [P("mult", "% ATK", 180, 10, 1000, 5), P("share", "% of its damage", 25, 5, 100, 5)],
+      value: (p) => chainPP(K.hit * pct(p.mult), 5) + K.thunderWorth * healPP(pct(p.mult) * (1 + chainSum(5, K.chainStep)) * pct(p.share) * (100 / K.hpPerAtk) * 0.6) * K.overheal * aoe(7), text: (p) => `${p.mult}% ATK lightning that chains through every enemy once (each jump at 70% of the hit before); every ally heals ${p.share}% of the damage it did` },
+    { id: "drumroll", cat: "damage", game: "drumroll (Unity: Knuckles)", label: "Hits on random enemies, each may leave its target Charged", params: [P("mult", "% ATK a hit", 55, 5, 500, 5), P("hits", "hits", 4, 2, 8), P("odds", "% chance to Charge", 50, 5, 100, 5), TURNS(2, 4)],
+      value: (p) => K.hit * pct(p.mult) * p.hits + p.hits * pct(p.odds) * K.accuracy * K.chargePP * (0.7 + 0.15 * p.turns), text: (p) => `${p.hits} hits of ${p.mult}% ATK on random enemies; each has a ${p.odds}% chance to leave its target Charged ${turnsTxt(p.turns)}` },
+    { id: "stormTotem", cat: "buff", game: "stormTotem (Unity: Grovan)", label: "Storm Totem (its chains make more jumps)", params: [P("jumps", "more jumps", 2, 1, 3), TURNS(2, 4)],
+      value: (p) => p.turns * K.chainOwn * K.hit * 1.5 * K.aoeDecay * (chainSum(3 + p.jumps, K.chainStep) - chainSum(3, K.chainStep)), text: (p) => `${turnsTxt(p.turns)} its chains make ${plural(p.jumps, "more jump")}` },
+    { id: "struckOak", cat: "buff", game: "struckOak (Unity: Timber)", label: "Struck Oak (a hit on it sends lightning back at the attacker)", params: [P("pct", "% of its own max HP", 10, 0.5, 40, 0.5), P("jumps", "jumps", 1, 0, 4), TURNS(2, 4)],
+      value: (p) => p.turns * K.hitsTaken * 1.5 * chainPP(K.hit * pct(p.pct) * K.hpPerAtk, p.jumps), text: (p) => `${turnsTxt(p.turns)}, each hit on it sends lightning back at the attacker: ${p.pct}% of this hero's max HP, ${plural(p.jumps, "jump")}` },
+    { id: "lightningRod", cat: "stat", game: "lightningRod (Unity: Torren)", label: "Stat: the first enemy to hit it between its turns is Charged", params: [TURNS(2, 4)],
+      value: (p) => K.accuracy * K.chargePP * (0.7 + 0.15 * p.turns) * 0.9, text: (p) => `the first enemy to hit it between its turns is Charged for ${plural(p.turns, "turn")}` },
+    { id: "earthed", cat: "stat", game: "earthed (Unity: Gromm)", label: "Stat: -% damage from a Charged enemy", params: [P("amt", "% less damage", 15, 1, 50)],
+      value: (p) => pct(p.amt) * K.incomingTurn * K.hitsTaken * K.chargedOdds, text: (p) => `it takes ${p.amt}% less damage from a Charged enemy` },
+    { id: "oldBark", cat: "stat", game: "oldBark (Unity: Timber)", label: "Stat: -% damage below half HP", params: [P("amt", "% less damage", 20, 1, 50)],
+      value: (p) => pct(p.amt) * K.incomingTurn * K.hitsTaken * 0.45, text: (p) => `it takes ${p.amt}% less damage below half HP` },
+    { id: "stormEye", cat: "stat", game: "stormEye (Unity: Zeraya)", label: "Stat: +crit chance against a Charged enemy", params: [P("amt", "% crit chance", 15, 1, 60)],
+      value: (p) => pct(p.amt) * K.critMult * K.allyTurn * K.chargedOdds, text: (p) => `+${p.amt}% crit chance against a Charged enemy` },
+    { id: "backbeat", cat: "stat", game: "backbeat (Unity: Knuckles)", label: "Stat: action bar for each jump of its lightning", params: [P("pct", "% of a turn", 5, 1, 25)],
+      value: (p) => pct(p.pct) * K.allyTurn * K.tempoCap * 0.8, text: (p) => `it gains ${p.pct}% action bar for each jump of its lightning` },
+    { id: "fullCharge", cat: "stat", game: "fullCharge (Unity: Brakka)", label: "Stat: +% damage for each Charged enemy", params: [P("amt", "% more damage each", 8, 1, 30), P("cap", "% at most", 40, 5, 100, 5)],
+      value: (p) => pct(Math.min(p.cap, p.amt * 1.5)) * K.allyTurn, text: (p) => `+${p.amt}% damage for each enemy Charged as its skill begins (up to ${p.cap}%)` },
+    { id: "stormCrown", cat: "stat", game: "stormCrown (Unity: Zoltan)", label: "Stat: each jump of its side's lightning heals the most hurt ally", params: [P("pct", "% of its own max HP", 3, 0.5, 15, 0.5)],
+      value: (p) => healPP(p.pct) * K.sideJumps * K.overheal, text: (p) => `each time its side's lightning jumps, the most hurt ally heals ${p.pct}% of this hero's max HP` },
     // Gildsanctum (Unity): Lustre gives hits back (each stack 6% of a hit, up to 5; a hit dulls one; ~6 PP a stack over its life).
     { id: "lustre", cat: "buff", game: "lustre (Unity: Gildsanctum)", label: "Lustre (each stack gives back 6% of a hit; a hit dulls one)", params: [P("n", "Lustre", 1, 1, 5)],
       value: (p) => p.n * K.lustrePP, text: (p) => `gains ${p.n} Lustre (each gives back 6% of a hit, up to 5; a hit dulls one)` },
