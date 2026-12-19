@@ -619,6 +619,16 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
 .kv-card ul { margin: 6px 0 0; padding-left: 16px; color: var(--ink); }
 .kv-card li { margin: 2px 0; }
 .kv-card li.kv-locked { color: var(--dim); }
+/* A part as the game says it: the simple line, then the details and keywords a tap opens there. */
+.kv-simple { margin: 6px 0 0; font-size: 14px; }
+.kv-kw { font-weight: 600; border-bottom: 1px dotted var(--accent); cursor: help; }
+.kv-own { margin-left: 6px; padding: 0 6px; border: 1px solid var(--line); border-radius: 9px; font-size: 11px; color: var(--dim); }
+.kv-more { margin-top: 4px; }
+.kv-more summary { cursor: pointer; font-size: 12px; color: var(--dim); }
+.kv-more .kv-flv { margin: 6px 0 0; font-style: italic; }
+.kv-kws { margin: 6px 0 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; font-size: 12px; }
+.kv-kws dt { font-weight: 600; }
+.kv-kws dd { margin: 0; color: var(--dim); }
 .kv-passive { border-left: 3px solid #e0a35a; } .kv-positional { border-left: 3px solid #8d929b; }
 .kv-s1 { border-left: 3px solid #5b9bf0; } .kv-s2 { border-left: 3px solid #3fb6a8; } .kv-s3 { border-left: 3px solid #a283e8; }
 .bl-icon img, .kv-icon img { image-rendering: pixelated; }

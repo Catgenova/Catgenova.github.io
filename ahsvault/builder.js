@@ -352,12 +352,23 @@
   function simplePreview(k) {
     const el = root && root.querySelector(`[data-smp="${k}"]`);
     if (!el) return;
-    const t = String(partOf(k).simple || "").trim();
-    if (!t) { el.innerHTML = `<span class="muted small">Empty: the game writes this line from the effects.</span>`; return; }
+    const p = partOf(k), t = String(p.simple || "").trim(), ST = window.SkillText;
+    // The line the game writes from the effects as they stand (skilltext.js, generated from the Unity rules).
+    let games = "";
+    if (ST) {
+      try {
+        const at = k.startsWith("s") ? R.skillAt(p, k, 1, share()).skill : p;
+        games = esc(ST.simpleRaw({ ...at, simple: "" }, kit)).replace(/\[([^\[\]]+)\]/g, (m, w) => (ST.find(w) ? `<b title="${esc(ST.find(w).text)}">${w}</b>` : w));
+      } catch { games = ""; }
+    }
+    if (!t) { el.innerHTML = games ? `<p><span class="muted small">The game writes</span> ${games}</p>` : `<span class="muted small">Empty: the game writes this line from the effects.</span>`; return; }
     const words = t.split(/\s+/).length, notes = [];
     if (/\d/.test(t)) notes.push("has a number (numbers belong in the details)");
     if (words > 30) notes.push(words + " words (keep it under about 25)");
-    el.innerHTML = `<p>${esc(t).replace(/\[([^\[\]]+)\]/g, "<b>$1</b>")}</p>` + (notes.length ? `<span class="bad">${esc(notes.join("; "))}</span>` : "");
+    for (const m of t.matchAll(/\[([^\[\]]+)\]/g)) if (ST && !ST.find(m[1])) notes.push(`[${m[1]}] is not a keyword the game knows`);
+    el.innerHTML = `<p><span class="muted small">Players read</span> ${esc(t).replace(/\[([^\[\]]+)\]/g, "<b>$1</b>")}</p>`
+      + (notes.length ? `<span class="bad">${esc(notes.join("; "))}</span>` : "")
+      + (games ? `<p class="muted small">in place of the game's own: ${games}</p>` : "");
   }
   function flavorBox(k, p) {
     return `<div class="bl-flv">

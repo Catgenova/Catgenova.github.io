@@ -695,6 +695,26 @@
       return `<span class="kv-noicon" aria-hidden="true"></span>`;
     };
     const b = k.b;
+    // Each part as the game says it (skilltext.js, generated from the Unity rules): the simple line players read
+    // first, then what a tap opens there: the details in numbers (the part's own flavor text, else a line for each
+    // effect) and the keywords it names.
+    const ST = window.SkillText, lk = ST ? Rubric.kitAt(k.rec.kit, kitLevel === "max" ? "max" : 1) : null;
+    const said = (p) => {
+      const part = !lk ? null : p.key.startsWith("s") ? (lk.skills || {})[p.key] : lk[p.key];
+      if (!part || !(part.effects || []).length) return p.lines.length ? `<ul>${p.lines.map((l) => `<li${/^Unlocks at/.test(l) ? ' class="kv-locked"' : ""}>${esc(l)}</li>`).join("")}</ul>` : `<p class="muted small">Nothing yet.</p>`;
+      const line = esc(ST.simpleRaw(part, lk)).replace(/\[([^\[\]]+)\]/g, (m, w) => { const kw = ST.find(w); return kw ? `<span class="kv-kw" title="${esc(kw.name + ": " + kw.text)}">${w}</span>` : w; });
+      const own = String(part.simple || "").trim() ? ` <span class="kv-own" title="Written in the builder's Simple line box; it replaces the line the game would write">written</span>` : "";
+      if (ST.isPlainStats(part)) return `<p class="kv-simple">${line}${own}</p>`;
+      const flv = String(part.flavor || "").trim();
+      const locked = (part.effects || []).filter((e) => e.locked).map((e) => `<li class="kv-locked">Unlocks at level ${esc(e.locked)}: ${esc(ST.effect(e, lk))}</li>`).join("");
+      const details = flv ? `<p class="kv-flv">${esc(ST.flavor(flv, part, lk))}</p>` : `<ul>${ST.lines(part, lk).map((l) => `<li>${esc(l)}</li>`).join("")}${locked}</ul>`;
+      const kws = ST.keywordsOf(part, lk);
+      return `<p class="kv-simple">${line}${own}</p>
+          <details class="kv-more" open><summary>Details${kws.length ? " and keywords" : ""}</summary>
+            ${details}
+            ${kws.length ? `<dl class="kv-kws">${kws.map((w) => `<dt>${esc(w.name)}</dt><dd>${esc(w.text)}</dd>`).join("")}</dl>` : ""}
+          </details>`;
+    };
     // A skill's preview clip (rendered from the Unity project, kind "clip"): the skill as the game plays it.
     const clip = (p) => { const f = a["fx_" + p.key] && a["fx_" + p.key].clip; return f ? `<img class="kv-clip" alt="A clip of ${esc(p.name || p.kind)} in a fight" data-file="${esc(f.id)}" data-v="${esc(f.modifiedTime)}">${clipStale(c.id, f) ? `<p class="clip-stale small">Out of date: the kit or its effects were saved after this clip was made (${esc(new Date(f.modifiedTime).toLocaleDateString())}).</p>` : ""}` : ""; };
     const meta = (p) => p.key.startsWith("s") ? `${p.cooldown ? `Cooldown ${p.cooldown}` : "No cooldown"} · Lv ${p.level}/${p.top}`
@@ -710,7 +730,7 @@
       <ol class="kv-list">${d.parts.map((p) => `<li class="kv-card kv-${p.key}">
         <div class="kv-icon">${icon(p.key)}</div>
         <div class="kv-body"><div class="kv-head"><span class="kv-kind">${esc(p.kind)}</span><b>${esc(p.name || "Unnamed")}</b><span class="kv-meta">${meta(p)}</span></div>
-          ${p.lines.length ? `<ul>${p.lines.map((l) => `<li${/^Unlocks at/.test(l) ? ' class="kv-locked"' : ""}>${esc(l)}</li>`).join("")}</ul>` : `<p class="muted small">Nothing yet.</p>`}
+          ${said(p)}
           ${clip(p)}</div></li>`).join("")}</ol>
       ${d.resources.length ? `<p class="muted small">${d.resources.map((r) => `${esc(r.name || "Resource")}: up to ${r.max}`).join(" · ")}</p>` : ""}
       <p class="muted small">Saved by ${esc(String(k.rec.updatedBy).split("@")[0])}, ${esc(new Date(k.rec.updated).toLocaleString())}.</p>
