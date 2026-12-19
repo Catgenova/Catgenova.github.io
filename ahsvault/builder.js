@@ -308,6 +308,7 @@
       </div>
       <ol class="bl-effs">${(p.effects || []).map((e, i) => effRow(k, e, i)).join("")}</ol>
       <button type="button" class="tiny" data-add="${k}">+ Add effect</button>
+      ${simpleBox(k, p)}
       ${flavorBox(k, p)}
       ${isSkill ? upgrades(k) : ""}
       ${isSkill ? clipBox(k) : ""}
@@ -334,10 +335,34 @@
     for (const r of kit.resources || []) out.push({ v: `{${r.id}}`, tip: `the resource's name (${r.name || "unnamed"})` }, { v: `{${r.id}.max}`, tip: `${r.name || "the resource"}'s cap` });
     return out;
   }
+  // ------------------------------------------------------------ the simple line
+  // What players read first, in the lists: a sentence or two of plain words, no
+  // numbers. Empty, the game writes it from the effects (Unity: Rules/Combat/
+  // KitSimple.cs); written here, this text replaces the game's. A named term in
+  // [square brackets] is coloured in the game and its meaning listed on the
+  // skill's sheet (Unity: Rules/Combat/Keywords.cs).
+  function simpleBox(k, p) {
+    return `<div class="bl-flv">
+      <label for="blsmp-${k}">Simple line</label>
+      <span class="muted small">The plain words players read first: a sentence or two, no numbers. Leave it empty and the game writes one from the effects. Put a named term in [square brackets] (e.g. [Flare]) to colour it and list its meaning.</span>
+      <textarea id="blsmp-${k}" data-f="simple" rows="2" maxlength="240" placeholder="e.g. Hits one enemy three times and may [Flare] it each time.">${esc(p.simple || "")}</textarea>
+      <div class="bl-flvout" data-smp="${k}"></div>
+    </div>`;
+  }
+  function simplePreview(k) {
+    const el = root && root.querySelector(`[data-smp="${k}"]`);
+    if (!el) return;
+    const t = String(partOf(k).simple || "").trim();
+    if (!t) { el.innerHTML = `<span class="muted small">Empty: the game writes this line from the effects.</span>`; return; }
+    const words = t.split(/\s+/).length, notes = [];
+    if (/\d/.test(t)) notes.push("has a number (numbers belong in the details)");
+    if (words > 30) notes.push(words + " words (keep it under about 25)");
+    el.innerHTML = `<p>${esc(t).replace(/\[([^\[\]]+)\]/g, "<b>$1</b>")}</p>` + (notes.length ? `<span class="bad">${esc(notes.join("; "))}</span>` : "");
+  }
   function flavorBox(k, p) {
     return `<div class="bl-flv">
       <label for="blflv-${k}">Flavor text</label>
-      <span class="muted small">What players read in the game. Click a variable to put it in; the game fills it in at the skill's level.</span>
+      <span class="muted small">The details players read when they open the skill in the game, numbers and all. Click a variable to put it in; the game fills it in at the skill's level.</span>
       <textarea id="blflv-${k}" data-f="flavor" rows="3" maxlength="600" placeholder="e.g. {1.mult}% DEF damage to any single target.">${esc(p.flavor || "")}</textarea>
       <div class="bl-flvvars">${flavorVars(k).map((x) => `<button type="button" class="bl-var" data-var="${esc(x.v)}" title="${esc(x.tip)}">${esc(x.v)}</button>`).join("")}</div>
       <div class="bl-flvout" data-flv="${k}"></div>
@@ -365,7 +390,7 @@
     const el = root && root.querySelector(`[data-flv="${k}"]`);
     if (!el) return;
     const p = partOf(k), t = String(p.flavor || "").trim();
-    if (!t) { el.innerHTML = `<span class="muted small">No flavor yet: the game lists the effects in words.</span>`; return; }
+    if (!t) { el.innerHTML = `<span class="muted small">No flavor yet: the game lists the effects, one line each, as the details.</span>`; return; }
     if (!k.startsWith("s")) { el.innerHTML = `<p>${fillFlavor(t, p)}</p>`; return; }
     const max = R.skillAt(p, k, "max", share());
     el.innerHTML = `<p><span class="muted small">Lv 1</span> ${fillFlavor(t, R.skillAt(p, k, 1, share()).skill)}</p>
@@ -689,7 +714,7 @@
         if (inp) inp.value = f(e);
       });
     }
-    for (const [k] of PARTS) flavorPreview(k);
+    for (const [k] of PARTS) { flavorPreview(k); simplePreview(k); }
     const st = root.querySelector("#blsave");
     if (st) st.textContent = dirty() || !loadedAt ? "Save kit" : "Saved";
     if (st) st.disabled = !hero || busy;
@@ -723,7 +748,8 @@
           const f = el.dataset.f;
           if (f === "role") return; // handled on change: it sets the name and position too
           p[f] = f === "cooldown" ? Math.max(1, Number(el.value) || 1) : el.value;
-          if (f === "flavor" && !el.value.trim()) delete p.flavor;
+          if ((f === "flavor" || f === "simple") && !el.value.trim()) delete p[f];
+          if (f === "simple") simplePreview(k);
           score();
         });
         if (el.tagName === "SELECT") el.onchange = () => {
