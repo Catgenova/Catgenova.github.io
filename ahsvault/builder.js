@@ -373,8 +373,8 @@
   function flavorBox(k, p) {
     return `<div class="bl-flv">
       <label for="blflv-${k}">Flavor text</label>
-      <span class="muted small">The details players read when they open the skill in the game, numbers and all. Click a variable to put it in; the game fills it in at the skill's level.</span>
-      <textarea id="blflv-${k}" data-f="flavor" rows="3" maxlength="600" placeholder="e.g. {1.mult}% DEF damage to any single target.">${esc(p.flavor || "")}</textarea>
+      <span class="muted small">The details players read when they open the skill in the game, numbers and all. Write sentences, call the hero &quot;this hero&quot; or &quot;it&quot;, say &quot;turn meter&quot;, and leave what a keyword means to the Keywords list. Click a variable to put it in; the game fills it in at the skill's level.</span>
+      <textarea id="blflv-${k}" data-f="flavor" rows="3" maxlength="600" placeholder="e.g. {1.mult}% DEF to one enemy.">${esc(p.flavor || "")}</textarea>
       <div class="bl-flvvars">${flavorVars(k).map((x) => `<button type="button" class="bl-var" data-var="${esc(x.v)}" title="${esc(x.tip)}">${esc(x.v)}</button>`).join("")}</div>
       <div class="bl-flvout" data-flv="${k}"></div>
     </div>`;
@@ -397,15 +397,23 @@
       return v === null ? `<span class="bad" title="Names nothing in this kit">${m}</span>` : `<b>${esc(typeof v === "number" ? n0(v) : v)}</b>`;
     });
   }
+  // What a details text says off the house style (the game's own lines never do): shown under the preview.
+  const STYLE = [
+    [/\b(he|she|her|hers|his|him|himself|herself)\b/i, "call the hero \"this hero\" or \"it\""],
+    [/\bAP\b|action bar/, "say \"turn meter\""],
+    [/\((every ally|every enemy|one enemy|the most hurt ally|the enemy front row|the enemy back row|[^)]*% chance)\)/, "say who it lands on in the sentence, not in brackets after it"],
+    [/\([^)]{60,}\)/, "a long aside: make it a sentence, or leave it to the keyword"],
+  ];
+  const styleNotes = (t) => { const n = STYLE.filter(([re]) => re.test(t)).map(([, say]) => say); return n.length ? `<p class="small" style="color:#c0392b">Style: ${esc(n.join("; "))}.</p>` : ""; };
   function flavorPreview(k) {
     const el = root && root.querySelector(`[data-flv="${k}"]`);
     if (!el) return;
     const p = partOf(k), t = String(p.flavor || "").trim();
     if (!t) { el.innerHTML = `<span class="muted small">No flavor yet: the game lists the effects, one line each, as the details.</span>`; return; }
-    if (!k.startsWith("s")) { el.innerHTML = `<p>${fillFlavor(t, p)}</p>`; return; }
+    if (!k.startsWith("s")) { el.innerHTML = `<p>${fillFlavor(t, p)}</p>` + styleNotes(t); return; }
     const max = R.skillAt(p, k, "max", share());
     el.innerHTML = `<p><span class="muted small">Lv 1</span> ${fillFlavor(t, R.skillAt(p, k, 1, share()).skill)}</p>
-      <p><span class="muted small">Lv ${max.rungs.length + 1}</span> ${fillFlavor(t, max.skill)}</p>`;
+      <p><span class="muted small">Lv ${max.rungs.length + 1}</span> ${fillFlavor(t, max.skill)}</p>` + styleNotes(t);
   }
 
   // ------------------------------------------------------------ icons
