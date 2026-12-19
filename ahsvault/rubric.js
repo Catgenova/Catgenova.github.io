@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-18.48";
+  const VERSION = "2026-12-18.49";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -120,6 +120,12 @@
     chargeOdds: 0.08,    // enemies that start charging per turn of the holder (a boss's heavy skill, a Winterstrike wind-up; most teams never do)
     quarryHit: 0.6,      // what a skill hit that has to go to the Quarry is worth next to one aimed freely (against a team the biggest enemy is its tank)
     lightWorth: 0.5,     // what Lightseeker's pieces are worth in play, as a share of the above (the sim of 2026-12-18: at 1 the kits came out too small; 7% of fights won at 0.5, 48% of the boss ladders)
+    flareRead: 0.65,     // Luxworks: the HP share a Flare typically reads on its holder (1 on a fresh enemy, never under 0.2)
+    flareOdds: 0.5,      // how often a payoff finds its target Flared
+    flareTypical: 1.5,   // the Flares typically on a Flared enemy, with a turn and a half left
+    flareSize: 16,       // the size of a typical Flare, in % of its lighter's max HP
+    freshOdds: 0.35,     // how often a target is above 75% HP
+    flareWorth: 0.25,    // what Luxworks's pieces are worth in play, as a share of the above (the sim of 2026-12-18: at 1 the kits came out too small, 2% of fights won and 42% of the boss ladders)
     occupancy: 0.9,      // a positional only works in its position
     offRow: 0.5,         // …and half as often when that isn't the hero's own row
     band: 0.06,          // ± around the star target
@@ -203,6 +209,7 @@
     "target-chilled": { label: "Target is slowed or frozen", up: 0.35 },
     "target-winding": { label: "Target is winding up (Winterstrike)", up: 0.25 },
     "target-quarry": { label: "Target is the Quarry: the enemy with the most max HP (Lightseeker)", up: 0.4 },
+    "target-fresh": { label: "Target above 75% HP (Luxworks)", up: 0.35 },
     "target-not-frozen": { label: "Target is not frozen", up: 0.88 },
     "target-oiled": { label: "Target is oilslicked", up: 0.3 },
     "attacker-burning": { label: "The one who hit is burning (when hit)", up: 0.35 },
@@ -1126,6 +1133,44 @@
       value: (p) => pct(p.amt) * K.incomingTurn * 0.6, text: (p) => `the first hit it takes between its turns is ${p.amt}% weaker` },
     { id: "wellPadded", cat: "stat", game: "wellPadded (Unity: Wellington)", label: "Stat: −% damage from the Quarry", params: [P("amt", "% less damage", 20, 1, 50)],
       value: (p) => pct(p.amt) * K.incomingTurn * K.hitsTaken * K.quarryOdds, text: (p) => `it takes ${p.amt}% less damage from the Quarry` },
+    // Luxworks (Unity): a Flare burns at the start of each of its holder's turns for a share of its LIGHTER's max HP, times the holder's HP share
+    // (never read under 20%), ignoring DEF. A debuff: resisted, cleansed. Up to 3 on a fighter, one from each hero.
+    { id: "flared", cat: "debuff", game: "flared (Unity: Luxworks)", label: "Flare (% of the caster's max HP per turn, times the target's HP share)", params: [P("pct", "% of its own max HP", 10.5, 0.5, 40, 0.5), TURNS(2, 5)],
+      chance: true, value: (p) => K.flareWorth * K.hit * pct(p.pct) * K.hpPerAtk * K.flareRead * p.turns * K.dotDelay, text: (p) => `Flare ${turnsTxt(p.turns)}: each turn ${p.pct}% of this hero's max HP, times its own HP share (never under 20%), ignoring DEF` },
+    { id: "chandelier", cat: "debuff", game: "chandelier (Unity: Lumina)", label: "Flare; an enemy already Flared also loses ATK", params: [P("pct", "% of its own max HP", 14, 0.5, 40, 0.5), P("amt", "% ATK down", 20, 5, 50, 5), TURNS(2, 4)],
+      chance: true, value: (p) => K.flareWorth * K.hit * pct(p.pct) * K.hpPerAtk * K.flareRead * p.turns * K.dotDelay + K.flareOdds * pct(p.amt) * K.incomingTurn * p.turns * 1.2, text: (p) => `Flare ${turnsTxt(p.turns)} (${p.pct}% of this hero's max HP); an enemy already Flared also loses ${p.amt}% ATK` },
+    { id: "crescendo", cat: "damage", game: "crescendo (Unity: Melody)", label: "Damage and a Flare; on an enemy already Flared its Flares tick at once instead", params: [P("mult", "% ATK", 110, 10, 1000, 5), P("pct", "% of its own max HP", 17.5, 0.5, 40, 0.5), TURNS(3, 5)],
+      value: (p) => K.hit * pct(p.mult) + (1 - K.flareOdds) * K.accuracy * K.flareWorth * K.hit * pct(p.pct) * K.hpPerAtk * K.flareRead * p.turns * K.dotDelay + K.flareOdds * K.flareTypical * K.flareWorth * K.hit * pct(K.flareSize) * K.hpPerAtk * K.flareRead * 1 * K.dotDelay, text: (p) => `${p.mult}% ATK damage and a Flare ${turnsTxt(p.turns)} (${p.pct}% of this hero's max HP); on an enemy already Flared, its Flares burn at once instead` },
+    { id: "overcharge", cat: "damage", game: "overcharge (Unity: Wattson)", label: "Damage, + by the target's HP share; its Flares last again", params: [P("mult", "% ATK", 240, 10, 1000, 5), P("bonus", "% more at full target HP", 60, 10, 150, 5), TURNS(2, 4)],
+      value: (p) => K.hit * pct(p.mult) * (1 + pct(p.bonus) * K.flareRead) + K.flareOdds * K.flareTypical * K.flareWorth * K.hit * pct(K.flareSize) * K.hpPerAtk * K.flareRead * 1 * K.dotDelay, text: (p) => `${p.mult}% ATK damage, up to +${p.bonus}% the more HP the target has; its Flares last at least ${plural(p.turns, "turn")} again` },
+    { id: "blownFuse", cat: "damage", game: "blownFuse (Unity: Junker)", label: "Damage; the target's Flares go out for all they had left, at full HP", params: [P("mult", "% ATK", 200, 10, 1000, 5)],
+      value: (p) => K.hit * pct(p.mult) + K.flareOdds * K.flareTypical * K.flareWorth * K.hit * pct(K.flareSize) * K.hpPerAtk * 1.5 * (1 - 0.5 * K.flareRead), text: (p) => `${p.mult}% ATK damage; the target's Flares go out and deal all they had left, as if it stood at full HP` },
+    { id: "highWire", cat: "damage", game: "highWire (Unity: Electra)", label: "Damage; on a target above 75% HP a Flare, and dodge for itself", params: [P("mult", "% ATK", 210, 10, 1000, 5), P("pct", "% of its own max HP", 21, 0.5, 40, 0.5), P("amt", "% dodge", 30, 5, 75, 5), TURNS(2, 4)],
+      value: (p) => K.hit * pct(p.mult) + K.freshOdds * (K.accuracy * K.flareWorth * K.hit * pct(p.pct) * K.hpPerAtk * K.flareRead * p.turns * K.dotDelay / K.flareRead + pct(p.amt) * K.incomingTurn * K.hitsTaken * p.turns), text: (p) => `${p.mult}% ATK damage; if the target was above 75% HP: a Flare ${turnsTxt(p.turns)} (${p.pct}% of this hero's max HP), and +${p.amt}% dodge for itself` },
+    { id: "heartlight", cat: "heal", game: "heartlight (Unity: Cogsworth)", label: "Shield (% of the caster's max HP); allies' Flares are lit from the caster's max HP", params: [P("pct", "% of its own max HP", 12, 1, 60), TURNS(2, 3)],
+      value: (p) => healPP(p.pct) * 1.2 * K.shieldDecay + 0.1 * K.flareWorth * K.hit * pct(K.flareSize * 0.75) * K.hpPerAtk * K.flareRead * 2 * K.dotDelay * p.turns, multiOverheal: true, text: (p) => `shield for ${p.pct}% of this hero's max HP, and ${turnsTxt(p.turns)} the Flares they light are taken from this hero's max HP if it is higher` },
+    { id: "brightIdea", cat: "heal", game: "brightIdea (Unity: Penny)", label: "Shield (% of the caster's max HP)", params: [P("pct", "% of its own max HP", 10, 1, 60), TURNS(2, 3)],
+      value: (p) => healPP(p.pct) * K.shieldDecay, multiOverheal: true, text: (p) => `shield for ${p.pct}% of this hero's max HP ${turnsTxt(p.turns)}` },
+    { id: "clear", cat: "heal", game: "clear (Unity: Volt)", label: "Heal; every Flare that ally lit ticks at once", params: [P("pct", "% max HP", 35, 1, 100)],
+      value: (p) => healPP(p.pct) + K.flareOdds * K.flareTypical * K.flareWorth * K.hit * pct(K.flareSize) * K.hpPerAtk * K.flareRead * 1 * K.dotDelay, multiOverheal: true, text: (p) => `heal ${p.pct}% max HP, and every Flare that ally lit burns at once` },
+    { id: "sunnyDisposition", cat: "heal", game: "sunnyDisposition (Unity: Penny)", label: "Heal; an ally brought above 80% HP gains ATK", params: [P("pct", "% max HP", 14, 1, 100), P("amt", "% ATK", 20, 5, 60, 5), TURNS(2, 3)],
+      value: (p) => healPP(p.pct) + 0.4 * pct(p.amt) * K.allyTurn * p.turns * K.assist, multiOverheal: true, text: (p) => `heal ${p.pct}% max HP; an ally brought above 80% HP gains +${p.amt}% ATK ${turnsTxt(p.turns)}` },
+    { id: "glassHarmony", cat: "stat", game: "glassHarmony (Unity: Melody)", label: "Stat: its Flares deal more to an enemy above 75% HP", params: [P("amt", "% more", 30, 5, 100, 5)],
+      value: (p) => pct(p.amt) * K.freshOdds * 1.5 * K.flareWorth * K.hit * pct(K.flareSize) * K.hpPerAtk * K.flareRead * 2 * K.dotDelay, text: (p) => `its Flares deal ${p.amt}% more to an enemy above 75% HP` },
+    { id: "pilotLight", cat: "stat", game: "pilotLight (Unity: Cogsworth)", label: "Stat: each turn, a Flare on the enemy with the highest HP share", params: [P("pct", "% of its own max HP", 10.5, 0.5, 40, 0.5), TURNS(1, 3)],
+      value: (p) => K.accuracy * K.flareWorth * K.hit * pct(p.pct) * K.hpPerAtk * K.flareRead * p.turns * K.dotDelay / K.flareRead * 0.9, text: (p) => `at the start of each of its turns the enemy with the highest HP share is Flared (${p.pct}% of this hero's max HP, ${plural(p.turns, "turn")})` },
+    { id: "arcLamp", cat: "stat", game: "arcLamp (Unity: Wattson)", label: "Stat: +crit chance against an enemy above 75% HP", params: [P("amt", "% crit chance", 25, 1, 60)],
+      value: (p) => pct(p.amt) * K.critMult * K.allyTurn * K.freshOdds, text: (p) => `+${p.amt}% crit chance against an enemy above 75% HP` },
+    { id: "headOfSteam", cat: "stat", game: "headOfSteam (Unity: Baron)", label: "Stat: -% damage from a Flared enemy", params: [P("amt", "% less damage", 20, 1, 50)],
+      value: (p) => pct(p.amt) * K.incomingTurn * K.hitsTaken * K.flareOdds, text: (p) => `it takes ${p.amt}% less damage from a Flared enemy` },
+    { id: "scrapHeap", cat: "stat", game: "scrapHeap (Unity: Junker)", label: "Stat: action bar when a Flared enemy falls", params: [P("pct", "% of a turn", 30, 5, 100, 5)],
+      value: (p) => pct(p.pct) * K.allyTurn * K.tempoCap * 0.15, text: (p) => `when a Flared enemy falls, it gains ${p.pct}% action bar` },
+    { id: "belle", cat: "stat", game: "belle (Unity: Lumina)", label: "Stat: its side's Flares last longer", params: [P("turns", "turns longer", 1, 1, 2)],
+      value: (p) => p.turns * 1.5 * 0.8 * K.flareWorth * K.hit * pct(K.flareSize * 0.85) * K.hpPerAtk * K.flareRead * 1 * K.dotDelay, text: (p) => `the Flares its side lights last ${plural(p.turns, "turn")} longer` },
+    { id: "lanternTank", cat: "stat", game: "lanternTank (Unity: Volt)", label: "Stat: its overheal becomes a shield", params: [P("share", "% of the overheal", 100, 10, 100, 5), P("cap", "% of the ally's max HP at most", 10, 1, 40)],
+      value: (p) => pct(p.share) * healPP(p.cap) * K.shieldDecay * 0.3, text: (p) => `what its heals have over becomes a shield, up to ${p.cap}% of the ally's max HP` },
+    { id: "brightSide", cat: "stat", game: "brightSide (Unity: Penny)", label: "Stat: allies above 80% HP take less damage", params: [P("amt", "% less damage", 10, 1, 40)],
+      value: (p) => pct(p.amt) * K.incomingTurn * 3 * 0.35, text: (p) => `allies above 80% HP take ${p.amt}% less damage` },
     // Gildsanctum (Unity): Lustre gives hits back (each stack 6% of a hit, up to 5; a hit dulls one; ~6 PP a stack over its life).
     { id: "lustre", cat: "buff", game: "lustre (Unity: Gildsanctum)", label: "Lustre (each stack gives back 6% of a hit; a hit dulls one)", params: [P("n", "Lustre", 1, 1, 5)],
       value: (p) => p.n * K.lustrePP, text: (p) => `gains ${p.n} Lustre (each gives back 6% of a hit, up to 5; a hit dulls one)` },
