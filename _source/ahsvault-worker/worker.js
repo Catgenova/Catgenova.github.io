@@ -73,7 +73,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-12 Boss death and stage-up slots";
+const BUILD = "2026-12-20 Asset listing in 1000-file pages";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -154,6 +154,10 @@ const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 const FILE_FIELDS = "id,name,mimeType,modifiedTime,size,appProperties,parents";
+// For the long listing (every asset in the vault). Drive answers 1000 files a page only when "parents" is not asked
+// for (fewer with it), and a Worker invocation has a limit on its calls out: at 17,000 files /export/manifest began
+// to fail with "Too many subrequests" (2026-12-20). Nothing reads an asset's parents.
+const LIST_FIELDS = "id,name,mimeType,modifiedTime,size,appProperties";
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -489,12 +493,12 @@ class Google {
     }
   }
 
-  async listFiles(q) {
+  async listFiles(q, fields = FILE_FIELDS) {
     const out = [];
     let pageToken = "";
     do {
       const u = new URL(DRIVE + "/files");
-      u.search = new URLSearchParams({ q, fields: `nextPageToken,files(${FILE_FIELDS})`, pageSize: "1000", spaces: "drive", ...(pageToken ? { pageToken } : {}) }).toString();
+      u.search = new URLSearchParams({ q, fields: `nextPageToken,files(${fields})`, pageSize: "1000", spaces: "drive", ...(pageToken ? { pageToken } : {}) }).toString();
       const res = await this.call(u.toString());
       out.push(...(res.files || []));
       pageToken = res.nextPageToken || "";
@@ -744,7 +748,7 @@ async function listAssets(g, char, slot) {
   let q = "appProperties has { key='ahsvault' and value='asset' } and trashed=false";
   if (char) q += ` and appProperties has { key='char' and value='${String(char).replace(/[^A-Za-z0-9_-]/g, "")}' }`;
   if (slot) q += ` and appProperties has { key='slot' and value='${String(slot).replace(/[^A-Za-z0-9_-]/g, "")}' }`;
-  const files = await g.listFiles(q);
+  const files = await g.listFiles(q, LIST_FIELDS);
   return files.map((f) => ({
     id: f.id, name: f.name, mimeType: f.mimeType, modifiedTime: f.modifiedTime, size: Number(f.size) || 0,
     char: f.appProperties.char, slot: f.appProperties.slot, kind: f.appProperties.kind,
