@@ -66,7 +66,7 @@
   let state = null;
   let loading = null;
   // Characters browser: facets, sort and the selected hero.
-  const filter = { q: "", els: new Set(), stars: new Set(), status: "any", sect: "", sort: "sect" };
+  const filter = { q: "", els: new Set(), stars: new Set(), status: "any", sect: "", sort: "race" };
   let selectedId = "", lastOrder = [];
   let kitLevel = "1"; // the character page's kit view: "1" or "max"
   let facetsOpen = false; // the Characters filters, folded away on phones
@@ -264,9 +264,16 @@
     setNav(navKey);
     try {
       if (!state) app.innerHTML = `<p class="muted center pad"><span class="spinner"></span> Loading the vault…</p>`;
+      // The Characters list is sorted by race: a first visit waits for the races, a later one draws with the ones
+      // kept and draws again only if they have changed since.
+      const kept = !!filedRaces, races = !page ? loadRaces() : null;
       await load();
       setNav(navKey);
-      if (!page) return charactersView();
+      if (!page) {
+        if (!kept) await races;
+        else races.then((changed) => { if (changed && !location.hash.replace(/^#\/?/, "") && $("#tiles")) charactersView(); });
+        return charactersView();
+      }
       if (page === "new") return characterForm(null);
       if (page === "c" && a) return characterView(a);
       if (page === "mc") return a ? mcPage(a) : mcView();
@@ -358,6 +365,49 @@
     // Sects in roster order (where each sect's first hero sits), then by ID within the sect; no sect last.
     sect: (x, y) => sectRank(x.sect) - sectRank(y.sect) || idNum(x.id) - idNum(y.id),
   };
+  // A sect's race: the one it is filed under on the Roadmap (/api/roadmap), else the web game's own fifteen
+  // (roadmap.js). The last answer is kept in this browser, so the list is drawn at once and in the same order when
+  // the Roadmap can't be read; a first visit waits for it.
+  const NO_RACE = "No race yet", RACES_KEY = "ahsvault.races";
+  const sectKeyOf = (s) => String(s || "").toLowerCase().replace(/[^a-z]/g, "");
+  let filedRaces = null;
+  try { const kept = JSON.parse(localStorage.getItem(RACES_KEY) || "null"); if (kept && typeof kept === "object") filedRaces = kept; } catch { /* none kept */ }
+  const raceOf = (sect) => { const k = sectKeyOf(sect); return (filedRaces && filedRaces[k]) || ((window.Roadmap && Roadmap.knownRace) || {})[k] || NO_RACE; };
+  // -> whether the races differ from the ones the list was last drawn with
+  async function loadRaces() {
+    try {
+      const res = await api("/api/roadmap");
+      const next = {};
+      for (const [k, v] of Object.entries((res && res.races) || {})) if (!k.startsWith("boss_")) next[k] = v;
+      const changed = JSON.stringify(next) !== JSON.stringify(filedRaces || {});
+      filedRaces = next;
+      try { localStorage.setItem(RACES_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+      return changed;
+    } catch { if (!filedRaces) filedRaces = {}; return false; }
+  }
+  // Every race with its sects: races by name (a sect with none on record last), a race's sects in the order of the
+  // elements (each sect by its heroes' commonest one), then by name. The order of the list sorted by race.
+  function raceGroups() {
+    const sects = new Map();
+    for (const c of state.characters) {
+      if (!c.sect) continue;
+      const s = sects.get(c.sect) || { name: c.sect, heroes: 0, els: {} };
+      s.heroes++;
+      if (c.element) s.els[c.element] = (s.els[c.element] || 0) + 1;
+      sects.set(c.sect, s);
+    }
+    const races = new Map();
+    for (const s of sects.values()) {
+      s.el = elRank((Object.entries(s.els).sort((a, b) => b[1] - a[1])[0] || [])[0]);
+      const race = raceOf(s.name);
+      if (!races.has(race)) races.set(race, { race, sects: [], heroes: 0 });
+      races.get(race).sects.push(s); races.get(race).heroes += s.heroes;
+    }
+    const out = [...races.values()].sort((a, b) => (a.race === NO_RACE) - (b.race === NO_RACE) || a.race.localeCompare(b.race));
+    for (const g of out) g.sects = g.sects.sort((a, b) => a.el - b.el || a.name.localeCompare(b.name)).map((s) => s.name);
+    return out;
+  }
+  const elRank = (e) => (ELEMENTS.indexOf(e) + 1) || 9;
   function sectRank(sect) {
     if (!sect) return Infinity;
     let best = Infinity;
@@ -411,7 +461,20 @@
       (skip === "status" || statusFn(info.get(c.id))) &&
       (skip === "sect" || !filter.sect || c.sect === filter.sect);
     const count = (skip, test) => all.filter((c) => pass(c, skip) && test(c)).length;
-    const list = all.filter((c) => pass(c)).sort(SORTS[filter.sort] || SORTS.id);
+    // By race: the races' sects in raceGroups' order, a sect's heroes by element and then ID; no sect last.
+    const groups = filter.sort === "race" ? raceGroups() : [];
+    const rank = new Map(groups.flatMap((g) => g.sects).map((s, i) => [s, i]));
+    const at = (c) => (rank.has(c.sect) ? rank.get(c.sect) : 1e9);
+    const byRace = (x, y) => at(x) - at(y) || elRank(x.element) - elRank(y.element) || idNum(x.id) - idNum(y.id);
+    const grouped = filter.sort === "race" || filter.sort === "sect";
+    const list = all.filter((c) => pass(c)).sort(filter.sort === "race" ? byRace : SORTS[filter.sort] || SORTS.id);
+    // One row a sect: its cards then its lineup as the last cell, so the two can't drift apart (the cards empty
+    // when filtered out); heroes without a sect in a last row with no lineup.
+    const sectRow = (sect) => {
+      const mine = list.filter((c) => (c.sect || "") === sect);
+      if (!sect && !mine.length) return "";
+      return `<div class="sect-row" data-sect="${esc(sect)}"><div class="tile-row">${mine.map((c) => tileHTML(c, info.get(c.id))).join("")}</div>${sect ? lineupHTML(sect) : ""}</div>`;
+    };
     lastOrder = list.map((c) => c.id);
     if (!list.some((c) => c.id === selectedId)) selectedId = list.length ? list[0].id : "";
     const sheets = list.reduce((n, c) => n + info.get(c.id).anims + info.get(c.id).busts, 0);
@@ -453,22 +516,21 @@
             ${summary !== "All" ? `<button class="link" id="clear">Clear filters</button>` : ""}
             <span class="spacer"></span>
             <label class="row" style="margin:0;gap:6px">Sort<select id="sort" aria-label="Sort">
-              ${[["id", "ID"], ["name", "Name"], ["stars", "Rarity"], ["element", "Element"], ["sect", "Sect"]].map(([k, l]) => `<option value="${k}"${filter.sort === k ? " selected" : ""}>${l}</option>`).join("")}
+              ${[["race", "Race"], ["sect", "Sect"], ["element", "Element"], ["stars", "Rarity"], ["name", "Name"], ["id", "ID"]].map(([k, l]) => `<option value="${k}"${filter.sort === k ? " selected" : ""}>${l}</option>`).join("")}
             </select></label>
             <a class="btn primary" href="#/new">New character</a>
           </div>
-          ${list.length ? (filter.sort === "sect"
-              // By sect: one row per sect, its cards then its lineup as the last cell, so the two can't drift
-              // apart (the cards empty when filtered out); heroes without a sect last, with no lineup.
-              ? `<div class="tiles grouped" id="tiles">${[...sectOrder(), ""].map((sect) => {
-                  const mine = list.filter((c) => (c.sect || "") === sect);
-                  if (!sect && !mine.length) return "";
-                  return `<div class="sect-row" data-sect="${esc(sect)}"><div class="tile-row">${mine.map((c) => tileHTML(c, info.get(c.id))).join("")}</div>${sect ? lineupHTML(sect) : ""}</div>`;
-                }).join("")}</div>`
+          ${list.length ? (grouped
+              // By race: a heading a race, then its sects' rows. By sect: the rows alone, in roster order.
+              ? `<div class="tiles grouped" id="tiles">${filter.sort === "race"
+                  ? groups.map((g) => `<section class="race-grp" data-race="${esc(g.race)}">
+                      <h2 class="race-h"><b>${esc(g.race)}</b><span class="id">${g.sects.length} sect${g.sects.length === 1 ? "" : "s"} · ${g.heroes} hero${g.heroes === 1 ? "" : "es"}</span></h2>
+                      ${g.sects.map(sectRow).join("")}</section>`).join("") + sectRow("")
+                  : [...sectOrder(), ""].map(sectRow).join("")}</div>`
               : `<div class="tiles" id="tiles">${list.map((c) => tileHTML(c, info.get(c.id))).join("")}</div>`)
             : `<div class="none-msg">${all.length ? "Nothing matches these filters." : "No characters yet. Create the first one."}</div>`}
         </section>
-        ${filter.sort === "sect" && list.length ? "" : `<aside class="ab-sect" id="sectrow" aria-label="Every sect, by size"></aside>`}
+        ${grouped && list.length ? "" : `<aside class="ab-sect" id="sectrow" aria-label="Every sect, by size"></aside>`}
       </div>`;
 
     let t = 0;

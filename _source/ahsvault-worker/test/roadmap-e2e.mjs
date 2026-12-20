@@ -265,6 +265,42 @@ await step("on a phone nothing scrolls sideways", async () => {
   await shot(ph, "rm-03-phone");
 });
 
+await step("the Characters list is sorted by race, then sect, then element", async () => {
+  // Cat (the web game's own): Emberpride (fire) is there; add a wind, a dark and a light sect, a second race filed
+  // from the Roadmap, a sect with no race on record and a hero with no sect.
+  await N("POST", "/api/characters", { name: "Solen", element: "light", stars: 4, sect: "Sunpulse" });
+  await N("POST", "/api/characters", { name: "Umbra", element: "dark", stars: 4, sect: "Nightbane" });
+  await N("POST", "/api/characters", { name: "Zeph", element: "wind", stars: 3, sect: "Zephyrclaw" });
+  await N("POST", "/api/characters", { name: "Odd", element: "fire", stars: 2, sect: "Mystery" });
+  await N("POST", "/api/characters", { name: "Loner", element: "wind", stars: 1 });
+  await N("PUT", "/api/roadmap", { races: { chiseldrake: "Drake", crystalbound: "" } });
+  const p = await open(nick);
+  await p.goto("http://localhost:8080/ahsvault/#/");
+  await p.waitForSelector(".race-h");
+  assert.equal(await p.$eval("#sort", (e) => e.value), "race", "the default sort");
+  assert.deepEqual(await p.$$eval(".race-h b", (els) => els.map((e) => e.textContent)), ["Cat", "Drake", "Human", "No race yet"]);
+  assert.deepEqual(await p.$$eval(".race-grp", (els) => els.map((g) => [...g.querySelectorAll(".sect-row")].map((r) => r.dataset.sect).join())),
+    ["Emberpride,Zephyrclaw,Nightbane,Sunpulse", "Chiseldrake", "Crystalbound", "Mystery"]);
+  assert.match(await p.textContent(".race-grp[data-race=Cat] .race-h .id"), /4 sects · 4 heroes/);
+  assert.deepEqual(await p.$$eval(".tile .nm span:last-child", (els) => els.map((e) => e.textContent)),
+    ["Ember", "Zeph", "Umbra", "Solen", "Rock", "Aniani", "Brine", "Odd", "Loner"]);
+  assert.equal(await p.$$eval("#tiles > .sect-row[data-sect='']", (els) => els.length), 1, "a hero with no sect comes last, under no race");
+  assert.equal(await p.$("#sectrow"), null, "the lineups sit in the rows");
+  await shot(p, "roadmap-characters-by-race");
+  // A sect filed under another race moves on the next visit, and the old sort is still there.
+  await N("PUT", "/api/roadmap", { races: { mystery: "Cat" } });
+  await p.goto("http://localhost:8080/ahsvault/#/roadmap"); await p.waitForSelector(".rm-main");
+  await p.goto("http://localhost:8080/ahsvault/#/");
+  await until(async () => (await p.$$eval(".race-grp[data-race=Cat] .sect-row", (els) => els.map((r) => r.dataset.sect).join())) === "Emberpride,Mystery,Zephyrclaw,Nightbane,Sunpulse");
+  assert.deepEqual(await p.$$eval(".race-h b", (els) => els.map((e) => e.textContent)), ["Cat", "Drake", "Human"]);
+  await p.selectOption("#sort", "sect");
+  assert.equal(await p.$$eval(".race-h", (els) => els.length), 0);
+  assert.deepEqual(await p.$$eval(".sect-row", (els) => els.map((r) => r.dataset.sect)), ["Crystalbound", "Chiseldrake", "Emberpride", "Sunpulse", "Nightbane", "Zephyrclaw", "Mystery", ""]);
+  await p.selectOption("#sort", "id");
+  assert.equal(await p.$$eval(".sect-row", (els) => els.length), 0);
+  assert.ok(await p.$("#sectrow"));
+});
+
 await step("no page errors", async () => { for (const p of pages) assert.deepEqual(p.errors, [], p.errors.join("\n")); });
 
 await browser.close();
