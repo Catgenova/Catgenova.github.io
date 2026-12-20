@@ -321,7 +321,9 @@ await step("characters: Kit, Balanced and Lore boxes on the cards; the kit as a 
   await shot(nickPage, "sk-14-compendium");
   await nickPage.click('[data-kvlv="max"]');
   await until(async () => /Cooldown 4 · Lv 8\/8/.test(await nickPage.textContent(".kv-s3 .kv-meta")));
-  assert.match(await nickPage.textContent(".kv-s3"), /Stun for 1 turn \(one enemy\) · 100% chance/);
+  // Three layers since 2026-12-18: the simple line, then the details and the keywords.
+  assert.match(await nickPage.textContent(".kv-s3"), /Hits one enemy and stuns it\./);
+  assert.match(await nickPage.textContent(".kv-s3"), /An enemy: stun for 1 turn/);
   // A hero with no kit gets empty boxes and a link to build one.
   await N("POST", "/api/characters", { name: "Bare", element: "fire", stars: 2, sect: "" });
   await nickPage.goto("http://localhost:8080/ahsvault/#/"); await nickPage.reload();
@@ -515,9 +517,9 @@ await step("builder: a per-count rider says what it counts", async () => {
   await nickPage.fill(flv, "Hits for {1.add}% per {r1}.");
   await nickPage.click("#blsave");
   await until(async () => (await N("GET", "/api/kits")).body.kits.find((k) => k.char === "c001")?.kit?.skills?.s2?.flavor === "Hits for {1.add}% per {r1}.");
-  // Emptied, the field leaves the kit.
+  // Emptied, the field leaves the kit, and the preview shows the line the game writes itself.
   await nickPage.fill(flv, "");
-  assert.equal(await nickPage.evaluate(() => document.querySelector('.bl-part[data-part="s2"] .bl-flvout').textContent.includes("No flavor yet")), true);
+  assert.equal(await nickPage.evaluate(() => document.querySelector('.bl-part[data-part="s2"] .bl-flvout').textContent.includes("The game writes")), true);
   // Removing the resource asks, and the rider falls back to "Something else".
   await nickPage.click('[data-resdel="0"]');
   await nickPage.click("#confirm button[value=ok]");
