@@ -73,7 +73,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-20 Asset listing in 1000-file pages";
+const BUILD = "2026-12-20 Counts its calls to Google";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -444,7 +444,10 @@ export async function verifyToken(token, secret) {
 // ------------------------------------------------------------- Google client
 
 class Google {
-  constructor(env) { this.env = env; this.kv = kvOf(env); this.cfg = null; }
+  // calls: how many requests this invocation has sent to Google. A Worker invocation may only send so many
+  // ("Too many subrequests", 2026-12-20); the two answers that list every file (/api/state and /export/manifest)
+  // report the count as googleCalls, so how near the limit the vault is can be read instead of guessed.
+  constructor(env) { this.env = env; this.kv = kvOf(env); this.cfg = null; this.calls = 0; }
 
   async accessToken(force) {
     if (!force) {
@@ -453,6 +456,7 @@ class Google {
     }
     const refresh = await this.kv.get("google:refresh");
     if (!refresh) throw new HttpError(503, "The vault's Google account is not connected yet (the owner opens /setup on the worker).");
+    this.calls++;
     const res = await fetch(TOKEN_URL, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -480,6 +484,7 @@ class Google {
       const token = await this.accessToken(attempt > 0);
       const headers = new Headers(init.headers || {});
       headers.set("Authorization", "Bearer " + token);
+      this.calls++;
       const res = await fetch(url, { ...init, headers });
       if (res.status === 401 && attempt === 0) continue;
       if (raw) return res;
@@ -774,6 +779,7 @@ async function getState(g) {
     // kit or recipes is out of date.
     fxStamps: Object.fromEntries(fx.filter((x) => x.updated).map((x) => [x.char, x.updated])),
     clipRequests,
+    googleCalls: g.calls,
     links: {
       folder: `https://drive.google.com/drive/folders/${g.cfg.rootId}`,
       sheet: `https://docs.google.com/spreadsheets/d/${g.cfg.sheetId}`,
@@ -1974,7 +1980,7 @@ async function exportManifest(g) {
   const assetOut = (a) => ({ id: a.id, char: a.char, slot: a.slot, kind: a.kind, name: a.name, mimeType: a.mimeType,
     modifiedTime: a.modifiedTime, size: a.size, ...(a.meta ? { meta: a.meta } : {}), ...(a.width ? { width: a.width, height: a.height } : {}) });
   return {
-    format: "ahsvault-export", version: 1, build: BUILD, exportedAt: now(),
+    format: "ahsvault-export", version: 1, build: BUILD, exportedAt: now(), googleCalls: g.calls,
     // Only approved scenes go to the game; drafts and scenes waiting for review stay in the vault.
     characters: data.characters, kits, ...approvedNarration(data),
     // The MC tab: the players' own portraits (their art is in assets, under the portrait's code). In narration a

@@ -255,6 +255,7 @@
     if (window.Sects) Sects.unmount();
     if (window.SectMap) SectMap.unmount();
     if (window.Canon) Canon.unmount();
+    app.onclick = app.oninput = app.onchange = null; // a tab's handlers on the shared element (Sects, Lore, Live ops, Hero usage) go with it
     document.body.classList.remove("wide");
     if (!API || !CFG.googleClientId) return notConfigured();
     if (!session) return signIn();

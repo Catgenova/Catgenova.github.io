@@ -69,7 +69,7 @@
   // The chips over the map: a hero stays lit when it has one of the values picked in every group that has any picked.
   const FILTERS = [["element", ELEMENTS], ["role", ["attack", "tank", "support"]], ["line", ["frontline", "center", "backline"]], ["stars", ["5", "4", "3", "2", "1"]]];
   const CHIP = { attack: "▲ attack", tank: "■ tank", support: "✚ support", frontline: "front", center: "center", backline: "back" };
-  let V, root = null, canvas = null, ctx = null, glc = null, gl = null, G = null, raf = 0, resizer = null, keyDown = null, keyUp = null;
+  let V, root = null, canvas = null, ctx = null, glc = null, gl = null, G = null, raf = 0, resizer = null, keyDown = null, keyUp = null, rootEvents = null;
   let nodes = [], ties = [], heroes = [], dust = [], stars = [], clouds = [], scenes = [];
   let show = { race: true, element: true, narration: true, boss: true }, turning = true, lines = "", snap = false;
   let size = { w: 0, h: 0 }, heat = 1, picked = null, hover = null, t0 = 0, clock = 0, dim = 0, frame = 0;
@@ -1124,6 +1124,9 @@
     };
     keyUp = (e) => held.delete(e.key.toLowerCase());
     window.addEventListener("keydown", keyDown); window.addEventListener("keyup", keyUp);
+    // The tab's element is every tab's: these must go when the Mindmap does, or its clicks answer on the next tab
+    // (a Characters filter is a [data-f] too, and threw here).
+    rootEvents = new AbortController();
     root.addEventListener("change", (e) => {
       const key = e.target.dataset && e.target.dataset.show;
       if (key) { show[key] = e.target.checked; heat = 1; }
@@ -1133,7 +1136,7 @@
       if (e.target.id === "sglines") lines = e.target.value;
       if (e.target.id === "sgfind") find(e.target.value);
       if (e.target.id === "sgdays") { usage.days = Number(e.target.value) || 7; loadUsage(); }
-    });
+    }, { signal: rootEvents.signal });
     root.addEventListener("click", (e) => {
       if (e.target.id === "sghome") { home(); pick(null); return; }
       if (e.target.id === "sgsave") { snap = true; return; }
@@ -1151,7 +1154,7 @@
       if (!b) return;
       const n = nodes.find((x) => x.id === b.dataset.pick);
       if (n) flyTo(n); else pick(null);
-    });
+    }, { signal: rootEvents.signal });
     t0 = performance.now();
     raf = requestAnimationFrame(draw);
   }
@@ -1168,6 +1171,7 @@
     if (raf) cancelAnimationFrame(raf);
     if (resizer) window.removeEventListener("resize", resizer);
     if (keyDown) { window.removeEventListener("keydown", keyDown); window.removeEventListener("keyup", keyUp); }
+    if (rootEvents) { rootEvents.abort(); rootEvents = null; }
     if (gl) { const lose = gl.getExtension("WEBGL_lose_context"); if (lose) lose.loseContext(); }
     raf = 0; resizer = null; keyDown = null; keyUp = null; root = null; canvas = null; ctx = null; glc = null; gl = null; G = null;
     picked = null; hover = null; drag = null; eye = null; flight = null; snap = false; lines = "";

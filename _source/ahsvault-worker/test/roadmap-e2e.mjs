@@ -299,6 +299,17 @@ await step("the Characters list is sorted by race, then sect, then element", asy
   await p.selectOption("#sort", "id");
   assert.equal(await p.$$eval(".sect-row", (els) => els.length), 0);
   assert.ok(await p.$("#sectrow"));
+  // A tab's handlers don't outlive it: after the Mindmap and Live ops, a Characters filter is the list's own click
+  // (the Mindmap's used to answer it and throw; "no page errors" below is the check).
+  await p.goto("http://localhost:8080/ahsvault/#/mindmap"); await p.waitForSelector("canvas");
+  await p.goto("http://localhost:8080/ahsvault/#/sects"); await p.waitForSelector(".sx-item");
+  await p.goto("http://localhost:8080/ahsvault/#/");
+  await p.waitForSelector(".opt[data-f=el][data-v=fire]");
+  assert.equal(await p.evaluate(() => document.querySelector("#app").onclick), null);
+  await p.click(".opt[data-f=el][data-v=fire]");
+  await until(async () => (await p.$$eval(".tile", (els) => els.length)) === 2);
+  await p.click(".opt[data-f=el][data-v=fire]");
+  await until(async () => (await p.$$eval(".tile", (els) => els.length)) === 9);
 });
 
 await step("no page errors", async () => { for (const p of pages) assert.deepEqual(p.errors, [], p.errors.join("\n")); });
