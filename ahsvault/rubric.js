@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-19.51";
+  const VERSION = "2026-12-19.52";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -142,6 +142,13 @@
     sideBackblasts: 1.5, // backblasts a Scarletpowder side takes per round
     blastKills: 0.2,     // enemies a Scarletpowder side's Blasts knock out per round
     scarletWorth: 0.22,  // what Scarletpowder's Blasts and Bombs are worth in play, as a share of the above
+    seedPP: 60,          // Solharvest: one Seed sown on an enemy (120% of the harvester's ATK once it is ripe and someone harvests it; less if it is cleansed, never harvested or its holder is full)
+    seedsHeld: 1.2,      // Seeds on the enemy a skill hits, on a side that sows
+    ripeShare: 0.6,      // the share of those that are ripe
+    fieldSeeds: 4,       // Seeds on the whole enemy side when a skill counts or takes them all
+    sideHarvests: 3,     // Seeds a Solharvest side harvests per round
+    sideRipens: 3,       // Seeds that ripen on the enemy side per round
+    solWorth: 0.1,       // what Solharvest's Seeds and Harvests are worth in a kit, as a share of the above: most of a Harvest comes from the sect's tiers, not from a kit (the sim of 2026-12-19: 54% to 57% of fights at 0.06 to 0.12)
     occupancy: 0.9,      // a positional only works in its position
     offRow: 0.5,         // …and half as often when that isn't the hero's own row
     band: 0.06,          // ± around the star target
@@ -411,6 +418,9 @@
   const blastPP = (hitPP, near) => K.scarletWorth * hitPP * (1 + K.aoeDecay * 0.5 * (near === undefined ? K.blastNear : near));
   const backblastPP = (n) => healPP(K.backblast) * 0.6 * (n === undefined ? 1 : n);
   const setOffPP = (strength) => blastPP(K.hit * strength) - K.scarletWorth * K.bombPP * 0.6 - backblastPP(); // the Bomb would have gone off anyway: sooner, surer and its caster's own
+  // Solharvest: a harvested Seed is a hit of 60% ATK, 120% if it is ripe; half of a Seed's worth was credited to whoever sowed it.
+  const seedHitPP = (ripe) => K.solWorth * K.hit * (ripe ? 1.2 : 0.6);
+  const harvestPP = (n, ripeOnly) => n * (K.ripeShare * seedHitPP(true) + (ripeOnly ? 0 : (1 - K.ripeShare) * seedHitPP(false))) - n * (ripeOnly ? K.ripeShare : 1) * K.solWorth * K.seedPP * 0.5;
   const P = (k, label, def, min, max, step) => ({ k, label, def, min, max, ...(step ? { step } : {}) });
   // The caps on stat buffs and debuffs (the owner, 2026-12-16): one kind's buffs add up to +100% at most and its debuffs to
   // 50%, unless a skill says how far (limit: that kind's cap while this one lasts) or a passive does (buffCapUp, debuffCapUp).
@@ -1276,6 +1286,59 @@
       value: (p) => healPP(p.pct) * K.shieldDecay * 1.15, text: (p) => `as its turn begins, the most hurt ally gets a shield of ${p.pct}% of this hero's max HP ${turnsTxt(p.turns)}` },
     { id: "tipIncluded", cat: "stat", game: "tipIncluded (Unity: Jacques)", label: "Stat: the most hurt ally heals when a Bomb it planted goes off", params: [P("pct", "% max HP", 6, 0.5, 30, 0.5)],
       value: (p) => healPP(p.pct) * 1.15 * 0.4, text: (p) => `when a Bomb it planted goes off, the most hurt ally heals ${p.pct}% of its max HP` },
+    // Solharvest (Unity): a Seed is a debuff sown on an enemy (resisted, cleansed, five to a fighter) that stays until it is harvested and is ripe once its holder has begun a turn
+    // with it. A Harvest pulls Seeds off its target and hits it for each: 60% of the harvester's ATK a Seed, 120% a ripe one (DEF for a frontline tank). A skill never harvests
+    // a Seed it sowed itself.
+    { id: "sow", cat: "debuff", game: "sow (Unity: Solharvest)", label: "Seed (it ripens as the target's next turn begins)", params: [],
+      chance: true, value: () => K.solWorth * K.seedPP, text: () => `sows a Seed on the target (it ripens as the target's next turn begins)` },
+    { id: "sowMany", cat: "debuff", game: "sowMany (Unity: Maisie)", label: "Several Seeds on the target (each can be resisted)", params: [P("count", "Seeds", 2, 2, 5)],
+      value: (p) => K.solWorth * K.seedPP * K.accuracy * p.count * 0.9, text: (p) => `sows ${p.count} Seeds on the target (each can be resisted)` },
+    { id: "sowBare", cat: "debuff", game: "sowBare (Unity: Maisie)", label: "Seed, if the target holds none", params: [],
+      chance: true, value: () => K.solWorth * K.seedPP * 0.55, text: () => `sows a Seed on the target if it holds none` },
+    { id: "seedShots", cat: "damage", game: "seedShots (Unity: Daisy)", label: "Shots at different enemies, a Seed where each lands", params: [P("mult", "% ATK a shot", 70, 5, 500, 5), P("hits", "enemies", 3, 2, 7)],
+      value: (p) => K.hit * pct(p.mult) * p.hits * 0.95 + p.hits * K.accuracy * K.solWorth * K.seedPP * 0.9, text: (p) => `${p.mult}% ATK shots at ${p.hits} different enemies, a Seed where each lands (each can be resisted)` },
+    { id: "ripen", cat: "debuff", game: "ripen (Unity: Solharvest)", label: "The target's Seeds ripen now", params: [],
+      value: () => K.seedsHeld * (1 - K.ripeShare) * (seedHitPP(true) - seedHitPP(false)), text: () => `its Seeds ripen now` },
+    { id: "harvest", cat: "damage", game: "harvest (Unity: Solharvest)", label: "Harvests every Seed on the target", params: [],
+      value: () => harvestPP(K.seedsHeld, false), text: () => `harvests every Seed on the target (60% ATK more for each, 120% for a ripe one)` },
+    { id: "harvestRipe", cat: "damage", game: "harvestRipe (Unity: Solharvest)", label: "Harvests the target's ripe Seeds", params: [],
+      value: () => harvestPP(K.seedsHeld, true), text: () => `harvests the target's ripe Seeds (120% ATK more for each; DEF for a frontline tank)` },
+    { id: "goldenHarvest", cat: "damage", game: "goldenHarvest (Unity: Sienna)", label: "A hit that grows with every Seed on the enemy side, and harvests every Seed on its target", params: [P("mult", "% ATK", 120, 10, 1000, 5), P("add", "% more for each Seed", 5, 0, 50)],
+      value: (p) => K.hit * pct(p.mult) * (1 + pct(p.add) * K.fieldSeeds) + harvestPP(K.fieldSeeds / aoe(7), false),
+      text: (p) => `${p.mult}% ATK damage, +${p.add}% for each Seed on the enemy side, and harvests every Seed on the target, ripe or not` },
+    { id: "gleaning", cat: "damage", game: "gleaning (Unity: Maisie)", label: "A hit and a Harvest; a second hit if it took enough Seeds", params: [P("mult", "% ATK", 170, 10, 1000, 5), P("need", "Seeds taken", 3, 1, 5), P("pct", "% of the hit, the second one", 50, 10, 100, 5)],
+      value: (p) => K.hit * pct(p.mult) * (1 + 0.25 * pct(p.pct)) + harvestPP(K.seedsHeld * 1.3, false),
+      text: (p) => `${p.mult}% ATK damage and harvests every Seed on the target; with ${p.need} or more taken, it strikes again for ${p.pct}% of the hit` },
+    { id: "takeRoot", cat: "heal", game: "takeRoot (Unity: Radix)", label: "Heals for each Seed on the enemy side", params: [P("pct", "% max HP for each Seed", 3, 0.5, 20, 0.5)],
+      value: (p) => healPP(p.pct * K.fieldSeeds) * 0.9, text: (p) => `heals ${p.pct}% of its max HP for each Seed on the enemy side` },
+    { id: "harvestSupper", cat: "heal", game: "harvestSupper (Unity: Rolland)", label: "Heal (% ATK), more for each ripe Seed on the enemy side", params: [P("pct", "% ATK", 60, 10, 800, 5), P("add", "% ATK more for each ripe Seed", 10, 0, 100)],
+      value: (p) => atkHeal(p.pct + p.add * K.fieldSeeds * K.ripeShare), multiOverheal: true, text: (p) => `heal ${p.pct}% of the caster's ATK, +${p.add}% ATK for each ripe Seed on the enemy side` },
+    { id: "harvestAle", cat: "buff", game: "harvestAle (Unity: Amber)", label: "Its next Harvest yields more", params: [P("amt", "% more", 50, 5, 200, 5)],
+      value: (p) => pct(p.amt) * K.solWorth * K.hit * 2 * K.assist, text: (p) => `its next Harvest yields ${p.amt}% more` },
+    { id: "summerDay", cat: "buff", game: "summerDay (Unity: Buttercup)", label: "The Seeds it sows are ripe", params: [TURNS(2, 4)],
+      value: (p) => p.turns * 0.4 * (seedHitPP(true) - seedHitPP(false)) * 0.6, text: (p) => `${turnsTxt(p.turns)}, the Seeds it sows are ripe` },
+    { id: "wheatStand", cat: "buff", game: "wheatStand (Unity: Barleon)", label: "An enemy that hits it gets a Seed", params: [TURNS(2, 3)],
+      value: (p) => p.turns * K.hitsTaken * 1.5 * K.accuracy * K.solWorth * K.seedPP * 0.8, text: (p) => `${turnsTxt(p.turns)}, an enemy that hits it gets a Seed` },
+    { id: "scarecrow", cat: "buff", game: "scarecrow (Unity: Thatch)", label: "Less damage from enemies holding Seeds", params: [P("amt", "% less damage", 15, 5, 60, 5), TURNS(2, 4)],
+      value: (p) => pct(p.amt) * K.incomingTurn * K.hitsTaken * p.turns * 0.55, text: (p) => `${turnsTxt(p.turns)}, it takes ${p.amt}% less damage from enemies holding Seeds` },
+    { id: "firstCut", cat: "stat", game: "firstCut (Unity: Sienna)", label: "Stat: every Seed it harvests counts as ripe", params: [],
+      value: () => 2 * (1 - K.ripeShare) * (seedHitPP(true) - seedHitPP(false)), text: () => `every Seed it harvests counts as ripe` },
+    { id: "boundSheaves", cat: "stat", game: "boundSheaves (Unity: Barleon)", label: "Stat: a shield for each Seed an ally harvests", params: [P("pct", "% of its max HP", 2, 0.5, 15, 0.5)],
+      value: (p) => healPP(p.pct) * K.shieldDecay * K.sideHarvests, text: (p) => `each Seed an ally harvests gives it a shield of ${p.pct}% of its max HP for 2 turns` },
+    { id: "turnToSun", cat: "stat", game: "turnToSun (Unity: Daisy)", label: "Stat: crit chance for each Seed on its target", params: [P("amt", "% crit chance for each Seed", 5, 1, 25)],
+      value: (p) => pct(p.amt) * K.seedsHeld * K.critMult * K.allyTurn, text: (p) => `+${p.amt}% crit chance for each Seed on its target` },
+    { id: "glow", cat: "stat", game: "glow (Unity: Buttercup)", label: "Stat: the most hurt ally heals each time a Seed ripens", params: [P("pct", "% max HP", 2, 0.5, 15, 0.5)],
+      value: (p) => healPP(p.pct) * 1.15 * K.sideRipens * 0.7, text: (p) => `each time a Seed ripens on an enemy, the most hurt ally heals ${p.pct}% of its max HP` },
+    { id: "wheatShoulders", cat: "stat", game: "wheatShoulders (Unity: Radix)", label: "Stat: each turn, a Seed on the enemy that last hit it", params: [],
+      value: () => K.accuracy * K.solWorth * K.seedPP * 0.8, text: () => `as its turn begins, it sows a Seed on the enemy that last hit it` },
+    { id: "greenThumb", cat: "stat", game: "greenThumb (Unity: Maisie)", label: "Stat: the Seeds it sows are worth more to whoever harvests them", params: [P("amt", "% more", 25, 5, 100, 5)],
+      value: (p) => pct(p.amt) * K.solWorth * K.hit * 1.2, text: (p) => `the Seeds it sows are worth ${p.amt}% more to whoever harvests them` },
+    { id: "bakersDozen", cat: "stat", game: "bakersDozen (Unity: Rolland)", label: "Stat: an ally that harvests heals for each Seed", params: [P("pct", "% max HP for each Seed", 2, 0.5, 15, 0.5)],
+      value: (p) => healPP(p.pct) * K.sideHarvests * K.overheal, text: (p) => `an ally that harvests heals ${p.pct}% of its max HP for each Seed` },
+    { id: "cellarStock", cat: "stat", game: "cellarStock (Unity: Amber)", label: "Stat: action bar for an ally after a big Harvest", params: [P("pct", "% of a turn", 15, 1, 50), P("need", "Seeds at once", 3, 2, 5)],
+      value: (p) => pct(p.pct) * K.allyTurn * K.tempoCap * 0.4, text: (p) => `an ally that harvests ${p.need} or more Seeds at once gains ${p.pct}% action bar (once a skill)` },
+    { id: "thatchedRoof", cat: "stat", game: "thatchedRoof (Unity: Thatch)", label: "Stat: its side takes less damage from an enemy for each Seed it holds", params: [P("amt", "% less for each Seed", 3, 0.5, 15, 0.5), P("cap", "% at most", 15, 5, 50, 5)],
+      value: (p) => pct(Math.min(p.cap, p.amt * K.seedsHeld)) * K.incomingTurn * K.hitsTaken * aoe(5) * 0.8, text: (p) => `this hero and its allies take ${p.amt}% less damage from an enemy for each Seed it holds, up to ${p.cap}%` },
     // Gildsanctum (Unity): Lustre gives hits back (each stack 6% of a hit, up to 5; a hit dulls one; ~6 PP a stack over its life).
     { id: "lustre", cat: "buff", game: "lustre (Unity: Gildsanctum)", label: "Lustre (each stack gives back 6% of a hit; a hit dulls one)", params: [P("n", "Lustre", 1, 1, 5)],
       value: (p) => p.n * K.lustrePP, text: (p) => `gains ${p.n} Lustre (each gives back 6% of a hit, up to 5; a hit dulls one)` },
