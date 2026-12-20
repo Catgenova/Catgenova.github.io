@@ -41,7 +41,7 @@
 (function () {
   "use strict";
 
-  const VERSION = "2026-12-19.52";
+  const VERSION = "2026-12-20.53";
 
   // ------------------------------------------------------------------ tunables
   const K = {
@@ -135,7 +135,9 @@
     thunderWorth: 0.625, // what Thunderhorn's lightning (a chain's hits, Struck Oak's answer) is worth in play, as a share of the above (the sim of 2026-12-19: at 1 the kits came out too small, 25% of fights won; at 0.625, with chains 1.6 times the size, 45%)
     blastNear: 1.5,      // Scarletpowder: the enemies next to a Blast's target, on average (each takes half of it)
     backblast: 6,        // one backblast, in % of the max HP of the hero who set off the Blast (it never takes the last HP)
-    bombPP: 280,         // one Bomb stuck on an enemy: a Blast of 400% ATK when its 2-turn fuse runs out, unless it is cleansed, its holder falls first, or the enemy holds one already
+    bombPP: 315,         // one Bomb stuck on an enemy: a Blast of 450% ATK when its 2-turn fuse runs out (its holder falls first: half of it on the enemies beside), unless it is cleansed or the enemy holds one already
+    bombBlast: 4.5,      // a Bomb's Blast, in hits of 100% ATK
+    setOff: 1.5,         // a Bomb a hero sets off itself Blasts this much harder than its fuse would have (what the backblast buys)
     bombHeld: 0.35,      // how often the enemy a skill hits holds a Bomb its caster can set off
     fieldBombs: 1.5,     // Bombs on the enemy side when a skill sets them all off
     sideBombs: 1.2,      // Bombs that go off per round on a Scarletpowder side
@@ -417,7 +419,7 @@
   // Scarletpowder: a Blast is its hit plus half of it on each enemy beside the target; its backblast is a cost (like selfCost, a little less: it never takes the last HP).
   const blastPP = (hitPP, near) => K.scarletWorth * hitPP * (1 + K.aoeDecay * 0.5 * (near === undefined ? K.blastNear : near));
   const backblastPP = (n) => healPP(K.backblast) * 0.6 * (n === undefined ? 1 : n);
-  const setOffPP = (strength) => blastPP(K.hit * strength) - K.scarletWorth * K.bombPP * 0.6 - backblastPP(); // the Bomb would have gone off anyway: sooner, surer and its caster's own
+  const setOffPP = (strength) => blastPP(K.hit * K.bombBlast * K.setOff * strength) - K.scarletWorth * K.bombPP * 0.6 - backblastPP(); // the Bomb would have gone off anyway: now it is sooner, surer, half again as strong and its caster's own
   // Solharvest: a harvested Seed is a hit of 60% ATK, 120% if it is ripe; half of a Seed's worth was credited to whoever sowed it.
   const seedHitPP = (ripe) => K.solWorth * K.hit * (ripe ? 1.2 : 0.6);
   const harvestPP = (n, ripeOnly) => n * (K.ripeShare * seedHitPP(true) + (ripeOnly ? 0 : (1 - K.ripeShare) * seedHitPP(false))) - n * (ripeOnly ? K.ripeShare : 1) * K.solWorth * K.seedPP * 0.5;
@@ -1241,10 +1243,11 @@
     { id: "stormCrown", cat: "stat", game: "stormCrown (Unity: Zoltan)", label: "Stat: each jump of its side's lightning heals the most hurt ally", params: [P("pct", "% of its own max HP", 3, 0.5, 15, 0.5)],
       value: (p) => healPP(p.pct) * K.sideJumps * K.overheal, text: (p) => `each time its side's lightning jumps, the most hurt ally heals ${p.pct}% of this hero's max HP` },
     // Scarletpowder (Unity): a Blast hits its target and every enemy beside it for half, each an ordinary hit; the hero who sets one off loses 6% of its own max HP
-    // (backblast: no DEF, shields first, never the last HP). A Bomb is a debuff on a 2-turn fuse (resisted, cleansed, one to a fighter): a Blast of 400% of its planter's
-    // ATK (DEF for a frontline tank) with no backblast when the fuse runs out, or at once and with a backblast for the hero who sets it off.
-    { id: "bomb", cat: "debuff", game: "bomb (Unity: Scarletpowder)", label: "Bomb (a Blast of 400% ATK when its 2-turn fuse runs out)", params: [],
-      chance: true, value: () => K.scarletWorth * K.bombPP, text: () => `sticks a Bomb on the target (a Blast of 400% of this hero's ATK when its 2-turn fuse runs out)` },
+    // (backblast: no DEF, shields first, never the last HP). A Bomb is a debuff on a 2-turn fuse (resisted, cleansed, one to a fighter): a Blast of 450% of its planter's
+    // ATK (DEF for a frontline tank) with no backblast when the fuse runs out, or at once, half again as strong and with a backblast for the hero who sets it off.
+    // A Bomb whose holder falls goes off on the enemies beside it for half, with no backblast.
+    { id: "bomb", cat: "debuff", game: "bomb (Unity: Scarletpowder)", label: "Bomb (a Blast of 450% ATK when its 2-turn fuse runs out)", params: [],
+      chance: true, value: () => K.scarletWorth * K.bombPP, text: () => `sticks a Bomb on the target (a Blast of 450% of this hero's ATK when its 2-turn fuse runs out)` },
     { id: "bombs", cat: "debuff", game: "bombs (Unity: Oleon, Antoine)", label: "Bombs on several enemies (the ones without one first)", params: [P("count", "enemies", 2, 1, 5)],
       value: (p) => K.scarletWorth * K.bombPP * K.accuracy * p.count * 0.9, text: (p) => `sticks a Bomb on ${p.count} ${Number(p.count) === 1 ? "enemy" : "enemies"} (the ones without one first)` },
     { id: "blast", cat: "damage", game: "blast (Unity: Scarletpowder)", label: "Blast (% ATK, half to the enemies beside the target; a backblast)", params: [P("mult", "% ATK", 140, 10, 1000, 5)],
@@ -1254,7 +1257,7 @@
     { id: "bigOne", cat: "damage", game: "bigOne (Unity: Nicolas)", label: "Blast that reaches every enemy; several backblasts at once", params: [P("mult", "% ATK", 220, 10, 1000, 5), P("times", "backblasts", 3, 1, 5)],
       value: (p) => blastPP(K.hit * pct(p.mult), 4) - backblastPP(p.times), text: (p) => `a ${p.mult}% ATK Blast that reaches every enemy (half to all but the target); ${plural(p.times, "backblast")} at once` },
     { id: "coronation", cat: "damage", game: "coronation (Unity: Oleon)", label: "Sets off every Bomb on the enemy side, then a Blast that grows with each", params: [P("mult", "% ATK", 180, 10, 1000, 5), P("add", "% ATK more for each Bomb", 30, 0, 200, 5)],
-      value: (p) => K.fieldBombs * (blastPP(K.hit) - K.scarletWorth * K.bombPP * 0.6) + blastPP(K.hit * pct(p.mult + p.add * K.fieldBombs)) - backblastPP(1.7),
+      value: (p) => K.fieldBombs * (blastPP(K.hit * K.bombBlast * K.setOff) - K.scarletWorth * K.bombPP * 0.6) + blastPP(K.hit * pct(p.mult + p.add * K.fieldBombs)) - backblastPP(1.7),
       text: (p) => `sets off every Bomb on the enemy side (one backblast for them all), then a ${p.mult}% ATK Blast on the enemy with the most HP left, +${p.add}% ATK for each Bomb set off` },
     { id: "setOff", cat: "damage", game: "setOff (Unity: Jean)", label: "Sets off the target's Bomb (% of its strength; a backblast)", params: [P("pct", "% of the Bomb's strength", 100, 50, 400, 5)],
       value: (p) => K.bombHeld * setOffPP(pct(p.pct)), text: (p) => `sets off the target's Bomb${Number(p.pct) === 100 ? "" : ` at ${p.pct}% strength`} (a backblast)` },
@@ -1273,7 +1276,7 @@
     { id: "shortStraw", cat: "stat", game: "shortStraw (Unity: Nicolas)", label: "Stat: its Blasts hit harder the more HP it is missing", params: [P("k", "% more with no HP left", 50, 5, 200, 5), P("cap", "% at most", 40, 5, 100, 5)],
       value: (p) => pct(Math.min(p.cap, p.k * 0.35)) * K.allyTurn * 0.6, text: (p) => `its Blasts hit harder the more HP it is missing: ${p.k}% of the share missing, up to +${p.cap}%` },
     { id: "quickDraw", cat: "stat", game: "quickDraw (Unity: Juliette)", label: "Stat: the first Bomb it sets off each turn costs no backblast and crits more", params: [P("amt", "% crit chance", 30, 1, 100)],
-      value: (p) => K.bombHeld * (backblastPP() + pct(p.amt) * K.critMult * blastPP(K.hit)), text: (p) => `the first Bomb it sets off each turn costs no backblast and has +${p.amt}% crit chance` },
+      value: (p) => K.bombHeld * (backblastPP() + pct(p.amt) * K.critMult * blastPP(K.hit * K.bombBlast * K.setOff)), text: (p) => `the first Bomb it sets off each turn costs no backblast and has +${p.amt}% crit chance` },
     { id: "noPain", cat: "stat", game: "noPain (Unity: Jean)", label: "Stat: +ATK for the rest of the fight each time it takes backblast", params: [P("amt", "% ATK each time", 8, 1, 30), P("cap", "% at most", 40, 5, 100, 5)],
       value: (p) => pct(Math.min(p.cap, p.amt * 2)) * K.allyTurn, text: (p) => `+${p.amt}% ATK for the rest of the fight each time it takes backblast (up to ${p.cap}%)` },
     { id: "blastWall", cat: "stat", game: "blastWall (Unity: Pierre)", label: "Stat: less backblast for itself, and a share of each ally's lands on it instead", params: [P("own", "% less backblast for itself", 50, 0, 90, 5), P("takes", "% of each ally's backblast", 50, 0, 100, 5)],
