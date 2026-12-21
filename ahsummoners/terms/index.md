@@ -1,12 +1,12 @@
 ---
 layout: page
-title: AH Summoners Terms of Service
-description: The rules for playing AH Summoners.
+title: "Aspect Heroes: Summoners Terms of Service"
+description: "The rules for playing Aspect Heroes: Summoners."
 ---
 
 *Last updated: December 5, 2026*
 
-These terms are between you and Pere Games, who make **AH Summoners**. By
+These terms are between you and Pere Games, who make **Aspect Heroes: Summoners** (called AH Summoners until December 2026). By
 creating an account or playing, you accept them and our
 [privacy policy](/ahsummoners/privacy/).
 
@@ -40,7 +40,7 @@ have a licence to use them while you play.
 
 ## The game is in development
 
-AH Summoners is in early development. Things will change: heroes, balance,
+Aspect Heroes: Summoners is in early development. Things will change: heroes, balance,
 rewards and features may be added, changed or removed, and progress may be
 reset. The game may be unavailable at times, and we may stop running it.
 

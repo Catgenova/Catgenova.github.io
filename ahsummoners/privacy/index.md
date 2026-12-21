@@ -1,12 +1,12 @@
 ---
 layout: page
-title: AH Summoners Privacy Policy
-description: What AH Summoners keeps about you, who can see it, how long it's kept, and how to delete it.
+title: "Aspect Heroes: Summoners Privacy Policy"
+description: "What Aspect Heroes: Summoners keeps about you, who can see it, how long it's kept, and how to delete it."
 ---
 
 *Last updated: December 5, 2026*
 
-This policy covers **AH Summoners**, the mobile game by Pere Games. Our
+This policy covers **Aspect Heroes: Summoners** (called AH Summoners until December 2026), the mobile game by Pere Games. Our
 [site-wide privacy policy](/privacy/) covers pere.games itself.
 
 ## What we keep
@@ -84,7 +84,7 @@ Can't open the game? See [deleting your account](/ahsummoners/delete-account/).
 
 ## Children
 
-AH Summoners has player chat and is not meant for children under 13. We don't
+Aspect Heroes: Summoners has player chat and is not meant for children under 13. We don't
 knowingly keep personal information from children under 13; if you believe a
 child has given us some, contact us and we'll delete it.
 

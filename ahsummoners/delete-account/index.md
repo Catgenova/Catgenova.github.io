@@ -1,12 +1,12 @@
 ---
 layout: page
-title: Delete your AH Summoners account
-description: How to delete your AH Summoners account and its data, in the game or by email.
+title: "Delete your Aspect Heroes: Summoners account"
+description: "How to delete your Aspect Heroes: Summoners account and its data, in the game or by email."
 ---
 
 ## In the game
 
-1. Open AH Summoners and sign in.
+1. Open Aspect Heroes: Summoners and sign in.
 2. Go to **Settings** (the gear on the main menu).
 3. Tap **Delete account**, type DELETE, and confirm.
 
