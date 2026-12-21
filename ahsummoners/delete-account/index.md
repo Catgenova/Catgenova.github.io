@@ -14,7 +14,7 @@ Your account is deleted at once.
 
 ## Without the game
 
-{% if site.contact_email != "" %}Email [{{ site.contact_email }}](mailto:{{ site.contact_email }}?subject=Delete%20my%20AH%20Summoners%20account)
+{% if site.contact_email != "" %}Email [{{ site.contact_email }}](mailto:{{ site.contact_email }}?subject=Delete%20my%20Aspect%20Heroes%3A%20Summoners%20account)
 from the email address you signed up with (or your Google account's address),
 with your username.
 
