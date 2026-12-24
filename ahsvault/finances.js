@@ -44,9 +44,40 @@
   // Income by the purchases' own prices: a purchase without one is counted, and adds nothing.
   const dollars = (p) => (p.price_micros ? Number(p.price_micros) / 1e6 : 0);
 
-  if (typeof module !== "undefined" && module.exports) { module.exports = { charges, nextCharge }; return; }
+  // The Shop's packages, as the game has them: the Limited tab's free packs (the game's Rules/Summon/LimitedPacks.cs)
+  // and the diamond packs for cash (DiamondPacks.cs: a proposal, none on sale; a pack's price lives in the store, so
+  // the one shown is the latest a purchase recorded). Change a pack there and here together.
+  const LIMITED = [
+    { id: "beginner", name: "Beginner Pack", limit: 1, has: "1,000 energy, 20 rare scrolls, 1 temporal scroll" },
+    { id: "intermediate", name: "Intermediate Pack", limit: 1, has: "50 rare scrolls, 1 temporal scroll" },
+    { id: "advanced", name: "Advanced Pack", limit: 1, has: "100 rare scrolls, 5 × 10★ dumplings" },
+    { id: "lightdark1", name: "Light & Dark I", limit: 3, has: "3 temporal scrolls" },
+    { id: "lightdark2", name: "Light & Dark II", limit: 3, has: "5 temporal scrolls" },
+    { id: "lightdark3", name: "Light & Dark III", limit: 1, has: "10 temporal scrolls" }];
+  const DIAMOND = [
+    { id: "diamonds_500", name: "Pouch of Diamonds", has: "500 diamonds" },
+    { id: "diamonds_1200", name: "Purse of Diamonds", has: "1,200 diamonds" },
+    { id: "diamonds_2600", name: "Casket of Diamonds", has: "2,600 diamonds" },
+    { id: "diamonds_7000", name: "Chest of Diamonds", has: "7,000 diamonds" },
+    { id: "diamonds_15000", name: "Hoard of Diamonds", has: "15,000 diamonds" }];
+  // One row per package: its price, how many were sold (test purchases apart) and what they brought in.
+  function packages(purchases, limited) {
+    const rows = LIMITED.map((p) => { const t = (limited || []).find((x) => x.id === p.id) || {};
+      return { kind: "limited", id: p.id, name: p.name, has: p.has, limit: p.limit, price: 0, sold: Number(t.taken) || 0, players: Number(t.players) || 0, tests: 0, income: 0 }; });
+    (limited || []).filter((t) => !LIMITED.some((p) => p.id === t.id)).forEach((t) => rows.push({ kind: "limited", id: t.id, name: t.id, has: "", limit: 0, price: 0, sold: Number(t.taken) || 0, players: Number(t.players) || 0, tests: 0, income: 0 }));
+    const cash = DIAMOND.map((p) => ({ kind: "cash", id: p.id, name: p.name, has: p.has, price: null, sold: 0, tests: 0, income: 0 }));
+    [...purchases].reverse().forEach((b) => {   // oldest first, so the price left standing is the latest
+      let r = cash.find((x) => x.id === b.product);
+      if (!r) cash.push(r = { kind: "cash", id: b.product, name: b.product, has: b.diamonds ? Number(b.diamonds).toLocaleString() + " diamonds" : "", price: null, sold: 0, tests: 0, income: 0 });
+      if (b.price_micros) r.price = dollars(b);
+      if (b.test) r.tests++; else { r.sold++; r.income += dollars(b); }
+    });
+    return rows.concat(cash);
+  }
 
-  let V, root = null, expenses = [], purchases = [], incomeError = "", editing = null, months = 12, dayTyped = false;
+  if (typeof module !== "undefined" && module.exports) { module.exports = { charges, nextCharge, packages }; return; }
+
+  let V, root = null, expenses = [], purchases = [], limited = [], players = 0, incomeError = "", editing = null, months = 12, dayTyped = false;
   const esc = (s) => String(s === undefined || s === null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const money = (n) => (n < 0 ? "−" : "") + "$" + Math.abs(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const dayName = (d) => new Date(d + "T12:00:00").toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
@@ -66,7 +97,7 @@
     if (!root) return;
     root.onclick = onClick; root.onchange = onChange;
     draw();
-    V.api("/api/finances/income").then((r) => { purchases = r.purchases || []; incomeError = r.error || ""; if (root) draw(); })
+    V.api("/api/finances/income").then((r) => { purchases = r.purchases || []; limited = r.limited || []; players = Number(r.players) || 0; incomeError = r.error || ""; if (root) draw(); })
       .catch((e) => { incomeError = e.message; if (root) draw(); });
   }
   function unmount() { root = null; editing = null; }
@@ -87,6 +118,11 @@
     const unpriced = real.filter((p) => !p.price_micros).length;
     // The standing categories are offered even before anything is filed under them.
     const cats = [...new Set(["Marketing", "Testing", ...expenses.map((e) => e.category).filter(Boolean)])].sort();
+    const packs = packages(purchases, limited);
+    const packRow = (p) => `<tr><td><b>${esc(p.name)}</b>${p.kind === "limited" && p.limit ? ` <span class="muted small">${p.limit} a player</span>` : ""}<div class="muted small">${esc(p.has)}</div></td>
+      <td>${p.kind === "limited" ? "Free" : p.price ? money(p.price) : `<span class="muted">not set</span>`}</td>
+      <td>${p.sold.toLocaleString()}${p.kind === "limited" ? `<div class="muted small">${p.players.toLocaleString()} of ${players.toLocaleString()} players</div>` : p.tests ? `<div class="muted small">+ ${p.tests} test</div>` : ""}</td>
+      <td>${p.kind === "limited" ? "–" : money(p.income)}</td></tr>`;
     const byCat = {};
     paid.filter((c) => c.date.startsWith(year)).forEach((c) => { byCat[c.category || "Uncategorised"] = (byCat[c.category || "Uncategorised"] || 0) + c.amount; });
 
@@ -108,6 +144,12 @@
             ${table(expenses.filter((e) => e.repeat === "monthly").sort((a, b) => a.day - b.day), today, paid, true)}
             <h3>One-time</h3>
             ${table(expenses.filter((e) => e.repeat !== "monthly").sort((a, b) => (a.date < b.date ? 1 : -1)), today, paid, false)}
+          </div>
+          <div class="panel lo-panel fi-packs"><h2>Packages <span class="muted small">each one's price and sales</span></h2>
+            <h3>Limited <span class="muted small">the Shop's Limited tab: free, a set number of times each</span></h3>
+            <table class="lo-table"><tr><th>Package</th><th>Price</th><th>Taken</th><th>Income</th></tr>${packs.filter((p) => p.kind === "limited").map(packRow).join("")}</table>
+            <h3>Diamond packs <span class="muted small">for cash: proposed, not on sale yet; a price shows once a purchase records one</span></h3>
+            <table class="lo-table"><tr><th>Package</th><th>Price</th><th>Sold</th><th>Income</th></tr>${packs.filter((p) => p.kind === "cash").map(packRow).join("")}</table>
           </div>
           <div class="panel lo-panel"><h2>Income <span class="muted small">the game's purchases, as they happen</span></h2>
             ${incomeError ? `<p class="muted">Couldn't read the game's purchases: ${esc(incomeError)}</p>` : ""}
@@ -210,5 +252,5 @@
     } catch (e) { b.disabled = false; V.toast(e.message, true); }
   }
 
-  window.Finances = { mount, unmount, charges, nextCharge };
+  window.Finances = { mount, unmount, charges, nextCharge, packages };
 })();

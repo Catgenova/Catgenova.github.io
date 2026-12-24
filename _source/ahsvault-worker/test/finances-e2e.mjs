@@ -31,7 +31,8 @@ const gameServer = http.createServer((req, res) => {
   res.end(JSON.stringify(ok ? { purchases: [
     { at: today.toISOString(), product: "diamonds_500", diamonds: 500, test: false, price_micros: 4990000, currency: "USD" },
     { at: today.toISOString(), product: "diamonds_1200", diamonds: 1200, test: true, price_micros: 9990000, currency: "USD" },
-    { at: today.toISOString(), product: "diamonds_500", diamonds: 500, test: false, price_micros: null, currency: null }] } : { error: "no" }));
+    { at: today.toISOString(), product: "diamonds_500", diamonds: 500, test: false, price_micros: null, currency: null }],
+    limited: [{ id: "beginner", taken: 4, players: 4 }, { id: "lightdark1", taken: 7, players: 3 }], players: 9 } : { error: "no" }));
 }).listen(8788);
 const workerServer = http.createServer(async (req, res) => {
   const chunks = []; for await (const c of req) chunks.push(c);
@@ -156,6 +157,16 @@ await step("page: the tiles, the subscription from the API, and this month's inc
   assert.equal((await page.locator(".fi-tile b").first().textContent()).trim(), "$4.99");
   assert.match(await page.locator(".fi-exp").first().textContent(), /Fly\.io[\s\S]*\$15\.00/);
   assert.match(await page.textContent(".fi"), /1 purchase has no price recorded/);
+});
+
+await step("page: each package's price and sales: the free ones by takes, the cash ones by purchases", async () => {
+  const row = async (name) => (await page.locator(".fi-packs tr", { hasText: name }).innerText()).replace(/\s+/g, " ");
+  assert.match(await row("Beginner Pack"), /1 a player.*1,000 energy.*Free 4 4 of 9 players/);
+  assert.match(await row("Light & Dark I 3"), /Free 7 3 of 9 players/);
+  assert.match(await row("Advanced Pack"), /Free 0 0 of 9 players/);
+  assert.match(await row("Pouch of Diamonds"), /500 diamonds \$4\.99 2 \$4\.99/, "two sold, one with no price recorded");
+  assert.match(await row("Purse of Diamonds"), /\$9\.99 0 \+ 1 test \$0\.00/, "a test purchase shows the price and sells nothing");
+  assert.match(await row("Hoard of Diamonds"), /not set 0 \$0\.00/);
 });
 
 await step("page: add a one-time expense today and a subscription; the sums move", async () => {
