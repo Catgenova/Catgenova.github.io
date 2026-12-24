@@ -35,6 +35,13 @@
     portrait_idle1: "Portrait idle 1", portrait_idle2: "Portrait idle 2", portrait_idle3: "Portrait idle 3", portrait_idle4: "Portrait idle 4", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death", stageup: "Stage up",
     portrait_idle: "Portrait idle", portrait_talk: "Portrait talk", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad", portrait: "Old portrait" };
   const BUST_LABEL = { portrait_idle: "Idle", portrait_talk: "Talk", portrait_laugh: "Laugh", portrait_react: "React", portrait_mad: "Mad" };
+  // A skill's own painted effects (the worker's FX_ART): sheets the game cuts from a painted set's stage layers with its
+  // Tools/painted-fx.mjs and plays with the skill's animation. They carry placement the upload dialog cannot give
+  // (pivot, start frame, reach), so the page shows and removes them but does not upload them.
+  const FX_PARTS = ["back", "front", "reach", "hit", "ally"];
+  const FX_PART_LABEL = { back: "Behind caster", front: "Over caster", reach: "Caster to target", hit: "On target", ally: "On ally" };
+  const FX_SLOTS = [1, 2, 3].flatMap((n) => FX_PARTS.map((part) => `fx_s${n}_${part}`));
+  for (const s of FX_SLOTS) ANIM_LABEL[s] = `Skill ${s[4]} effect (${FX_PART_LABEL[s.slice(6)].toLowerCase()})`;
   const SCENE_SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
   const PHASE_LABEL = { pre: "Pre-battle", post: "Post-battle" };
   // A line can be said (or emoted) by a whole side or the whole room, as well as by one character.
@@ -841,6 +848,7 @@
             <div class="info">Single image from before portraits were spritesheets</div>
             <div class="acts"><a class="btn" target="_blank" rel="noopener" href="https://drive.google.com/file/d/${esc(a.portrait.portrait.id)}/view">Drive</a>
               <button class="danger" data-remove="portrait">Remove</button></div></div>` : ""}</div>
+          ${fxSectionHTML(a, c.element)}
           <h2 class="section">Kit</h2>
           <div id="kitview">${kitSection(c)}</div>
           <form class="panel lore" id="loreform">
@@ -918,6 +926,25 @@
       again();
     };
     hydrate();
+  }
+
+  // The hero's painted skill effects, a row per skill: only for a hero that has any.
+  function fxSectionHTML(a, element) {
+    const has = (s) => a[s] && a[s].sheet;
+    if (!FX_SLOTS.some(has)) return "";
+    const card = (slot) => {
+      const sheet = a[slot].sheet, m = sheet.meta || {};
+      return `<div class="slot">
+        <div class="title"><b>${FX_PART_LABEL[slot.slice(6)]}</b>${m.dash ? '<span class="chip" title="The hero runs to its target in this skill: the effect goes with it">dash</span>' : ""}</div>
+        ${artBox({ sheet }, "", element)}
+        <div class="info">${m.frames}f · ${m.fps} fps · ${m.frameWidth}×${m.frameHeight}<br>from frame ${m.start || 0} of the skill</div>
+        <div class="acts"><a class="btn" target="_blank" rel="noopener" href="https://drive.google.com/file/d/${esc(sheet.id)}/view">Drive</a>
+          <button class="danger" data-remove="${slot}">Remove</button></div></div>`;
+    };
+    return `<h2 class="section">Skill effects</h2>
+      <p class="muted small" style="margin:-.2rem 0 .6rem">Painted effects the game plays with each skill, in place of its effect recipe. They are cut from the painted set by the game's tools, so they are replaced from there, not uploaded here.</p>
+      ${[1, 2, 3].map((n) => { const slots = FX_PARTS.map((p) => `fx_s${n}_${p}`).filter(has);
+        return slots.length ? `<h3 class="muted small" style="margin:.6rem 0 .3rem">Skill ${n}</h3><div class="slots">${slots.map(card).join("")}</div>` : ""; }).join("")}`;
   }
 
   function animSlotHTML(slot, a, element, labels = BUST_LABEL) {
