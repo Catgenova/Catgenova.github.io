@@ -85,7 +85,8 @@
     const list = [];
     for (let i = 0, y = Number(year), m = Number(today.slice(5, 7)); i < months; i++) { list.push(`${y}-${pad(m)}`); if (--m < 1) { m = 12; y--; } }
     const unpriced = real.filter((p) => !p.price_micros).length;
-    const cats = [...new Set(expenses.map((e) => e.category).filter(Boolean))].sort();
+    // The standing categories are offered even before anything is filed under them.
+    const cats = [...new Set(["Marketing", "Testing", ...expenses.map((e) => e.category).filter(Boolean)])].sort();
     const byCat = {};
     paid.filter((c) => c.date.startsWith(year)).forEach((c) => { byCat[c.category || "Uncategorised"] = (byCat[c.category || "Uncategorised"] || 0) + c.amount; });
 
