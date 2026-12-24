@@ -92,8 +92,9 @@ export const PORTRAITS = ["portrait_idle", "portrait_talk", "portrait_laugh", "p
 export const ICONS = ["icon_s1", "icon_s2", "icon_s3", "icon_passive", "icon_positional"];
 // A skill's own painted effects (the game's docs/SKILL-VFX.md, "Painted effects"): spritesheets cut from a painted set's
 // stage layers, played frame for frame with that skill's animation. back and front are drawn on the caster (behind
-// it and over it), reach between the caster and each target (stretched to the distance), hit on each target.
-export const FX_PARTS = ["back", "front", "reach", "hit"];
+// it and over it), reach between the caster and each target (stretched to the distance), hit on each target, and
+// ally on each ally a skill that also strikes its enemies reaches.
+export const FX_PARTS = ["back", "front", "reach", "hit", "ally"];
 export const FX_ART = [1, 2, 3].flatMap((n) => FX_PARTS.map((part) => `fx_s${n}_${part}`));
 export const SLOTS = [...ANIMATIONS, ...PORTRAITS, "portrait", ...ICONS, ...FX_ART];
 // The MC tab: the player's own art, one row per portrait (m-001, m-002…). The game's players pick one as their
@@ -1310,12 +1311,13 @@ async function uploadAsset(g, id, slot, form, user) {
 // (back, front), on the caster's side of the gap (reach) or on the target's feet (hit); start, the frame of the
 // skill's animation its first frame plays on; perFrame, how many of its pixels are as tall as one frame of the
 // hero's own sheets; and for a reach: near, how far in front of the caster's feet it starts, span, the length of the
-// gap it was drawn for, and far, how far short of the target's feet it ends.
-const FX_META = ["pivotX", "pivotY", "start", "perFrame", "span", "near", "far"];
+// gap it was drawn for, and far, how far short of the target's feet it ends. dash is 1 when the hero runs to its
+// target in the skill's animation: the game moves it there first, and the sheets go with it.
+const FX_META = ["pivotX", "pivotY", "start", "perFrame", "span", "near", "far", "dash"];
 function fxMeta(slot, meta, n) {
   if (!FX_ART.includes(slot)) return {};
   return { pivotX: n(meta.pivotX, -16384, 16384), pivotY: n(meta.pivotY, -16384, 16384), start: n(meta.start, 0, 4096),
-    perFrame: n(meta.perFrame, 1, 16384), span: n(meta.span || 0, 0, 16384), near: n(meta.near || 0, 0, 16384), far: n(meta.far || 0, 0, 16384) };
+    perFrame: n(meta.perFrame, 1, 16384), span: n(meta.span || 0, 0, 16384), near: n(meta.near || 0, 0, 16384), far: n(meta.far || 0, 0, 16384), dash: n(meta.dash || 0, 0, 1) };
 }
 
 const SLOT_LABEL = {
