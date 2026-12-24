@@ -114,6 +114,18 @@ await step("API: validation, then add, edit and remove; the Sheet keeps the remo
   assert.equal(google.tab("Log") ? google.tab("Log").slice(1).filter((r) => r && /financ|Fly\.io/i.test(r.join(" "))).length : 0, 0, "nothing in the team's Sitelog");
 });
 
+await step("API: a tab left without its header row is put right, and the expense in row 1 is kept", async () => {
+  const sheet = google.tab("Finances"), was = sheet.map((r) => [...r]);
+  sheet.splice(0, 1); // as when the tab's making was cut short: the first expense is in row 1
+  const got = (await call(owner, "GET", "/api/finances")).body.expenses;
+  assert.deepEqual(got.map((e) => e.id), ["x0001"]);
+  assert.equal(google.tab("Finances")[0][0], "ID");
+  assert.equal(google.tab("Finances").filter((r) => r && r[0]).length, was.length);
+  const c = (await call(owner, "PUT", "/api/finances/x0001", { note: "still editable" })).body.expense;
+  assert.equal(c.note, "still editable");
+  assert.equal(google.tab("Finances")[1][8], "still editable", "the edit lands on its own row");
+});
+
 await step("API: income is the game's purchases; an unreachable game is said, not thrown", async () => {
   const r = await call(owner, "GET", "/api/finances/income");
   assert.equal(r.status, 200); assert.equal(r.body.purchases.length, 3);

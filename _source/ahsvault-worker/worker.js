@@ -74,7 +74,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-24 Finances";
+const BUILD = "2026-12-24 Finances keeps its header";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -1642,8 +1642,15 @@ const expenseToRow = (e) => [e.id, e.repeat, e.name, e.amount, e.category, e.dat
 
 async function readExpenses(g) {
   await ensureTab(g, "Finances", FINANCE_COLS);
-  const [rows] = await g.sheetsGet(["Finances!A2:N"]);
-  return rows.map(rowToExpense).filter((e) => e.id);
+  let [rows] = await g.sheetsGet(["Finances!A1:N"]);
+  // A tab whose making was cut short has no header row, and the first expense sits in row 1 where nothing reads it:
+  // the header goes in and every row moves down one.
+  if (!rows.length || String(cell(rows[0][0])) !== FINANCE_COLS[0]) {
+    const kept = rows.filter((r) => r && r.some((v) => cell(v) !== ""));
+    rows = [FINANCE_COLS, ...kept.map((r) => FINANCE_COLS.map((_, i) => cell(r[i])))];
+    await g.sheetsUpdate([{ range: "Finances!A1", values: rows }]);
+  }
+  return rows.slice(1).map(rowToExpense).filter((e) => e.id);
 }
 
 // What the form sent, checked: a name, an amount above zero (cents), a date (paid on, or first charged from), and
