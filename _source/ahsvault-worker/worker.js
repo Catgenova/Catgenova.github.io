@@ -90,7 +90,12 @@ export const PORTRAITS = ["portrait_idle", "portrait_talk", "portrait_laugh", "p
 // accepted on old task rows, no longer offered for new uploads by the site.
 // One still image per kit part, uploaded from the kit builder.
 export const ICONS = ["icon_s1", "icon_s2", "icon_s3", "icon_passive", "icon_positional"];
-export const SLOTS = [...ANIMATIONS, ...PORTRAITS, "portrait", ...ICONS];
+// A skill's own painted effects (the game's docs/SKILL-VFX.md, "Painted effects"): spritesheets cut from a painted set's
+// stage layers, played frame for frame with that skill's animation. back and front are drawn on the caster (behind
+// it and over it), reach between the caster and each target (stretched to the distance), hit on each target.
+export const FX_PARTS = ["back", "front", "reach", "hit"];
+export const FX_ART = [1, 2, 3].flatMap((n) => FX_PARTS.map((part) => `fx_s${n}_${part}`));
+export const SLOTS = [...ANIMATIONS, ...PORTRAITS, "portrait", ...ICONS, ...FX_ART];
 // The MC tab: the player's own art, one row per portrait (m-001, m-002…). The game's players pick one as their
 // profile portrait, and it stands in for them in narration. Its sheets: the battle set and the busts, with more
 // idles than a hero has and no death.
@@ -762,6 +767,7 @@ async function listAssets(g, char, slot) {
       columns: +f.appProperties.columns || 1, rows: +f.appProperties.rows || 1, frames: +f.appProperties.frames || 1,
       frameWidth: +f.appProperties.frameWidth || 0, frameHeight: +f.appProperties.frameHeight || 0,
       fps: +f.appProperties.fps || 12, loop: f.appProperties.loop !== "false",
+      ...Object.fromEntries(FX_META.filter((k) => f.appProperties[k] !== undefined).map((k) => [k, +f.appProperties[k] || 0])),
     } : undefined,
   }));
 }
@@ -1268,6 +1274,7 @@ async function uploadAsset(g, id, slot, form, user) {
     frameCount: n(meta.frameCount, 1, 4096),
     fps: n(meta.fps, 1, 120),
     loop: meta.loop !== false,
+    ...fxMeta(slot, meta, n),
     order: "left-to-right, top-to-bottom",
     source: { file: String(meta.source && meta.source.file || "").slice(0, 200), width: n(meta.source && meta.source.width, 1, 65536), height: n(meta.source && meta.source.height, 1, 65536), repacked: !!(meta.source && meta.source.repacked) },
     uploadedBy: user,
@@ -1276,6 +1283,7 @@ async function uploadAsset(g, id, slot, form, user) {
   const sheetProps = {
     columns: String(m.columns), rows: String(m.rows), frames: String(m.frameCount),
     frameWidth: String(m.frameWidth), frameHeight: String(m.frameHeight), fps: String(m.fps), loop: String(m.loop),
+    ...Object.fromEntries(FX_META.filter((k) => m[k] !== undefined).map((k) => [k, String(m[k])])),
   };
   out.push(await put("sheet", { name: `${base}.png`, mimeType: SHEET_MIME, data: sheet, props: sheetProps }));
   out.push(await put("meta", { name: `${base}.json`, mimeType: "application/json", data: JSON.stringify(m, null, 2) + "\n" }));
@@ -1297,7 +1305,20 @@ async function uploadAsset(g, id, slot, form, user) {
   return { files: out };
 }
 
-const SLOT_LABEL = { portrait: "the old portrait", idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", idle3: "Idle 3", idle4: "Idle 4",
+// What a painted effect sheet (FX_ART) says beyond a plain sheet's meta, all in the sheet's own pixels: pivotX and
+// pivotY, the point of a frame (from its top left; it can lie outside the frame) that stands on the caster's feet
+// (back, front), on the caster's side of the gap (reach) or on the target's feet (hit); start, the frame of the
+// skill's animation its first frame plays on; perFrame, how many of its pixels are as tall as one frame of the
+// hero's own sheets; span, for a reach, the length of the gap it was drawn for.
+const FX_META = ["pivotX", "pivotY", "start", "perFrame", "span"];
+function fxMeta(slot, meta, n) {
+  if (!FX_ART.includes(slot)) return {};
+  return { pivotX: n(meta.pivotX, -16384, 16384), pivotY: n(meta.pivotY, -16384, 16384), start: n(meta.start, 0, 4096),
+    perFrame: n(meta.perFrame, 1, 16384), span: n(meta.span === undefined ? 0 : meta.span, 0, 16384) };
+}
+
+const SLOT_LABEL = {
+  ...Object.fromEntries(FX_ART.map((s) => [s, `Skill ${s[4]} effect (${s.slice(6)})`])), portrait: "the old portrait", idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", idle3: "Idle 3", idle4: "Idle 4",
   portrait_idle1: "Portrait idle 1", portrait_idle2: "Portrait idle 2", portrait_idle3: "Portrait idle 3", portrait_idle4: "Portrait idle 4", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death",
   portrait_idle: "Portrait idle", portrait_talk: "Portrait talk", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad",
   icon_s1: "the Skill 1 icon", icon_s2: "the Skill 2 icon", icon_s3: "the Skill 3 icon", icon_passive: "the Passive icon", icon_positional: "the Positional icon" };
