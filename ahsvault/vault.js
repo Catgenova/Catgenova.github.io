@@ -258,6 +258,7 @@
     if (window.LiveOps) LiveOps.unmount();
     if (window.Roadmap) Roadmap.unmount();
     if (window.HeroUsage) HeroUsage.unmount();
+    if (window.Finances) Finances.unmount();
     if (window.Skills) Skills.unmount();
     if (window.Sects) Sects.unmount();
     if (window.SectMap) SectMap.unmount();
@@ -268,7 +269,7 @@
     if (!session) return signIn();
     const hash = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
     const [page, a, b] = hash.split("/");
-    const navKey = page === "mc" ? "mc" : page === "env" ? "env" : page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : page === "chat" ? "chat" : page === "log" ? "log" : page === "skills" ? "skills" : page === "moderation" ? "moderation" : page === "liveops" ? "liveops" : page === "roadmap" ? "roadmap" : page === "herousage" ? "herousage" : page === "sects" ? "sects" : page === "lore" || page === "canon" ? "lore" : page === "mindmap" || page === "sectmap" ? "mindmap" : page === "bosses" ? "bosses" : "characters";
+    const navKey = page === "mc" ? "mc" : page === "env" ? "env" : page === "scenes" || page === "scene" ? "scenes" : page === "map" ? "map" : page === "tasks" ? "tasks" : page === "chat" ? "chat" : page === "log" ? "log" : page === "skills" ? "skills" : page === "moderation" ? "moderation" : page === "liveops" ? "liveops" : page === "roadmap" ? "roadmap" : page === "herousage" ? "herousage" : page === "finances" ? "finances" : page === "sects" ? "sects" : page === "lore" || page === "canon" ? "lore" : page === "mindmap" || page === "sectmap" ? "mindmap" : page === "bosses" ? "bosses" : "characters";
     setNav(navKey);
     try {
       if (!state) app.innerHTML = `<p class="muted center pad"><span class="spinner"></span> Loading the vault…</p>`;
@@ -297,6 +298,7 @@
       if (page === "liveops") return LiveOps.mount(app);
       if (page === "roadmap") return Roadmap.mount(app);
       if (page === "herousage") return HeroUsage.mount(app);
+      if (page === "finances") return Finances.mount(app);
       if (page === "mindmap" || page === "sectmap") return SectMap.mount(app);
       if (page === "lore" || page === "canon") return Canon.mount(app);
       if (page === "sects") { loreGuard = () => Sects.unsaved() && "Your changes to this sect haven't been saved."; return Sects.mount(app, { sect: a }); }

@@ -64,6 +64,7 @@
 //   GOOGLE_CLIENT_SECRET  secret
 //   SESSION_SECRET        secret: any long random string
 //   OWNER_EMAIL           the Google account whose Drive holds the vault
+//   FINANCE_EMAILS        optional; others who may open the Finances tab (comma separated). The owner always may
 //   ALLOWED_EMAILS        comma-separated emails that may use the vault
 //   ALLOWED_ORIGINS       (optional) comma-separated; default below
 //   UNITY_EXPORT_KEY      (optional) secret: turns on /export/* for the Unity editor sync
@@ -73,7 +74,7 @@
 // invisible to it.
 
 // Shown on the Worker's front page, so anyone can check which version is deployed.
-const BUILD = "2026-12-20 Counts its calls to Google";
+const BUILD = "2026-12-24 Finances";
 const DEFAULT_ORIGINS = "https://pere.games,https://www.pere.games,https://catgenova.github.io";
 const SCOPES = "openid email https://www.googleapis.com/auth/drive.file";
 const SESSION_DAYS = 30;
@@ -296,6 +297,7 @@ async function route(request, env, url) {
   }
   if (parts[0] === "roadmap" && parts.length === 1 && method === "GET") return json(await getRoadmap(g));
   if (parts[0] === "roadmap" && parts.length === 1 && method === "PUT") return json(await saveRoadmap(g, await request.json(), user));
+  if (parts[0] === "finances") return financesRoute(request, env, g, parts, url, method);
   if (parts[0] === "moderation") return moderationRoute(request, env, g, parts, url, method);
   throw new HttpError(404, "not found");
 }
@@ -1610,6 +1612,92 @@ async function postChat(g, body) {
   const res = await g.sheetsAppend("Chat!A:D", [[at, g.who.email, g.who.name, text]]);
   const m = String((res && res.updates && res.updates.updatedRange) || "").match(/!A(\d+)/);
   return { message: { n: m ? Number(m[1]) - 2 : -1, at, by: g.who.email, name: g.who.name, text } };
+}
+
+// ---------------------------------------------------------------- finances (Finances tab)
+//
+// The owner's money page: expenses typed in by hand on the Sheet's Finances tab, one row each, either paid once on
+// a date or every month on a day of the month (a subscription; the page tallies its charges), and the game's own
+// record of purchases, read through its moderation function. Only the owner (and FINANCE_EMAILS) may open it, and
+// nothing here is written to the Sitelog, which the whole team reads.
+
+export const FINANCE_COLS = ["ID", "Repeat", "Name", "Amount", "Category", "Date", "Day", "End", "Note",
+  "Created By", "Created", "Updated By", "Updated", "Deleted"];
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+function mayFinance(env, who) {
+  return sameEmail(who.email, env.OWNER_EMAIL) || String(env.FINANCE_EMAILS || "").split(",").some((e) => e.trim() && sameEmail(e, who.email));
+}
+
+function rowToExpense(r, i) {
+  return {
+    id: String(cell(r[0])), repeat: String(cell(r[1])) === "monthly" ? "monthly" : "once", name: String(cell(r[2])),
+    amount: Number(r[3]) || 0, category: String(cell(r[4])), date: String(cell(r[5])), day: Number(r[6]) || 0, end: String(cell(r[7])),
+    note: String(cell(r[8])), createdBy: String(cell(r[9])), created: String(cell(r[10])), updatedBy: String(cell(r[11])),
+    updated: String(cell(r[12])), deleted: String(cell(r[13])), row: i + 2,
+  };
+}
+const expenseToRow = (e) => [e.id, e.repeat, e.name, e.amount, e.category, e.date, e.repeat === "monthly" ? e.day : "", e.end || "", e.note,
+  e.createdBy, e.created, e.updatedBy, e.updated, e.deleted || ""];
+
+async function readExpenses(g) {
+  await ensureTab(g, "Finances", FINANCE_COLS);
+  const [rows] = await g.sheetsGet(["Finances!A2:N"]);
+  return rows.map(rowToExpense).filter((e) => e.id);
+}
+
+// What the form sent, checked: a name, an amount above zero (cents), a date (paid on, or first charged from), and
+// for a subscription the day of the month and an optional last day.
+function cleanExpense(body, into) {
+  const e = { ...into };
+  const b = body || {};
+  if (b.repeat !== undefined) e.repeat = b.repeat === "monthly" ? "monthly" : "once";
+  if (b.name !== undefined) e.name = String(b.name).trim().slice(0, 120);
+  if (b.amount !== undefined) e.amount = Math.round(Number(b.amount) * 100) / 100;
+  if (b.category !== undefined) e.category = String(b.category).trim().slice(0, 60);
+  if (b.date !== undefined) e.date = String(b.date).trim();
+  if (b.day !== undefined) e.day = Math.floor(Number(b.day)) || 0;
+  if (b.end !== undefined) e.end = String(b.end || "").trim();
+  if (b.note !== undefined) e.note = String(b.note).trim().slice(0, 500);
+  if (!e.name) throw new HttpError(400, "give it a name");
+  if (!(e.amount > 0) || e.amount > 10000000) throw new HttpError(400, "the amount is a number above zero");
+  if (!ISO_DAY.test(e.date) || Number.isNaN(Date.parse(e.date))) throw new HttpError(400, "the date is yyyy-mm-dd");
+  if (e.repeat === "monthly") {
+    if (!(e.day >= 1 && e.day <= 31)) throw new HttpError(400, "the day of the month is 1 to 31");
+    if (e.end && (!ISO_DAY.test(e.end) || Number.isNaN(Date.parse(e.end)))) throw new HttpError(400, "the last day is yyyy-mm-dd, or empty");
+    if (e.end && e.end < e.date) throw new HttpError(400, "the last day is before the first");
+  } else { e.day = 0; e.end = ""; }
+  return e;
+}
+
+async function financesRoute(request, env, g, parts, url, method) {
+  if (!mayFinance(env, g.who)) throw new HttpError(403, "Finances are the owner's only.");
+  const user = g.who.email;
+  const out = ({ row, deleted, ...e }) => e;
+  if (parts.length === 1 && method === "GET") return json({ expenses: (await readExpenses(g)).filter((e) => !e.deleted).map(out) });
+  if (parts.length === 1 && method === "POST") {
+    const all = await readExpenses(g);
+    const next = all.reduce((m, e) => Math.max(m, Number(e.id.replace(/\D/g, "")) || 0), 0) + 1;
+    const e = cleanExpense(await request.json().catch(() => ({})), { id: "x" + String(next).padStart(4, "0"), repeat: "once", name: "", amount: 0,
+      category: "", date: "", day: 0, end: "", note: "", createdBy: user, created: now(), updatedBy: user, updated: now(), deleted: "" });
+    await g.sheetsAppend("Finances!A:N", [expenseToRow(e)]);
+    return json({ expense: out(e) }, 201);
+  }
+  if (parts.length === 2 && parts[1] === "income" && method === "GET") {
+    // The game's purchases (docs/IAP.md): no player in them. A game that can't be reached is said, not thrown: the expenses still show.
+    const days = Math.min(400, Math.max(1, Number(url.searchParams.get("days")) || 400));
+    try { return json(await moderation(env, "POST", "purchases", { days })); }
+    catch (err) { return json({ purchases: [], error: String(err.message || err) }); }
+  }
+  if (parts.length === 2 && (method === "PUT" || method === "DELETE")) {
+    const e = (await readExpenses(g)).find((x) => x.id === parts[1] && !x.deleted);
+    if (!e) throw new HttpError(404, "no expense " + parts[1]);
+    const next = method === "DELETE" ? { ...e, deleted: now() } : cleanExpense(await request.json().catch(() => ({})), e);
+    next.updatedBy = user; next.updated = now();
+    await g.sheetsUpdate([{ range: `Finances!A${e.row}:N${e.row}`, values: [expenseToRow(next)] }]);
+    return json(method === "DELETE" ? { ok: true } : { expense: out(next) });
+  }
+  throw new HttpError(404, "not found");
 }
 
 // ---------------------------------------------------------------- the game's chat (Moderation tab)

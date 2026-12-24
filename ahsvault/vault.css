@@ -1077,3 +1077,24 @@ dialog.cn-dlg { width: min(620px, calc(100vw - 24px)); }
   .cn-whenline { grid-template-columns: 1fr auto; gap: 0 8px; }
   .cn-whenis { display: block; margin: 2px 0 0; flex-basis: 100%; }
 }
+
+/* Finances */
+.fi-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 12px 0; }
+.fi-tile { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.fi-tile span { font-size: 12px; color: var(--dim); }
+.fi-tile b { font-size: 22px; font-family: var(--mono); font-weight: 500; }
+.fi-tile small { font-size: 11px; color: var(--dim); min-height: 14px; }
+.fi-pos { color: #5fbf7a; }
+.fi-neg { color: #e07a6a; }
+.fi-cols { grid-template-columns: 1fr 340px; }
+.fi .lo-table td:not(:first-child), .fi .lo-table th:not(:first-child) { white-space: nowrap; }
+.fi-months td:not(:first-child), .fi-months th:not(:first-child) { text-align: right; font-family: var(--mono); }
+.fi-exp td { vertical-align: top; padding: 6px; }
+.fi-ended { opacity: .55; }
+.fi-acts { text-align: right; }
+.fi-form { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin: 10px 0; background: var(--panel-2); }
+.fi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin: 6px 0; }
+.fi-grid label { display: flex; flex-direction: column; font-size: 11px; gap: 2px; text-transform: none; letter-spacing: 0; }
+.fi-grid .fi-wide { grid-column: 1 / -1; }
+.fi-grid [hidden] { display: none; }
+@media (max-width: 900px) { .fi-cols { grid-template-columns: 1fr; } }

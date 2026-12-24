@@ -500,3 +500,7 @@ Every goal weighs the same. Loot Bosses (after Heroes): a row a boss from the Bo
 The Worker keeps the ticks in `roadmap.json` in the vault's Drive folder (`GET`/`PUT /api/roadmap`): which goal keys
 are ticked, by whose name and when, and the race each sect is filed under. The vault has no race field, so sects the
 web game never had start under "No race yet" and are filed from the page. Test: `test/roadmap-e2e.mjs`.
+
+## Finances
+
+The Finances tab (`ahsvault/finances.js`, `financesRoute`) is the owner's only: the account in `OWNER_EMAIL`, plus any in the optional `FINANCE_EMAILS` variable (comma separated). Expenses live on the Sheet's Finances tab, one row each: paid once on a date, or every month on a day of the month (the page tallies a subscription's charges from its first day to today or its last day). A removed row stays on the Sheet with its Deleted column stamped. Income is the game's purchases, read through its moderation function (`purchases`), with no player in them. Nothing on this tab is written to the Sitelog. Test: `test/finances-e2e.mjs`.
