@@ -1309,12 +1309,13 @@ async function uploadAsset(g, id, slot, form, user) {
 // pivotY, the point of a frame (from its top left; it can lie outside the frame) that stands on the caster's feet
 // (back, front), on the caster's side of the gap (reach) or on the target's feet (hit); start, the frame of the
 // skill's animation its first frame plays on; perFrame, how many of its pixels are as tall as one frame of the
-// hero's own sheets; span, for a reach, the length of the gap it was drawn for.
-const FX_META = ["pivotX", "pivotY", "start", "perFrame", "span"];
+// hero's own sheets; and for a reach: near, how far in front of the caster's feet it starts, span, the length of the
+// gap it was drawn for, and far, how far short of the target's feet it ends.
+const FX_META = ["pivotX", "pivotY", "start", "perFrame", "span", "near", "far"];
 function fxMeta(slot, meta, n) {
   if (!FX_ART.includes(slot)) return {};
   return { pivotX: n(meta.pivotX, -16384, 16384), pivotY: n(meta.pivotY, -16384, 16384), start: n(meta.start, 0, 4096),
-    perFrame: n(meta.perFrame, 1, 16384), span: n(meta.span === undefined ? 0 : meta.span, 0, 16384) };
+    perFrame: n(meta.perFrame, 1, 16384), span: n(meta.span || 0, 0, 16384), near: n(meta.near || 0, 0, 16384), far: n(meta.far || 0, 0, 16384) };
 }
 
 const SLOT_LABEL = {
