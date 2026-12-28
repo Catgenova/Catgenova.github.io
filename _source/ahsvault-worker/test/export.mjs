@@ -70,6 +70,24 @@ assert.deepEqual(m2.lines.map((l) => l.text), ["Line of 1-1"]);
 const all = (await call("GET", "/api/state", { token })).body;
 assert.deepEqual(all.scenes.map((s) => [s.stage, s.status]), [["1-1", "approved"], ["1-2", "ready"], ["1-3", "draft"], ["1-4", "draft"]]);
 
+// A second cast, a listener reaction and alternate endings coexist with the old stage.
+const cue = (phase, status = "approved") => call("PUT", "/api/scenes", { token, body: {
+  stage: "1-1", phase, status, slots: { L1: "MC", R1: "Aniani" },
+  lines: [{ speaker: "MC", text: phase, emoter: "Aniani", emote: "react" }]
+} });
+for (const phase of ["turn-1","before-enemy-c158-s2-1","after-player-mc-s3-2","win","loss"])
+  assert.equal((await cue(phase)).status, 200);
+assert.equal((await cue("turn-0")).status, 400);
+assert.equal((await cue("after-player-mc-s3-2")).status, 409);
+assert.equal((await cue("turn-7","draft")).status, 200);
+const played = (await call("GET", "/export/manifest", { headers: { "X-Export-Key": KEY } })).body;
+assert.equal(played.scenes.length, 6);
+assert.equal(played.lines.length, 6);
+assert.ok(played.lines.some(l => l.phase === "after-player-mc-s3-2" && l.emoter === "Aniani" && l.emote === "react"));
+assert.ok(!played.lines.some(l => l.phase === "turn-7"));
+assert.equal((await call("DELETE", "/api/scenes/1-1/win", {token})).status, 200);
+assert.equal((await call("GET", "/api/state", {token})).body.scenes.filter(s=>s.phase==="win").length,0);
+
 const f = await call("GET", "/export/files/" + icon.id, { headers: { "X-Export-Key": KEY }, raw: true });
 assert.equal(f.status, 200); assert.equal(f.headers.get("Content-Type"), "image/png"); assert.ok(f.body.equals(png));
 assert.equal((await call("GET", "/export/files/" + icon.id, { headers: { "X-Export-Key": "nope-nope-nope-nope-nope-nope" }, raw: true })).status, 401);

@@ -129,6 +129,16 @@ export const isEnvId = (id) => /^e-\d{3,6}$/.test(String(id));
 const ENV_MAX = 30 * 1024 * 1024;
 export const SCENE_SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
 export const PHASES = ["pre", "post"];
+// Keep the existing strict pre/post Sheet dropdowns. Cue keys travel in the
+// stage cell on both tabs and are decoded at the storage boundary.
+export const validPhase = phase => /^(?:pre|post|win|loss|turn-[1-9]\d{0,3}|(?:before|after)-(?:player|enemy)-(?:mc|c\d{3,6})-s[123]-[1-9]\d{0,3})$/.test(phase);
+export function narrationKey(stage, phase) {
+  return PHASES.includes(phase) ? [stage, phase] : [stage + "@" + phase, "pre"];
+}
+export function readNarrationKey(r) {
+  const [stage, cue] = String(r[0]).split("@");
+  return cue && validPhase(cue) ? {stage, phase: cue} : {stage: String(r[0]), phase: String(r[1] || "pre")};
+}
 
 // Sheet columns. The app writes these headers when it creates the Sheet and
 // reads columns by position, so add new columns only at the end.
@@ -756,13 +766,13 @@ async function readAll(g) {
   return {
     characters: chars.filter((r) => r[0]).map(rowToChar),
     scenes: scenes.filter((r) => r[0]).map((r) => ({
-      stage: String(r[0]), phase: String(r[1] || "pre"),
+      ...readNarrationKey(r),
       slots: Object.fromEntries(SCENE_SLOTS.map((s, i) => [s, String(cell(r[2 + i]))])),
       comments: String(cell(r[8])), submittedBy: String(cell(r[9])), updated: String(cell(r[10])), background: String(cell(r[11])),
       status: SCENE_STATUSES.includes(String(cell(r[12]))) ? String(cell(r[12])) : "draft",
     })),
     lines: lines.filter((r) => r[0]).map((r) => ({
-      stage: String(r[0]), phase: String(r[1] || "pre"), n: Number(r[2]) || 0, speaker: String(cell(r[3])), text: String(cell(r[4])),
+      ...readNarrationKey(r), n: Number(r[2]) || 0, speaker: String(cell(r[3])), text: String(cell(r[4])),
       emoter: String(cell(r[5])), emote: String(cell(r[6])),
     })),
   };
@@ -1376,15 +1386,15 @@ function stageKey(stage) {
 }
 
 function sortNarration(scenes, lines) {
-  const k = (o) => stageKey(o.stage) + (o.phase === "post" ? "1" : "0");
+  const k = (o) => stageKey(o.stage) + (o.phase === "pre" ? "0" : "1" + o.phase);
   scenes.sort((a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0));
   lines.sort((a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : a.n - b.n));
 }
 
 async function writeNarration(g, scenes, lines, before) {
   sortNarration(scenes, lines);
-  const sceneRows = scenes.map((s) => [s.stage, s.phase, ...SCENE_SLOTS.map((k) => s.slots[k] || ""), s.comments, s.submittedBy, s.updated, s.background || "", s.status || "draft"]);
-  const lineRows = lines.map((l) => [l.stage, l.phase, l.n, l.speaker, l.text, l.emoter || "", l.emote || ""]);
+  const sceneRows = scenes.map((s) => [...narrationKey(s.stage, s.phase), ...SCENE_SLOTS.map((k) => s.slots[k] || ""), s.comments, s.submittedBy, s.updated, s.background || "", s.status || "draft"]);
+  const lineRows = lines.map((l) => [...narrationKey(l.stage, l.phase), l.n, l.speaker, l.text, l.emoter || "", l.emote || ""]);
   // Clear only the rows that are going away, then write everything in one go.
   const clear = [];
   if (before.scenes.length > scenes.length) clear.push(`Scenes!A${scenes.length + 2}:M${before.scenes.length + 1}`);
@@ -1407,7 +1417,7 @@ function cleanStage(stage) {
 async function saveScene(g, input, user) {
   const stage = cleanStage(input.stage);
   const phase = String(input.phase || "");
-  if (!PHASES.includes(phase)) throw new HttpError(400, "phase is pre or post");
+  if (!validPhase(phase)) throw new HttpError(400, "Invalid battle cue");
   const data = await readAll(g);
   const str = (v, max) => String(v === undefined || v === null ? "" : v).trim().slice(0, max);
   const scene = {
@@ -1429,13 +1439,13 @@ async function saveScene(g, input, user) {
   const was = input.was && input.was.stage ? { stage: String(input.was.stage), phase: String(input.was.phase) } : null;
   const same = (o, k) => o.stage === k.stage && o.phase === k.phase;
   if ((!was || !same(was, scene)) && data.scenes.some((s) => same(s, scene))) {
-    throw new HttpError(409, `${stage} ${phase === "pre" ? "pre-battle" : "post-battle"} already exists: open it from the list to edit it`);
+    throw new HttpError(409, `${stage} ${phase === "pre" ? "pre-battle" : phase === "post" ? "post-battle" : phase} already exists: open it from the list to edit it`);
   }
   const drop = (o) => same(o, scene) || (was && same(o, was));
   const scenes = data.scenes.filter((s) => !drop(s)).concat([scene]);
   const lines = data.lines.filter((l) => !drop(l)).concat(newLines);
   await writeNarration(g, scenes, lines, data);
-  const label = (s) => `stage ${s.stage} ${s.phase === "pre" ? "pre-battle" : "post-battle"}`;
+  const label = (s) => `stage ${s.stage} ${s.phase === "pre" ? "pre-battle" : s.phase === "post" ? "post-battle" : s.phase}`;
   const isNew = !data.scenes.some((s) => same(s, was || scene));
   const moved = was && !same(was, scene);
   await logChange(g, { area: "Narration", action: isNew ? "wrote" : "edited", target: `${stage} ${phase}`,
@@ -1451,7 +1461,7 @@ async function deleteScene(g, stage, phase) {
   const n = data.lines.filter((l) => !keep(l)).length;
   if (data.scenes.some((s) => !keep(s))) {
     await logChange(g, { area: "Narration", action: "deleted", target: `${stage} ${phase}`,
-      summary: `Deleted stage ${stage} ${phase === "pre" ? "pre-battle" : "post-battle"} (${n} line${n === 1 ? "" : "s"})`, link: "#/scenes" });
+      summary: `Deleted stage ${stage} ${phase === "pre" ? "pre-battle" : phase === "post" ? "post-battle" : phase} (${n} line${n === 1 ? "" : "s"})`, link: "#/scenes" });
   }
   return { ok: true };
 }

@@ -600,6 +600,24 @@ await step("a character story: the Character picker fills in its c#, and it sort
   await page.waitForSelector("td:has-text(\"Mira's story\")");
 });
 
+await step("battle cue save, preview and reopen", async () => {
+  await page.goto("http://localhost:8080/ahsvault/#/scenes");
+  await page.locator("[data-phase=cue]").first().click();
+  await page.selectOption("#cueKind","after");
+  await page.selectOption("#cueSkill","s3");
+  await page.fill("#cueN","2");
+  await page.selectOption("[data-slot=L1]","MC");
+  await page.locator("[data-speaker]").first().selectOption("MC");
+  await page.locator("[data-text]").first().fill("Again.");
+  await page.click("#previewbtn");
+  await page.waitForSelector("#scenepreview:not([hidden]) canvas");
+  await page.click("button:has-text('Save to Sheet')");
+  await page.waitForSelector("h1:has-text('After player MC s3 #2')");
+  assert.equal(await page.inputValue("#cueN"), "2");
+  assert.equal(await page.inputValue("#cueActor"), "mc");
+  assert.equal(await page.inputValue("#cueSkill"), "s3");
+});
+
 await step("character list", async () => {
   await page.goto("http://localhost:8080/ahsvault/#/");
   await page.waitForSelector(".tile:has-text('Tigris Rex')");

@@ -118,6 +118,7 @@
     for (const sc of st.scenes) {
       if (!stages.has(sc.stage)) stages.set(sc.stage, { stage: sc.stage, scenes: {}, cast: new Map(), lines: { pre: [], post: [] } });
       stages.get(sc.stage).scenes[sc.phase] = sc;
+      stages.get(sc.stage).lines[sc.phase] = [];
     }
     for (const l of st.lines) { const s = stages.get(l.stage); if (s && s.lines[l.phase]) s.lines[l.phase].push(l); }
     for (const s of stages.values()) {
@@ -128,8 +129,8 @@
         const key = c ? c.id : "n-" + slug(name);
         if (!s.cast.has(key)) s.cast.set(key, { key, name, char: c || null });
       };
-      for (const ph of ["pre", "post"]) if (s.scenes[ph]) for (const k of SLOTS) add(s.scenes[ph].slots[k]);
-      for (const ph of ["pre", "post"]) { s.lines[ph].sort((a, b) => a.n - b.n); for (const l of s.lines[ph]) if (!GROUPS[l.speaker]) add(l.speaker); }
+      for (const ph of Object.keys(s.lines)) if (s.scenes[ph]) for (const k of SLOTS) add(s.scenes[ph].slots[k]);
+      for (const ph of Object.keys(s.lines)) { s.lines[ph].sort((a, b) => a.n - b.n); for (const l of s.lines[ph]) if (!GROUPS[l.speaker]) add(l.speaker); }
     }
 
     const nodes = new Map();
@@ -542,9 +543,9 @@
     for (const n of G.nodes.values()) {
       if (n.kind === "stage") {
         const s = n.s, pre = s.scenes.pre, post = s.scenes.post;
-        const first = (s.lines.pre[0] || s.lines.post[0]);
+        const first = (s.lines.pre[0] || Object.values(s.lines).flat()[0]);
         const chip = (ph, sc) => sc ? `<span class="ph on">${ph === "pre" ? "Pre" : "Post"} · ${s.lines[ph].length}</span>` : `<span class="ph">${ph === "pre" ? "Pre" : "Post"} —</span>`;
-        const html = `<div class="st">Stage ${esc(s.stage)}</div><div class="phs">${chip("pre", pre)}${chip("post", post)}<span class="cast">${s.cast.size} cast</span></div>
+        const html = `<div class="st">Stage ${esc(s.stage)}</div><div class="phs">${chip("pre", pre)}${Object.keys(s.scenes).length > Number(!!pre)+Number(!!post) ? `<span class="ph on">Cues</span>` : ""}${chip("post", post)}<span class="cast">${s.cast.size} cast</span></div>
           <div class="first">${first ? `<b>${esc(who(first))}:</b> ${esc(first.text)}` : '<span class="muted">No lines yet</span>'}</div>${badge(counts.get(n.id))}`;
         put(n.id, `sm-card${sel.has(n.id) ? " is-sel" : ""}${dim(n.id)}`, n.x, n.y, n.w, n.h, html, html);
         for (const b of n.bubbles) {
@@ -1143,7 +1144,7 @@
     if (!id) return;
     const n = G.nodes.get(id);
     if (n && n.kind === "stage") { // jump into the narration
-      const ph = n.s.scenes.pre ? "pre" : "post";
+      const ph = n.s.scenes.pre ? "pre" : Object.keys(n.s.scenes)[0];
       location.hash = `#/scene/${encodeURIComponent(n.s.stage)}/${ph}`;
       return;
     }
@@ -1324,7 +1325,7 @@
   function stagePanel(n) {
     const s = n.s;
     const scene = (ph) => {
-      const sc = s.scenes[ph], label = ph === "pre" ? "Pre-battle" : "Post-battle";
+      const sc = s.scenes[ph], label = ph === "pre" ? "Pre-battle" : ph === "post" ? "Post-battle" : esc(ph.replaceAll("-", " "));
       if (!sc) return `<div class="sec"><div class="row"><b>${label}</b><span class="spacer"></span><a class="btn tiny" href="#/scene/new/${ph}" data-newstage="${esc(s.stage)}" data-phase="${ph}">+ Add</a></div></div>`;
       const slots = SLOTS.filter((k) => sc.slots[k]).map((k) => `<span class="chip">${k} ${esc(sc.slots[k])}</span>`).join(" ");
       return `<div class="sec"><div class="row"><b>${label}</b><span class="spacer"></span><a class="btn tiny" href="#/scene/${encodeURIComponent(s.stage)}/${ph}">Edit</a></div>
@@ -1334,7 +1335,7 @@
     };
     const links = G.edges.filter((e) => (e.A.node && e.A.node.id === n.id) || (e.B.node && e.B.node.id === n.id));
     return `<div class="ph"><b>Stage ${esc(s.stage)}</b><button class="link" data-close>✕</button></div>
-      ${scene("pre")}${scene("post")}
+      ${scene("pre")}${Object.keys(s.scenes).filter(k => !["pre","post"].includes(k)).map(scene).join("")}${scene("post")}
       <div class="sec"><b>Links</b>${links.length ? `<ul class="links">${links.map((e) => linkLi(e, n.id)).join("")}</ul>` : '<p class="muted small">Drag from a dot on the card to another stage or a bubble.</p>'}</div>
       <div class="sec"><button data-act="relayout">Put back in its grid spot</button></div>`;
   }

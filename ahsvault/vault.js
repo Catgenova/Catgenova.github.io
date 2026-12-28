@@ -43,7 +43,14 @@
   const FX_SLOTS = [1, 2, 3].flatMap((n) => FX_PARTS.map((part) => `fx_s${n}_${part}`));
   for (const s of FX_SLOTS) ANIM_LABEL[s] = `Skill ${s[4]} effect (${FX_PART_LABEL[s.slice(6)].toLowerCase()})`;
   const SCENE_SLOTS = ["L1", "L2", "L3", "R1", "R2", "R3"];
-  const PHASE_LABEL = { pre: "Pre-battle", post: "Post-battle" };
+  const PHASE_LABEL = { pre: "Pre-battle", post: "Post-battle", win: "Victory", loss: "Defeat" };
+  function phaseTitle(phase) {
+    if (PHASE_LABEL[phase]) return PHASE_LABEL[phase];
+    const [when,side,id,skill,n] = phase.split("-");
+    if (when === "turn") return "Turn " + side;
+    const who = id === "mc" ? "MC" : state.characters.find(c=>c.id === id)?.name || id;
+    return [when === "before" ? "Before" : "After",side,who,skill,"#" + n].join(" ");
+  }
   // A line can be said (or emoted) by a whole side or the whole room, as well as by one character.
   const LINE_GROUPS = [["LALL", "Left · all (LALL)"], ["RALL", "Right · all (RALL)"], ["ALL", "Everyone (ALL)"]];
   const EMOTES = [["laugh", "Laugh"], ["react", "React"], ["mad", "Mad"]];
@@ -1566,13 +1573,13 @@
         <a class="btn primary" href="#/scene/new">+ New scene</a></div>
       ${state.scenes.length ? `<p class="muted small">${SCENE_STATUS.map(([v, t]) => `${state.scenes.filter((s) => (s.status || "draft") === v).length} ${t.toLowerCase()}`).join(" · ")}. Only approved scenes go to the game.</p>` : ""}
       ${stages.length ? `<div class="panel tablewrap"><table>
-        <thead><tr><th>Stage</th><th>Pre-battle</th><th>Post-battle</th><th>Cast</th></tr></thead>
+        <thead><tr><th>Stage</th><th>Pre-battle</th><th>Battle cues</th><th>Post-battle</th><th>Cast</th></tr></thead>
         <tbody>${stages.map((st) => {
           const cast = [...new Set(state.scenes.filter((s) => s.stage === st).flatMap((s) => Object.values(s.slots)).filter(Boolean))];
           const hero = storyHero(st);
-          return `<tr><td><b>${esc(st)}</b>${hero ? ` <span class="small muted">${esc(hero.name)}'s story</span>` : ""}</td><td>${cellHTML(st, "pre")}</td><td>${cellHTML(st, "post")}</td><td class="small muted">${esc(cast.join(", "))}</td></tr>`;
+          return `<tr><td><b>${esc(st)}</b>${hero ? ` <span class="small muted">${esc(hero.name)}'s story</span>` : ""}</td><td>${cellHTML(st, "pre")}</td><td>${state.scenes.filter(s=>s.stage===st && !["pre","post"].includes(s.phase)).map(s=>`<div>${esc(phaseTitle(s.phase))} ${cellHTML(st,s.phase)}</div>`).join("")}<a class="btn" href="#/scene/new/cue" data-newstage="${esc(st)}" data-phase="cue">+ Cue</a></td><td>${cellHTML(st, "post")}</td><td class="small muted">${esc(cast.join(", "))}</td></tr>`;
         }).join("")}</tbody></table></div>` :
-        `<div class="panel center pad muted">No scenes yet. Each stage can have a pre-battle and a post-battle scene; neither is required.</div>`}`;
+        `<div class="panel center pad muted">No scenes yet. Add scenes before combat, on turns and skills, or after the result.</div>`}`;
     for (const a of $$("[data-newstage]")) a.onclick = (e) => { e.preventDefault(); pendingStage = a.dataset.newstage; location.hash = `#/scene/new/${a.dataset.phase}`; };
   }
 
@@ -1582,7 +1589,7 @@
     const here = location.hash;
     const existing = stage ? state.scenes.find((s) => s.stage === stage && s.phase === phase) : null;
     if (stage && !existing) { location.hash = "#/scenes"; return; }
-    const sc = existing || { stage: pendingStage, phase: phase === "post" ? "post" : "pre", slots: {}, comments: "" };
+    const sc = existing || { stage: pendingStage, phase: ["post","cue"].includes(phase) ? phase : "pre", slots: {}, comments: "" };
     pendingStage = "";
     const lines = existing ? state.lines.filter((l) => l.stage === stage && l.phase === phase).sort((a, b) => a.n - b.n) : [];
     const rows = Math.max(BLANK_LINES, lines.length);
@@ -1602,7 +1609,7 @@
       <select data-emote aria-label="Line ${i + 1} emote">${emoteOpts(l && l.emote)}</select></div>`;
 
     app.innerHTML = `
-      <div class="head"><a href="#/scenes" class="btn">← Narration</a><h1>${existing ? `Stage ${esc(sc.stage)} · ${PHASE_LABEL[sc.phase]}` : "New scene"}</h1>
+      <div class="head"><a href="#/scenes" class="btn">← Narration</a><h1>${existing ? `Stage ${esc(sc.stage)} · ${esc(phaseTitle(sc.phase))}` : "New scene"}</h1>
         ${existing ? `<span class="spacer"></span><a class="btn" href="#/map/stage/${encodeURIComponent(sc.stage)}">On Storymap</a>` : ""}</div>
       <form class="panel" id="sform" style="max-width:860px">
         <div class="row" style="align-items:flex-end">
@@ -1614,11 +1621,27 @@
           <div class="field" style="width:140px"><label for="stage">Stage</label><input id="stage" required placeholder="1-1" pattern="[A-Za-z]{0,3}\\d{1,3}-\\d{1,3}" title="1-1 for a campaign stage, c1-1 for a character story" value="${esc(sc.stage)}" autocomplete="off"></div>
           <div class="field"><label>When</label><div class="seg">
             <label><input type="radio" name="phase" value="pre" ${sc.phase === "pre" ? "checked" : ""}>Pre-battle</label>
-            <label><input type="radio" name="phase" value="post" ${sc.phase === "post" ? "checked" : ""}>Post-battle</label></div></div>
+            <label><input type="radio" name="phase" value="post" ${sc.phase === "post" ? "checked" : ""}>Post-battle</label>
+            <label><input type="radio" name="phase" value="cue" ${!["pre","post"].includes(sc.phase) ? "checked" : ""}>Battle cue</label></div></div>
           <div class="field"><label for="bgsel">Background</label><select id="bgsel" title="The environment the scene plays over">
             <option value="">Stage's own</option>${[...LOCATIONS, "none"].map((n) => `<option value="${n}"${(sc.background || "") === n ? " selected" : ""}>${n === "none" ? "None" : n}</option>`).join("")}</select></div>
           <div class="field"><label>Status</label><div class="seg" title="Only approved scenes go to the game">${SCENE_STATUS.map(([v, t]) => `<label><input type="radio" name="status" value="${v}" ${(sc.status || "draft") === v ? "checked" : ""}>${t}</label>`).join("")}</div></div>
         </div>
+        <section id="cueFields" hidden>
+          <div class="row">
+            <label>Trigger <select id="cueKind">
+              <option value="turn">Turn starts</option><option value="before">Before skill</option><option value="after">After skill</option>
+              <option value="win">Victory</option><option value="loss">Defeat</option>
+            </select></label>
+            <div id="cueCast" class="row">
+              <label>Side <select id="cueSide"><option value="player">Player</option><option value="enemy">Enemy</option></select></label>
+              <label>Caster <select id="cueActor"><option value="mc">MC</option>${[...state.characters].sort((a,b)=>a.name.localeCompare(b.name)).map(c=>`<option value="${esc(c.id)}">${esc(c.name)} (${esc(c.id)})</option>`).join("")}</select></label>
+              <label>Skill <select id="cueSkill"><option value="s1">S1</option><option value="s2">S2</option><option value="s3">S3</option></select></label>
+            </div>
+            <label id="cueCount"><span></span> <input type="number" min="1" max="9999" step="1" value="1" required id="cueN" style="width:90px"></label>
+          </div>
+          <p class="small muted">Campaign stages use chapter and node order, starting at 1-1. Turns count both sides. Skill uses count matching casts on that side, including duplicates. For Mimic use MC’s own slot. Victory or defeat replaces the general post-battle scene for that result.</p>
+        </section>
         <h2 class="section">Dialogue slots</h2>
         <div class="formation">
           <div><h3>Left</h3>${["L1", "L2", "L3"].map(slotRow).join("")}</div>
@@ -1637,6 +1660,33 @@
       </form>
       <section class="panel scene-preview" id="scenepreview" hidden></section>`;
 
+    const [trigger, side, caster, skill, nth] = sc.phase.split("-");
+    if (!["pre","post","cue"].includes(trigger)) $("#cueKind").value = trigger;
+    if (caster) {
+      $("#cueActor").value = caster;
+      $("#cueSide").value = side;
+      $("#cueSkill").value = skill;
+    }
+    $("#cueN").value = (trigger === "turn" ? side : nth) || 1;
+    function updateCue() {
+      const active = $("[name=phase]:checked").value === "cue", type = $("#cueKind").value;
+      const cast = ["before","after"].includes(type);
+      $("#cueFields").hidden = !active;
+      $("#cueCast").style.display = cast ? "flex" : "none";
+      $("#cueCount").hidden = $("#cueN").disabled = !active || !(cast || type === "turn");
+      $("#cueCount span").textContent = cast ? "Occurrence" : "Turn";
+      $("#cueActor").required = active && cast;
+    }
+    for (const input of $$("[name=phase], #cueKind")) input.addEventListener("change", updateCue);
+    updateCue();
+    function selectedPhase() {
+      const phase = $("[name=phase]:checked").value;
+      if (phase !== "cue") return phase;
+      const kind = $("#cueKind").value, n = Number($("#cueN").value);
+      if (kind === "turn") return "turn-" + n;
+      if (kind === "win" || kind === "loss") return kind;
+      return [kind, $("#cueSide").value, $("#cueActor").value, $("#cueSkill").value, n].join("-");
+    }
     // A line's speaker (and its emoter) is one of the characters placed in the slots, or a group of them.
     const speakers = () => {
       const cast = SCENE_SLOTS.map((k) => [k, $(`[data-slot="${k}"]`).value]).filter(([, v]) => v);
@@ -1704,7 +1754,7 @@
 
     // The scene as the form holds it now, saved or not: what Preview plays.
     const current = () => ({
-      stage: $("#stage").value.trim().toLowerCase(), phase: $("[name=phase]:checked").value,
+      stage: $("#stage").value.trim().toLowerCase(), phase: selectedPhase(),
       slots: Object.fromEntries(SCENE_SLOTS.map((k) => [k, $(`[data-slot="${k}"]`).value])),
       lines: $$(".line").map((r) => ({ speaker: $("[data-speaker]", r).value, text: $("[data-text]", r).value.trim(), emoter: $("[data-emoter]", r).value, emote: $("[data-emote]", r).value }))
         .filter((l) => l.text),
@@ -1721,7 +1771,7 @@
           const m = name === MC_PLAYER ? mcs.find((x) => (assetsOf(x.id).portrait_idle || {}).sheet) || mcs[0] : mcs.find((x) => x.id === name);
           return m ? { id: m.id, name, element: "" } : state.characters.find((c) => c.name === name) || null;
         },
-        assetsOf, fileURL, phaseLabel: PHASE_LABEL, background: background(),
+        assetsOf, fileURL, phaseLabel: { [selectedPhase()]: phaseTitle(selectedPhase()) }, background: background(),
         onClose: () => { preview = null; box.hidden = true; box.innerHTML = ""; },
       });
       box.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -1741,7 +1791,7 @@
       const btn = e.submitter; btn.disabled = true;
       const body = {
         stage: $("#stage").value.trim().toLowerCase(),
-        phase: $("[name=phase]:checked").value,
+        phase: selectedPhase(),
         slots: Object.fromEntries(SCENE_SLOTS.map((k) => [k, $(`[data-slot="${k}"]`).value])),
         lines: $$(".line").map((r) => ({ speaker: $("[data-speaker]", r).value, text: $("[data-text]", r).value, emoter: $("[data-emoter]", r).value, emote: $("[data-emote]", r).value })),
         comments: $("#comments").value,
@@ -1752,7 +1802,7 @@
       try {
         await api("/api/scenes", { method: "PUT", json: body });
         await load(true);
-        toast(`Stage ${body.stage} ${PHASE_LABEL[body.phase].toLowerCase()} saved`);
+        toast(`Stage ${body.stage} ${phaseTitle(body.phase).toLowerCase()} saved`);
         if (!stillOn(here)) return;
         const dest = `#/scene/${encodeURIComponent(body.stage)}/${body.phase}`;
         if (location.hash === dest) route(); else location.hash = dest;
@@ -1761,7 +1811,7 @@
     if (existing) $("#del").onclick = async () => {
       const n = state.lines.filter((l) => l.stage === existing.stage && l.phase === existing.phase).length;
       if (!(await confirmBox({
-        title: `Delete stage ${existing.stage} ${PHASE_LABEL[existing.phase].toLowerCase()}?`,
+        title: `Delete stage ${existing.stage} ${phaseTitle(existing.phase).toLowerCase()}?`,
         body: `Its slots, ${n} line${n === 1 ? "" : "s"} and comments are removed from the Sheet. This can't be undone from the vault.`,
       }))) return;
       try {
