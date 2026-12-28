@@ -88,6 +88,24 @@ assert.ok(!played.lines.some(l => l.phase === "turn-7"));
 assert.equal((await call("DELETE", "/api/scenes/1-1/win", {token})).status, 200);
 assert.equal((await call("GET", "/api/state", {token})).body.scenes.filter(s=>s.phase==="win").length,0);
 
+const wave = {title:"Test",battle:true,allies:["c001"],enemies:["c001","c001"],mc:true,continueOnLoss:true,allyLevel:12,enemyLevel:3};
+const act = (stage, phase, config, status="approved") => call("PUT","/api/scenes",{token,body:{
+  stage,phase,wave:config,status,slots:{L1:"MC"},lines:[{speaker:"MC",text:stage}]
+}});
+assert.equal((await act("a1.1.2.10000","pre",wave)).status,200);
+assert.equal((await act("a1.1.2.9","pre",{title:"Before",battle:false})).status,200);
+assert.equal((await act("a1.1.2.10000","turn-1")).status,200);
+assert.equal((await act("a1.1.2.10","pre",wave,"draft")).status,200);
+assert.equal((await act("a1.1.2.10","turn-1")).status,200);
+assert.equal((await act("a1.1.2.0","pre",wave)).status,400);
+assert.equal((await act("a1.1.2.11","pre",{...wave, enemies:[]})).status,400);
+assert.equal((await act("a1.1.2.11","pre",{...wave, allies:["bad"]})).status,400);
+const story = (await call("GET","/export/manifest",{headers:{"X-Export-Key":KEY}})).body;
+const steps = story.scenes.filter(s=>s.stage.startsWith("a"));
+assert.deepEqual(steps.map(s=>s.stage),["a1.1.2.9","a1.1.2.10000","a1.1.2.10000"]);
+assert.deepEqual(steps[1].wave,wave);
+assert.ok(!story.lines.some(l=>l.stage==="a1.1.2.10"));
+
 const f = await call("GET", "/export/files/" + icon.id, { headers: { "X-Export-Key": KEY }, raw: true });
 assert.equal(f.status, 200); assert.equal(f.headers.get("Content-Type"), "image/png"); assert.ok(f.body.equals(png));
 assert.equal((await call("GET", "/export/files/" + icon.id, { headers: { "X-Export-Key": "nope-nope-nope-nope-nope-nope" }, raw: true })).status, 401);

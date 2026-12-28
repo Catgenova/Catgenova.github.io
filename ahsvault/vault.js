@@ -63,7 +63,7 @@
   // The battle environments, as the web game (same site) serves them; chapter n is fought in location n-1.
   const LOCATIONS = ["Clearing", "Canyon", "Bonefield", "Meadow", "Valley", "Savanna", "Glade", "Snowfield", "Volcano"];
   const locationURL = (name) => `/ahsummoners/assets/battle_bg_${name.toLowerCase()}.png`;
-  const stageLocation = (stage) => LOCATIONS[(Math.max(1, parseInt(stage, 10) || 1) - 1) % LOCATIONS.length];
+  const stageLocation = (stage) => (isAct(stage) && state.scenes.find(s=>s.stage===stage && s.wave)?.background) || LOCATIONS[(Math.max(1, parseInt(stage, 10) || 1) - 1) % LOCATIONS.length];
   const BLANK_LINES = 15;
   const SESSION_KEY = "ahsvault.session";
   const LORE_MAX = 10000;
@@ -1545,11 +1545,59 @@
 
   // ------------------------------------------------------------ narration
 
+  const isAct = id => /^a[1-9]\d*(?:\.[1-9]\d*){3}$/.test(id);
+  const addressNames = ["Act", "Scene", "Encounter", "Wave"];
+  const addressTitle = id => id.slice(1).split(".").map((v,i)=>addressNames[i]+" "+v).join(" · ");
+  // Index siblings once so each add button can suggest the next number in constant time.
+  function addressIndex(stages) {
+    const last = new Map();
+    for (const stage of stages) {
+      if (!isAct(stage)) continue;
+      const numbers = stage.slice(1).split(".");
+      numbers.forEach((n,i)=>{
+        const parent = numbers.slice(0,i).join(".");
+        if (BigInt(n) > (last.get(parent) || 0n)) last.set(parent, BigInt(n));
+      });
+    }
+    return (stage, depth) => {
+      const prefix = stage.slice(1).split(".").slice(0,depth);
+      const next = (last.get(prefix.join(".")) || 0n) + 1n;
+      return "a" + [...prefix,String(next),...Array(3-depth).fill("1")].join(".");
+    };
+  }
+
+  function waveForm(sc) {
+    const w = sc.wave || {};
+    const numbers = (isAct(sc.stage) ? sc.stage.slice(1) : "1.1.1.1").split(".");
+    const names = [...state.characters].sort((a,b)=>a.name.localeCompare(b.name));
+    const team = (side,level,label) => `<div style="flex:1;min-width:210px"><h3>${label}</h3>
+      <label>Level <input type="number" id="${level}" min="1" max="100" value="${w[level] || 1}" required style="width:86px"></label>
+      ${["Center","Front 1","Front 2","Back 3","Back 4","Back 5","Front 6"].map((row,i)=>`
+        <label style="display:block;margin-top:8px">${row}
+        <select data-party="${side}" style="width:100%"><option value="">Empty</option>${names.map(h=>`<option value="${esc(h.id)}"${w[side]?.[i]===h.id ? " selected":""}>${esc(h.name)} · ${esc(h.id)}</option>`).join("")}</select></label>`).join("")}</div>`;
+    return { teams: () => team("allies","allyLevel","Guest company") + team("enemies","enemyLevel","Opponents"), html: `<fieldset id="actFields" hidden disabled style="border:0;padding:0;margin:12px 0">
+      <div class="row">${addressNames.map((label,i)=>`<label>${label}<input data-part="${i}" style="width:100px" inputmode="numeric" pattern="[1-9][0-9]*" value="${numbers[i]}" required></label>`).join("")}</div>
+      <p class="small muted">Use positive numbers in story order. Gaps are fine. Save the opening first, then add cues to that wave.</p>
+      <fieldset id="entryFields" style="border:0;padding:0;margin:0">
+        <div class="row"><label>Title <input id="waveTitle" maxlength="80" required value="${esc(w.title||"")}" placeholder="Name this entry"></label>
+        <label>Entry <select id="waveKind"><option value="dialogue">Dialogue only</option><option value="battle" ${w.battle?"selected":""}>Playable wave</option></select></label></div>
+        <fieldset id="teams" style="border:0;padding:0;margin-top:12px">
+          <label><input type="checkbox" id="withMC" ${w.mc!==false?"checked":""}> Include MC behind the company</label>
+          <label><input type="checkbox" id="continueLoss" ${w.continueOnLoss?"checked":""}> Continue the story after defeat</label>
+          <div id="formationFields" class="row" style="align-items:flex-start"></div>
+          <p class="muted small">Choose at least one guest and one enemy. Each wave starts fresh. No energy cost or account rewards.</p>
+        </fieldset>
+      </fieldset>
+    </fieldset>` };
+  }
+
   function stageKey(stage) {
+  if (/^a[1-9]\d*(?:\.[1-9]\d*){3}$/.test(stage))
+    return "2-" + stage.slice(1).split(".").map(n => n.length.toString().padStart(10,"0")+n).join("-");
     // Campaign stages (1-1) first, then character stories (c1-1: hero c001's first) by prefix, hero and chapter.
     const m = String(stage).match(/^([a-z]*)(\d+)-(\d+)$/i);
     if (!m) return "9" + String(stage);
-    return (m[1] ? "1" + m[1].toLowerCase() : "0") + "-" + m[2].padStart(4, "0") + "-" + m[3].padStart(4, "0");
+    return (m[1] ? "1" + m[1].toLowerCase() : "0") + "-" + [m[2],m[3]].map(n=>n.length.toString().padStart(10,"0")+n).join("-");
   }
   // A character story's hero: "c1-1" is hero c001's. Null for a campaign stage.
   const storyHero = (stage) => {
@@ -1559,8 +1607,15 @@
 
   function scenesView() {
     const stages = [...new Set(state.scenes.map((s) => s.stage))].sort((a, b) => (stageKey(a) < stageKey(b) ? -1 : 1));
-    const find = (stage, phase) => state.scenes.find((s) => s.stage === stage && s.phase === phase);
-    const count = (stage, phase) => state.lines.filter((l) => l.stage === stage && l.phase === phase).length;
+    const nextAddress = addressIndex(stages);
+    const byStage = new Map(stages.map(k=>[k,[]])), counts = new Map();
+    for (const scene of state.scenes) byStage.get(scene.stage).push(scene);
+    for (const l of state.lines) {
+      const key = l.stage+"|"+l.phase;
+      counts.set(key,1+(counts.get(key)||0));
+    }
+    const find = (stage, phase) => byStage.get(stage).find(s=>s.phase === phase);
+    const count = (stage, phase) => counts.get(stage+"|"+phase) || 0;
     const cellHTML = (stage, phase) => {
       const s = find(stage, phase);
       return s ? `<a class="btn" href="#/scene/${encodeURIComponent(stage)}/${phase}">Edit · ${count(stage, phase)} line${count(stage, phase) === 1 ? "" : "s"}</a> ${statusChip(s)}`
@@ -1570,14 +1625,15 @@
       <div class="head"><h1>Battle narration</h1><span class="spacer"></span>
         <a class="btn" href="${esc(state.links.sheet)}" target="_blank" rel="noopener">Open Sheet</a>
         <a class="btn" href="#/map">Storymap</a>
+        <a class="btn" data-newstage="${nextAddress('a1.1.1.1',0)}" data-phase="pre" href="#/scene/new/pre">+ Act</a>
         <a class="btn primary" href="#/scene/new">+ New scene</a></div>
       ${state.scenes.length ? `<p class="muted small">${SCENE_STATUS.map(([v, t]) => `${state.scenes.filter((s) => (s.status || "draft") === v).length} ${t.toLowerCase()}`).join(" · ")}. Only approved scenes go to the game.</p>` : ""}
       ${stages.length ? `<div class="panel tablewrap"><table>
         <thead><tr><th>Stage</th><th>Pre-battle</th><th>Battle cues</th><th>Post-battle</th><th>Cast</th></tr></thead>
         <tbody>${stages.map((st) => {
-          const cast = [...new Set(state.scenes.filter((s) => s.stage === st).flatMap((s) => Object.values(s.slots)).filter(Boolean))];
+          const cast = [...new Set(byStage.get(st).flatMap((s) => Object.values(s.slots)).filter(Boolean))];
           const hero = storyHero(st);
-          return `<tr><td><b>${esc(st)}</b>${hero ? ` <span class="small muted">${esc(hero.name)}'s story</span>` : ""}</td><td>${cellHTML(st, "pre")}</td><td>${state.scenes.filter(s=>s.stage===st && !["pre","post"].includes(s.phase)).map(s=>`<div>${esc(phaseTitle(s.phase))} ${cellHTML(st,s.phase)}</div>`).join("")}<a class="btn" href="#/scene/new/cue" data-newstage="${esc(st)}" data-phase="cue">+ Cue</a></td><td>${cellHTML(st, "post")}</td><td class="small muted">${esc(cast.join(", "))}</td></tr>`;
+          return `<tr><td><b>${esc(isAct(st)?addressTitle(st):st)}</b>${isAct(st) ? `<div>${esc(find(st,"pre")?.wave?.title || "")}</div>${[1,2,3].map(d=>`<a class="btn tiny" data-newstage="${nextAddress(st,d)}" data-phase="pre" href="#/scene/new/pre">+ ${addressNames[d]}</a>`).join(" ")}` : ""}${hero ? ` <span class="small muted">${esc(hero.name)}'s story</span>` : ""}</td><td>${cellHTML(st, "pre")}</td><td>${byStage.get(st).filter(s=>!["pre","post"].includes(s.phase)).map(s=>`<div>${esc(phaseTitle(s.phase))} ${cellHTML(st,s.phase)}</div>`).join("")}<a class="btn" href="#/scene/new/cue" data-newstage="${esc(st)}" data-phase="cue">+ Cue</a></td><td>${cellHTML(st, "post")}</td><td class="small muted">${esc(cast.join(", "))}</td></tr>`;
         }).join("")}</tbody></table></div>` :
         `<div class="panel center pad muted">No scenes yet. Add scenes before combat, on turns and skills, or after the result.</div>`}`;
     for (const a of $$("[data-newstage]")) a.onclick = (e) => { e.preventDefault(); pendingStage = a.dataset.newstage; location.hash = `#/scene/new/${a.dataset.phase}`; };
@@ -1591,6 +1647,7 @@
     if (stage && !existing) { location.hash = "#/scenes"; return; }
     const sc = existing || { stage: pendingStage, phase: ["post","cue"].includes(phase) ? phase : "pre", slots: {}, comments: "" };
     pendingStage = "";
+    const form = waveForm(sc);
     const lines = existing ? state.lines.filter((l) => l.stage === stage && l.phase === phase).sort((a, b) => a.n - b.n) : [];
     const rows = Math.max(BLANK_LINES, lines.length);
     const names = state.characters.map((c) => c.name).sort((a, b) => a.localeCompare(b));
@@ -1614,11 +1671,11 @@
       <form class="panel" id="sform" style="max-width:860px">
         <div class="row" style="align-items:flex-end">
           <div class="field"><label for="storykind">Story</label><select id="storykind" title="A campaign stage, or a hero's own story">
-            <option value="campaign">Campaign</option><option value="character"${/^[a-z]/i.test(sc.stage || "") ? " selected" : ""}>Character</option></select></div>
+            <option value="campaign">Campaign</option><option value="acts"${isAct(sc.stage)?" selected":""}>Story acts</option><option value="character"${!isAct(sc.stage) && /^[a-z]/i.test(sc.stage || "") ? " selected" : ""}>Character</option></select></div>
           <div class="field" id="storycharfield" hidden><label for="storychar">Character</label><select id="storychar" title="Fills in the stage's c# for this hero">
             <option value="">Choose…</option>${[...state.characters].sort((a, b) => a.name.localeCompare(b.name))
               .map((c) => `<option value="${idNum(c.id)}"${storyHero(sc.stage) === c ? " selected" : ""}>${esc(c.name)} (c${idNum(c.id)})</option>`).join("")}</select></div>
-          <div class="field" style="width:140px"><label for="stage">Stage</label><input id="stage" required placeholder="1-1" pattern="[A-Za-z]{0,3}\\d{1,3}-\\d{1,3}" title="1-1 for a campaign stage, c1-1 for a character story" value="${esc(sc.stage)}" autocomplete="off"></div>
+          <div class="field" style="width:140px"><label for="stage">Stage</label><input id="stage" required placeholder="1-1" pattern="[A-Za-z]{0,3}\\d+-\\d+" title="1-1 for a campaign stage, c1-1 for a character story" value="${esc(sc.stage)}" autocomplete="off"></div>
           <div class="field"><label>When</label><div class="seg">
             <label><input type="radio" name="phase" value="pre" ${sc.phase === "pre" ? "checked" : ""}>Pre-battle</label>
             <label><input type="radio" name="phase" value="post" ${sc.phase === "post" ? "checked" : ""}>Post-battle</label>
@@ -1627,6 +1684,7 @@
             <option value="">Stage's own</option>${[...LOCATIONS, "none"].map((n) => `<option value="${n}"${(sc.background || "") === n ? " selected" : ""}>${n === "none" ? "None" : n}</option>`).join("")}</select></div>
           <div class="field"><label>Status</label><div class="seg" title="Only approved scenes go to the game">${SCENE_STATUS.map(([v, t]) => `<label><input type="radio" name="status" value="${v}" ${(sc.status || "draft") === v ? "checked" : ""}>${t}</label>`).join("")}</div></div>
         </div>
+        ${form.html}
         <section id="cueFields" hidden>
           <div class="row">
             <label>Trigger <select id="cueKind">
@@ -1720,15 +1778,40 @@
     };
     if (!existing && !sc.stage) $("#stage").focus();
 
+    const actMode = () => $("#storykind").value === "acts";
+    function refreshWave() {
+      const active = actMode(), opening = $("[name=phase]:checked").value === "pre";
+      $("#actFields").hidden = $("#actFields").disabled = !active;
+      $("#entryFields").hidden = $("#entryFields").disabled = !opening;
+      const battle = $("#waveKind").value === "battle";
+      $("#teams").hidden = $("#teams").disabled = !battle;
+      if (active && opening && battle && !$("#formationFields").childElementCount) $("#formationFields").innerHTML = form.teams();
+      $("#stage").closest(".field").hidden = $("#stage").disabled = active;
+      if (active) $("#stage").value = "a" + $$("[data-part]").map(n=>n.value).join(".");
+    }
+    for (const el of $$("[name=phase], #waveKind")) el.addEventListener("change",refreshWave);
+    for (const el of $$("[data-part]")) el.addEventListener("input",refreshWave);
+    function waveValue() {
+      if (!actMode() || selectedPhase()!=="pre") return undefined;
+      const title = $("#waveTitle").value.trim();
+      if ($("#waveKind").value==="dialogue") return { title, battle:false };
+      const team = s => $$('[data-party="'+s+'"]').map(el=>el.value);
+      return {title, battle:true, allies:team("allies"), enemies:team("enemies"),
+        mc:$("#withMC").checked, continueOnLoss:$("#continueLoss").checked,
+        allyLevel:Number($("#allyLevel").value), enemyLevel:Number($("#enemyLevel").value)};
+    }
     // Campaign or Character: a character story's stage is c<hero number>-<chapter>; picking the hero fills in its c#.
     const storyKind = () => {
       const hero = $("#storykind").value === "character";
+      refreshWave();
       $("#storycharfield").hidden = !hero;
       $("#stage").placeholder = hero ? "c1-1" : "1-1";
     };
     storyKind();
     $("#storykind").onchange = () => {
+      if (isAct($("#stage").value)) $("#stage").value = "";
       storyKind();
+      if (actMode()) { $("[data-part]").focus(); return; }
       if ($("#storykind").value === "campaign" && /^[a-z]/i.test($("#stage").value)) { $("#stage").value = ""; $("#storychar").value = ""; }
       ($("#storykind").value === "character" ? $("#storychar") : $("#stage")).focus();
       $("#stage").dispatchEvent(new Event("input"));
@@ -1746,7 +1829,7 @@
     // Typing a c# code picks its hero (and the Character story) the other way round.
     $("#stage").addEventListener("input", () => {
       const v = $("#stage").value.trim();
-      if (!/^[a-z]/i.test(v)) return;
+      if (actMode() || !/^[a-z]/i.test(v)) return;
       if ($("#storykind").value !== "character") { $("#storykind").value = "character"; storyKind(); }
       const hero = storyHero(v);
       if (hero) $("#storychar").value = String(idNum(hero.id));
@@ -1771,7 +1854,7 @@
           const m = name === MC_PLAYER ? mcs.find((x) => (assetsOf(x.id).portrait_idle || {}).sheet) || mcs[0] : mcs.find((x) => x.id === name);
           return m ? { id: m.id, name, element: "" } : state.characters.find((c) => c.name === name) || null;
         },
-        assetsOf, fileURL, phaseLabel: { [selectedPhase()]: phaseTitle(selectedPhase()) }, background: background(),
+        assetsOf, fileURL, phaseLabel: { [selectedPhase()]: phaseTitle(selectedPhase()) }, heading: actMode() ? (waveValue()?.title || addressTitle($("#stage").value)) : "", background: background(),
         onClose: () => { preview = null; box.hidden = true; box.innerHTML = ""; },
       });
       box.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -1791,7 +1874,7 @@
       const btn = e.submitter; btn.disabled = true;
       const body = {
         stage: $("#stage").value.trim().toLowerCase(),
-        phase: selectedPhase(),
+        phase: selectedPhase(), wave: waveValue(),
         slots: Object.fromEntries(SCENE_SLOTS.map((k) => [k, $(`[data-slot="${k}"]`).value])),
         lines: $$(".line").map((r) => ({ speaker: $("[data-speaker]", r).value, text: $("[data-text]", r).value, emoter: $("[data-emoter]", r).value, emote: $("[data-emote]", r).value })),
         comments: $("#comments").value,

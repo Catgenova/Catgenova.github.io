@@ -69,10 +69,12 @@
   const slug = (s) => String(s || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 40) || "x";
   const rid = (p) => p + ":" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const stageKey = (stage) => {
+  if (/^a[1-9]\d*(?:\.[1-9]\d*){3}$/.test(stage))
+    return "2-" + stage.slice(1).split(".").map(n => n.length.toString().padStart(10,"0")+n).join("-");
     // Campaign stages (1-1) first, then character stories (c1-1: hero c001's first) by prefix, hero and chapter.
     const m = String(stage).match(/^([a-z]*)(\d+)-(\d+)$/i);
     if (!m) return "9" + String(stage);
-    return (m[1] ? "1" + m[1].toLowerCase() : "0") + "-" + m[2].padStart(4, "0") + "-" + m[3].padStart(4, "0");
+    return (m[1] ? "1" + m[1].toLowerCase() : "0") + "-" + [m[2],m[3]].map(n=>n.length.toString().padStart(10,"0")+n).join("-");
   };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const short = (email) => String(email || "").split("@")[0];
@@ -136,14 +138,20 @@
     const nodes = new Map();
     const list = [...stages.values()].sort((a, b) => (stageKey(a.stage) < stageKey(b.stage) ? -1 : 1));
     let odd = 0;
+    const rows = new Map();
     for (const s of list) {
       const id = "stage:" + s.stage;
       const it = getItem(id);
+      const story = s.stage.startsWith("a") && s.stage.includes(".");
+      const row = s.stage.split(".").slice(0,2).join(".");
+      if (story && !rows.has(row)) rows.set(row,{y:-(rows.size+2)*GY,count:0});
+      const column = story ? rows.get(row).count++ : 0;
       let x, y;
       if (it && !it.del && Number.isFinite(it.x)) { x = it.x; y = it.y; }
       else {
         const m = s.stage.match(/^(\d+)-(\d+)$/);
         if (m) { x = (Number(m[2]) - 1) * GX; y = (Number(m[1]) - 1) * GY; }
+        else if (story) { x=column*GX; y=rows.get(row).y; }
         else { x = odd++ * GX; y = -GY; }
       }
       const n = { id, kind: "stage", x, y, w: CARD_W, h: CARD_H, shape: "rect", anchor: true, movable: true, s };
@@ -545,7 +553,7 @@
         const s = n.s, pre = s.scenes.pre, post = s.scenes.post;
         const first = (s.lines.pre[0] || Object.values(s.lines).flat()[0]);
         const chip = (ph, sc) => sc ? `<span class="ph on">${ph === "pre" ? "Pre" : "Post"} · ${s.lines[ph].length}</span>` : `<span class="ph">${ph === "pre" ? "Pre" : "Post"} —</span>`;
-        const html = `<div class="st">Stage ${esc(s.stage)}</div><div class="phs">${chip("pre", pre)}${Object.keys(s.scenes).length > Number(!!pre)+Number(!!post) ? `<span class="ph on">Cues</span>` : ""}${chip("post", post)}<span class="cast">${s.cast.size} cast</span></div>
+        const html = `<div class="st">${pre?.wave ? esc(s.stage+" · "+pre.wave.title) : "Stage "+esc(s.stage)}</div><div class="phs">${chip("pre", pre)}${Object.keys(s.scenes).length > Number(!!pre)+Number(!!post) ? `<span class="ph on">Cues</span>` : ""}${chip("post", post)}<span class="cast">${s.cast.size} cast</span></div>
           <div class="first">${first ? `<b>${esc(who(first))}:</b> ${esc(first.text)}` : '<span class="muted">No lines yet</span>'}</div>${badge(counts.get(n.id))}`;
         put(n.id, `sm-card${sel.has(n.id) ? " is-sel" : ""}${dim(n.id)}`, n.x, n.y, n.w, n.h, html, html);
         for (const b of n.bubbles) {
@@ -857,7 +865,7 @@
   function find(q) {
     q = String(q || "").trim();
     if (!q) return;
-    const m = q.match(/^(?:stage\s*)?(\d+-\d+)$/i);
+    const m = q.toLowerCase().match(/^(?:stage\s*)?([a-z]*\d+-\d+|a\d+(?:\.\d+){3})$/);
     if (m && G.nodes.has("stage:" + m[1])) {
       const n = G.nodes.get("stage:" + m[1]);
       sel = new Set([n.id]); showThreads = false; panelDirty = true; centerOn(n, Math.max(view.s, 0.9)); return;
@@ -1335,7 +1343,7 @@
     };
     const links = G.edges.filter((e) => (e.A.node && e.A.node.id === n.id) || (e.B.node && e.B.node.id === n.id));
     return `<div class="ph"><b>Stage ${esc(s.stage)}</b><button class="link" data-close>✕</button></div>
-      ${scene("pre")}${Object.keys(s.scenes).filter(k => !["pre","post"].includes(k)).map(scene).join("")}${scene("post")}
+      ${s.scenes.pre?.wave ? `<div class="sec">${esc(s.scenes.pre.wave.title)} · ${s.scenes.pre.wave.battle ? "Battle" : "Dialogue"}</div>` : ""}${scene("pre")}${Object.keys(s.scenes).filter(k => !["pre","post"].includes(k)).map(scene).join("")}${scene("post")}
       <div class="sec"><b>Links</b>${links.length ? `<ul class="links">${links.map((e) => linkLi(e, n.id)).join("")}</ul>` : '<p class="muted small">Drag from a dot on the card to another stage or a bubble.</p>'}</div>
       <div class="sec"><button data-act="relayout">Put back in its grid spot</button></div>`;
   }

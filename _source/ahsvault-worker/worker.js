@@ -151,7 +151,7 @@ const CHAR_KEYS = ["id", "name", "element", "class", "stars", "sect", "createdBy
 // The columns Sheets made before that had between Sect and Created By (G–K).
 const OLD_SKILL_COLS = ["Skill 1", "Skill 2", "Skill 3", "Positional Passive", "Hero Passive"];
 export const LORE_MAX = 10000;
-export const SCENE_COLS = ["Stage", "Phase", ...SCENE_SLOTS, "Comments", "Submitted By", "Updated", "Background", "Status"];
+export const SCENE_COLS = ["Stage", "Phase", ...SCENE_SLOTS, "Comments", "Submitted By", "Updated", "Background", "Status", "Wave"];
 // A scene's status: draft while it's written, ready for review, approved for the game. Only
 // approved scenes (and their lines) go into the Unity export. Blank (older rows) counts as draft.
 export const SCENE_STATUSES = ["draft", "ready", "approved"];
@@ -762,11 +762,12 @@ async function dropSkillColumns(g) {
 async function readAll(g) {
   await g.setup();
   await dropSkillColumns(g);
-  const [chars, scenes, lines] = await g.sheetsGet(["Characters!A2:J", "Scenes!A2:M", "Lines!A2:G"]);
+  const [chars, scenes, lines] = await g.sheetsGet(["Characters!A2:J", "Scenes!A2:N", "Lines!A2:G"]);
   return {
     characters: chars.filter((r) => r[0]).map(rowToChar),
     scenes: scenes.filter((r) => r[0]).map((r) => ({
       ...readNarrationKey(r),
+      ...(r[13] ? { wave: JSON.parse(String(r[13])) } : {}),
       slots: Object.fromEntries(SCENE_SLOTS.map((s, i) => [s, String(cell(r[2 + i]))])),
       comments: String(cell(r[8])), submittedBy: String(cell(r[9])), updated: String(cell(r[10])), background: String(cell(r[11])),
       status: SCENE_STATUSES.includes(String(cell(r[12]))) ? String(cell(r[12])) : "draft",
@@ -1379,10 +1380,12 @@ async function getFile(g, fileId) {
 }
 
 function stageKey(stage) {
+  if (/^a[1-9]\d*(?:\.[1-9]\d*){3}$/.test(stage))
+    return "2-" + stage.slice(1).split(".").map(n => n.length.toString().padStart(10,"0")+n).join("-");
   // Campaign stages (1-1) first, then character stories (c1-1: hero c001's first) by prefix, hero and chapter.
   const m = String(stage).match(/^([a-z]*)(\d+)-(\d+)$/i);
   if (!m) return "9" + String(stage);
-  return (m[1] ? "1" + m[1].toLowerCase() : "0") + "-" + m[2].padStart(4, "0") + "-" + m[3].padStart(4, "0");
+  return (m[1] ? "1" + m[1].toLowerCase() : "0") + "-" + [m[2],m[3]].map(n=>n.length.toString().padStart(10,"0")+n).join("-");
 }
 
 function sortNarration(scenes, lines) {
@@ -1392,25 +1395,61 @@ function sortNarration(scenes, lines) {
 }
 
 async function writeNarration(g, scenes, lines, before) {
+  await roomForStory(g,scenes.length,lines.length);
   sortNarration(scenes, lines);
-  const sceneRows = scenes.map((s) => [...narrationKey(s.stage, s.phase), ...SCENE_SLOTS.map((k) => s.slots[k] || ""), s.comments, s.submittedBy, s.updated, s.background || "", s.status || "draft"]);
+  const sceneRows = scenes.map((s) => [...narrationKey(s.stage, s.phase), ...SCENE_SLOTS.map((k) => s.slots[k] || ""), s.comments, s.submittedBy, s.updated, s.background || "", s.status || "draft", s.wave ? JSON.stringify(s.wave) : ""]);
   const lineRows = lines.map((l) => [...narrationKey(l.stage, l.phase), l.n, l.speaker, l.text, l.emoter || "", l.emote || ""]);
   // Clear only the rows that are going away, then write everything in one go.
   const clear = [];
-  if (before.scenes.length > scenes.length) clear.push(`Scenes!A${scenes.length + 2}:M${before.scenes.length + 1}`);
+  if (before.scenes.length > scenes.length) clear.push(`Scenes!A${scenes.length + 2}:N${before.scenes.length + 1}`);
   if (before.lines.length > lines.length) clear.push(`Lines!A${lines.length + 2}:G${before.lines.length + 1}`);
   if (clear.length) await g.sheetsClear(clear);
   // Sheets made before Emoter, Emote and Background existed get their headers the first time narration is written.
-  const data = [{ range: "Lines!F1:G1", values: [["Emoter", "Emote"]] }, { range: "Scenes!L1:M1", values: [["Background", "Status"]] }];
-  if (sceneRows.length) data.push({ range: `Scenes!A2:M${sceneRows.length + 1}`, values: sceneRows });
+  const data = [{ range: "Lines!F1:G1", values: [["Emoter", "Emote"]] }, { range: "Scenes!L1:N1", values: [["Background", "Status", "Wave"]] }];
+  if (sceneRows.length) data.push({ range: `Scenes!A2:N${sceneRows.length + 1}`, values: sceneRows });
   if (lineRows.length) data.push({ range: `Lines!A2:G${lineRows.length + 1}`, values: lineRows });
   await g.sheetsUpdate(data);
+}
+
+const actStage = /^a[1-9]\d*(?:\.[1-9]\d*){3}$/;
+function cleanWave(wave, characters) {
+  const title = String(wave?.title || "").trim();
+  if (!title || title.length > 80) throw new HttpError(400,"A story entry needs a title of up to 80 characters.");
+  if (!wave.battle) return { title, battle: false };
+  const ids = new Set(characters.map(c=>c.id));
+  const side = list => {
+    if (!Array.isArray(list) || !list.some(Boolean) || list.length > 7 || list.some(id=>id !== "" && !ids.has(id)))
+      throw new HttpError(400,"Choose one to seven valid fighters on each side.");
+    return list;
+  };
+  const level = n => {
+    if (!Number.isInteger(n) || n<1 || n>100) throw new HttpError(400,"Formation levels must be from 1 to 100.");
+    return n;
+  };
+  return { title, battle:true, mc:wave.mc === true, continueOnLoss:wave.continueOnLoss === true,
+    allyLevel:level(wave.allyLevel), enemyLevel:level(wave.enemyLevel),
+    allies:side(wave.allies), enemies:side(wave.enemies) };
+}
+
+// Sheets created with the default grid need more rows as the story grows.
+async function roomForStory(g, scenes, lines) {
+  if (Math.max(scenes,lines) < 1000) return;
+  const url = SHEETS + "/" + g.cfg.sheetId;
+  const info = await g.call(url + "?fields=sheets.properties");
+  const requests = [];
+  for (const {properties:p} of info.sheets) {
+    const rows = p.title === "Scenes" ? scenes : p.title === "Lines" ? lines : 0;
+    const count = p.gridProperties?.rowCount;
+    if (rows && count && rows >= count)
+      requests.push({appendDimension:{sheetId:p.sheetId,dimension:"ROWS",length:rows+101-count}});
+  }
+  if (requests.length) await g.call(url + ":batchUpdate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({requests})});
 }
 
 function cleanStage(stage) {
   // A campaign stage (1-1), or a story with a letter prefix: c1-1 is hero c001's first chapter.
   const s = String(stage || "").trim().toLowerCase();
-  if (!/^[a-z]{0,3}\d{1,3}-\d{1,3}$/.test(s)) throw new HttpError(400, "stage looks like 1-1 or 3-2, or c1-1 for a character story");
+  if (!actStage.test(s) && !/^[a-z]{0,3}\d+-\d+$/.test(s)) throw new HttpError(400, "stage looks like 1-1 or 3-2, or c1-1 for a character story");
   return s;
 }
 
@@ -1427,6 +1466,7 @@ async function saveScene(g, input, user) {
     background: BACKGROUNDS.includes(str(input.background, 20)) ? str(input.background, 20) : "",
     status: SCENE_STATUSES.includes(str(input.status, 10)) ? str(input.status, 10) : "draft",
   };
+  if (actStage.test(stage) && phase === "pre") scene.wave = cleanWave(input.wave, data.characters);
   const newLines = (Array.isArray(input.lines) ? input.lines : [])
     .map((l) => {
       const emote = EMOTES.includes(str(l && l.emote, 10)) ? str(l && l.emote, 10) : "";
@@ -1435,12 +1475,17 @@ async function saveScene(g, input, user) {
     .filter((l) => l.text || l.speaker)
     .slice(0, MAX_LINES)
     .map((l, i) => ({ stage, phase, n: i + 1, ...l }));
+  if (scene.wave && !scene.wave.battle && !newLines.some(l=>l.text)) throw new HttpError(400,"Add dialogue to this story entry.");
+  if (actStage.test(stage) && phase !== "pre" && !data.scenes.some(s=>s.stage===stage && s.wave))
+    throw new HttpError(400,"Save the story entry before adding its cues.");
   // A stage renamed in the form arrives with `was` so the old copy is replaced.
   const was = input.was && input.was.stage ? { stage: String(input.was.stage), phase: String(input.was.phase) } : null;
   const same = (o, k) => o.stage === k.stage && o.phase === k.phase;
   if ((!was || !same(was, scene)) && data.scenes.some((s) => same(s, scene))) {
     throw new HttpError(409, `${stage} ${phase === "pre" ? "pre-battle" : phase === "post" ? "post-battle" : phase} already exists: open it from the list to edit it`);
   }
+  if (was && actStage.test(was.stage) && was.phase === "pre" && !same(was,scene) && data.scenes.some(s=>s.stage===was.stage && s.phase!=="pre"))
+    throw new HttpError(409,"Move the associated cues before moving this entry.");
   const drop = (o) => same(o, scene) || (was && same(o, was));
   const scenes = data.scenes.filter((s) => !drop(s)).concat([scene]);
   const lines = data.lines.filter((l) => !drop(l)).concat(newLines);
@@ -1456,6 +1501,8 @@ async function saveScene(g, input, user) {
 
 async function deleteScene(g, stage, phase) {
   const data = await readAll(g);
+  if (actStage.test(stage) && phase === "pre" && data.scenes.some(s=>s.stage===stage && s.phase!=="pre"))
+    throw new HttpError(409,"Remove this entry’s cues before deleting it.");
   const keep = (o) => !(o.stage === stage && o.phase === phase);
   await writeNarration(g, data.scenes.filter(keep), data.lines.filter(keep), data);
   const n = data.lines.filter((l) => !keep(l)).length;
@@ -2108,7 +2155,8 @@ async function exportRoute(request, env, path) {
 }
 
 function approvedNarration(data) {
-  const scenes = data.scenes.filter((s) => s.status === "approved");
+  const playable = new Set(data.scenes.filter(s=>s.wave && s.status==="approved").map(s=>s.stage));
+  const scenes = data.scenes.filter(s => s.status === "approved" && (!actStage.test(s.stage) || playable.has(s.stage)));
   const ok = new Set(scenes.map((s) => s.stage + "|" + s.phase));
   return { scenes, lines: data.lines.filter((l) => ok.has(l.stage + "|" + l.phase)) };
 }

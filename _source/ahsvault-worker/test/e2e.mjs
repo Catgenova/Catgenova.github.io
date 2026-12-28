@@ -618,6 +618,42 @@ await step("battle cue save, preview and reopen", async () => {
   assert.equal(await page.inputValue("#cueSkill"), "s3");
 });
 
+await step("new acts, waves and independent skill cues", async () => {
+  await page.goto("http://localhost:8080/ahsvault/#/scenes");
+  await page.click("text=+ Act");
+  await page.waitForSelector("#waveTitle");
+  await page.fill("[data-part='0']", "12345");
+  await page.fill("[data-part='3']", "10001");
+  await page.fill("#waveTitle", "Distant crossing");
+  await page.selectOption("#waveKind", "battle");
+  await page.selectOption("[data-party=allies] >> nth=1","c001");
+  await page.selectOption("[data-party=enemies] >> nth=3","c002");
+  await page.check("#continueLoss");
+  await page.click("button:has-text('Save to Sheet')");
+  await page.waitForSelector("h1:has-text('a12345.1.1.10001')");
+  assert.equal(await page.inputValue("#waveTitle"), "Distant crossing");
+  assert.equal(await page.inputValue("[data-party=allies] >> nth=1"), "c001");
+  assert.ok(await page.isChecked("#continueLoss"));
+  await page.goto("http://localhost:8080/ahsvault/#/scenes");
+  await page.click("text=+ Wave");
+  await page.waitForSelector("#waveTitle");
+  assert.equal(await page.inputValue("[data-part='3']"), "10002");
+  await page.fill("#waveTitle","Afterwards");
+  await page.selectOption("[data-slot=L1]","MC");
+  await page.locator("[data-speaker]").first().selectOption("MC");
+  await page.locator("[data-text]").first().fill("Clear.");
+  await page.click("button:has-text('Save to Sheet')");
+  await page.waitForSelector("h1:has-text('a12345.1.1.10002')");
+  await page.goto("http://localhost:8080/ahsvault/#/scenes");
+  await page.click("[data-phase=cue][data-newstage='a12345.1.1.10001']");
+  await page.waitForSelector("#cueKind");
+  await page.selectOption("[data-slot=L1]","MC");
+  await page.locator("[data-speaker]").first().selectOption("MC");
+  await page.locator("[data-text]").first().fill("Ready.");
+  await page.click("button:has-text('Save to Sheet')");
+  await page.waitForSelector("h1:has-text('a12345.1.1.10001 · Turn 1')");
+});
+
 await step("character list", async () => {
   await page.goto("http://localhost:8080/ahsvault/#/");
   await page.waitForSelector(".tile:has-text('Tigris Rex')");

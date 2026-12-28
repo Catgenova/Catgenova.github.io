@@ -248,7 +248,7 @@
       glow.addColorStop(0, "rgba(240,200,120,0.18)"); glow.addColorStop(1, "rgba(240,200,120,0)");
       ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
       ctx.fillStyle = GOLD; ctx.font = "bold 22px Georgia, serif"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
-      ctx.fillText(`Stage ${scene.stage || "?"} · ${h.phaseLabel[scene.phase] || ""}`, W / 2, 36);
+      ctx.fillText(h.heading || `Stage ${scene.stage || "?"} · ${h.phaseLabel[scene.phase] || ""}`, W / 2, 36, W - 160);
 
       const l = lines[index];
       const speak = l ? new Set(slotsOf(l.speaker)) : new Set();
