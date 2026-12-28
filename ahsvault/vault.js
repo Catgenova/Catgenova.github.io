@@ -62,7 +62,10 @@
   const lenText = (n) => (n >= MAX_LINE * 0.75 ? `${n}/${MAX_LINE}` : "");
   // The battle environments, as the web game (same site) serves them; chapter n is fought in location n-1.
   const LOCATIONS = ["Clearing", "Canyon", "Bonefield", "Meadow", "Valley", "Savanna", "Glade", "Snowfield", "Volcano"];
-  const locationURL = (name) => `/ahsummoners/assets/battle_bg_${name.toLowerCase()}.png`;
+  // Unreleased paintings stay in this authenticated tab. Never request them from the public game.
+  const localMaps = new Map();
+  const privateMaps = ["Cliff","Coliseum","WetStairs","Sluice"];
+  const locationURL = (name) => privateMaps.includes(name) ? localMaps.get(name) || null : `/ahsummoners/assets/battle_bg_${name.toLowerCase()}.png`;
   const stageLocation = (stage) => (isAct(stage) && state.scenes.find(s=>s.stage===stage && s.wave)?.background) || LOCATIONS[(Math.max(1, parseInt(stage, 10) || 1) - 1) % LOCATIONS.length];
   const BLANK_LINES = 15;
   const SESSION_KEY = "ahsvault.session";
@@ -1627,6 +1630,7 @@
       <div class="head"><h1>Battle narration</h1><span class="spacer"></span>
         <a class="btn" href="${esc(state.links.sheet)}" target="_blank" rel="noopener">Open Sheet</a>
         <a class="btn" href="#/map">Storymap</a>
+        <label class="btn" title="Choose the private PNG backgrounds for previews in this tab only">Preview maps<input hidden id="storyMaps" type="file" accept="image/png" multiple></label>
         <label class="btn">Import story<input hidden id="storyFile" type="file" accept=".json"></label>
         <a class="btn" data-newstage="${nextAddress('a1.1.1.1',0)}" data-phase="pre" href="#/scene/new/pre">+ Act</a>
         <a class="btn primary" href="#/scene/new">+ New scene</a></div>
@@ -1639,6 +1643,19 @@
           return `<tr><td><b>${esc(isAct(st)?addressTitle(st):st)}</b>${isAct(st) ? `<div>${esc(find(st,"pre")?.wave?.title || "")}</div>${[1,2,3].map(d=>`<a class="btn tiny" data-newstage="${nextAddress(st,d)}" data-phase="pre" href="#/scene/new/pre">+ ${addressNames[d]}</a>`).join(" ")}` : ""}${hero ? ` <span class="small muted">${esc(hero.name)}'s story</span>` : ""}</td><td>${cellHTML(st, "pre")}</td><td>${byStage.get(st).filter(s=>!["pre","post"].includes(s.phase)).map(s=>`<div>${esc(phaseTitle(s.phase))} ${cellHTML(st,s.phase)}</div>`).join("")}<a class="btn" href="#/scene/new/cue" data-newstage="${esc(st)}" data-phase="cue">+ Cue</a></td><td>${cellHTML(st, "post")}</td><td class="small muted">${esc(cast.join(", "))}</td></tr>`;
         }).join("")}</tbody></table></div>` :
         `<div class="panel center pad muted">No scenes yet. Add scenes before combat, on turns and skills, or after the result.</div>`}`;
+    $("#storyMaps").onchange = e => {
+      let selected = 0;
+      for (const file of e.target.files) {
+        const key = file.name.toLowerCase().replace(/^battle_bg_/, "");
+        const name = privateMaps.find(n => n.toLowerCase() + ".png" === key);
+        if (!name || file.type !== "image/png") continue;
+        if (localMaps.has(name)) URL.revokeObjectURL(localMaps.get(name));
+        localMaps.set(name, URL.createObjectURL(file));
+        selected++;
+      }
+      e.target.value = "";
+      toast(selected ? selected + " private maps ready in this tab" : "Choose PNGs named " + privateMaps.join(", "), !selected);
+    };
     $("#storyFile").onchange = async e => {
       const file=e.target.files[0]; if(!file) return;
       try {
@@ -1695,7 +1712,7 @@
             <label><input type="radio" name="phase" value="post" ${sc.phase === "post" ? "checked" : ""}>Post-battle</label>
             <label><input type="radio" name="phase" value="cue" ${!["pre","post"].includes(sc.phase) ? "checked" : ""}>Battle cue</label></div></div>
           <div class="field"><label for="bgsel">Background</label><select id="bgsel" title="The environment the scene plays over">
-            <option value="">Stage's own</option>${[...LOCATIONS, "Cliff", "Coliseum", "WetStairs", "Sluice", "none"].map((n) => `<option value="${n}"${(sc.background || "") === n ? " selected" : ""}>${n === "none" ? "None" : n}</option>`).join("")}</select></div>
+            <option value="">Stage's own</option>${[...LOCATIONS, ...privateMaps, "none"].map((n) => `<option value="${n}"${(sc.background || "") === n ? " selected" : ""}>${n === "none" ? "None" : n}</option>`).join("")}</select></div>
           <div class="field"><label>Status</label><div class="seg" title="Only approved scenes go to the game">${SCENE_STATUS.map(([v, t]) => `<label><input type="radio" name="status" value="${v}" ${(sc.status || "draft") === v ? "checked" : ""}>${t}</label>`).join("")}</div></div>
         </div>
         ${form.html}
@@ -1861,6 +1878,7 @@
       const box = $("#scenepreview");
       if (preview) preview.stop();
       box.hidden = false;
+      if (privateMaps.includes($("#bgsel").value) && !background()) toast("Load private PNGs with Preview maps on Narration to see this background.");
       preview = ScenePreview.mount(box, current(), {
         // The player previews as the first portrait with a bust (the game shows each player's own).
         character: (name) => {
