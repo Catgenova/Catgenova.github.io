@@ -228,3 +228,9 @@ const st4 = (await call("GET", "/api/state", { token })).body;
 assert.deepEqual(st4.mc.map((m) => m.id), ["m-002"]); assert.ok(!st4.assets.some((a) => a.char === "m-001"));
 assert.equal((await call("POST", "/api/mc", { token, body: {} })).body.mc.id, "m-003", "codes are not reused while a later one stands");
 console.log("all passed");
+
+const bulk = records => call("PUT","/api/scenes",{token,body:{records}});
+const entry = {stage:"a50.2.1.1",phase:"pre",status:"approved",wave:{...wave,owned:true,boss:"rat_king",allies:[],enemies:[]},lines:[],background:"Sluice"};
+assert.equal((await bulk([entry,entry])).status,409);
+assert.equal((await bulk([entry])).status,200);
+assert.equal((await bulk([entry])).status,409);

@@ -1582,6 +1582,8 @@
         <div class="row"><label>Title <input id="waveTitle" maxlength="80" required value="${esc(w.title||"")}" placeholder="Name this entry"></label>
         <label>Entry <select id="waveKind"><option value="dialogue">Dialogue only</option><option value="battle" ${w.battle?"selected":""}>Playable wave</option></select></label></div>
         <fieldset id="teams" style="border:0;padding:0;margin-top:12px">
+          <label><input type="checkbox" id="waveOwned" ${w.owned?"checked":""}> Use player formation and equipment</label>
+          <label><input type="checkbox" id="waveBoss" ${w.boss?"checked":""}> Rat King instead of enemy slots</label>
           <label><input type="checkbox" id="withMC" ${w.mc!==false?"checked":""}> Include MC behind the company</label>
           <label><input type="checkbox" id="continueLoss" ${w.continueOnLoss?"checked":""}> Continue the story after defeat</label>
           <div id="formationFields" class="row" style="align-items:flex-start"></div>
@@ -1625,6 +1627,7 @@
       <div class="head"><h1>Battle narration</h1><span class="spacer"></span>
         <a class="btn" href="${esc(state.links.sheet)}" target="_blank" rel="noopener">Open Sheet</a>
         <a class="btn" href="#/map">Storymap</a>
+        <label class="btn">Import story<input hidden id="storyFile" type="file" accept=".json"></label>
         <a class="btn" data-newstage="${nextAddress('a1.1.1.1',0)}" data-phase="pre" href="#/scene/new/pre">+ Act</a>
         <a class="btn primary" href="#/scene/new">+ New scene</a></div>
       ${state.scenes.length ? `<p class="muted small">${SCENE_STATUS.map(([v, t]) => `${state.scenes.filter((s) => (s.status || "draft") === v).length} ${t.toLowerCase()}`).join(" · ")}. Only approved scenes go to the game.</p>` : ""}
@@ -1636,6 +1639,17 @@
           return `<tr><td><b>${esc(isAct(st)?addressTitle(st):st)}</b>${isAct(st) ? `<div>${esc(find(st,"pre")?.wave?.title || "")}</div>${[1,2,3].map(d=>`<a class="btn tiny" data-newstage="${nextAddress(st,d)}" data-phase="pre" href="#/scene/new/pre">+ ${addressNames[d]}</a>`).join(" ")}` : ""}${hero ? ` <span class="small muted">${esc(hero.name)}'s story</span>` : ""}</td><td>${cellHTML(st, "pre")}</td><td>${byStage.get(st).filter(s=>!["pre","post"].includes(s.phase)).map(s=>`<div>${esc(phaseTitle(s.phase))} ${cellHTML(st,s.phase)}</div>`).join("")}<a class="btn" href="#/scene/new/cue" data-newstage="${esc(st)}" data-phase="cue">+ Cue</a></td><td>${cellHTML(st, "post")}</td><td class="small muted">${esc(cast.join(", "))}</td></tr>`;
         }).join("")}</tbody></table></div>` :
         `<div class="panel center pad muted">No scenes yet. Add scenes before combat, on turns and skills, or after the result.</div>`}`;
+    $("#storyFile").onchange = async e => {
+      const file=e.target.files[0]; if(!file) return;
+      try {
+        const {records}=JSON.parse(await file.text());
+        if(!records?.length) throw Error("No narration records.");
+        if(!confirm("Add "+records.length+" new entries including "+records.filter(r=>r.status==="approved").length+" approved? Existing entries cannot be overwritten.")) return;
+        const result=await api("/api/scenes",{method:"PUT",json:{records}});
+        await load(true); route(); toast(result.count+" entries imported");
+      } catch(err) { toast(err.message,true); }
+      finally { e.target.value=""; }
+    };
     for (const a of $$("[data-newstage]")) a.onclick = (e) => { e.preventDefault(); pendingStage = a.dataset.newstage; location.hash = `#/scene/new/${a.dataset.phase}`; };
   }
 
@@ -1681,7 +1695,7 @@
             <label><input type="radio" name="phase" value="post" ${sc.phase === "post" ? "checked" : ""}>Post-battle</label>
             <label><input type="radio" name="phase" value="cue" ${!["pre","post"].includes(sc.phase) ? "checked" : ""}>Battle cue</label></div></div>
           <div class="field"><label for="bgsel">Background</label><select id="bgsel" title="The environment the scene plays over">
-            <option value="">Stage's own</option>${[...LOCATIONS, "none"].map((n) => `<option value="${n}"${(sc.background || "") === n ? " selected" : ""}>${n === "none" ? "None" : n}</option>`).join("")}</select></div>
+            <option value="">Stage's own</option>${[...LOCATIONS, "Cliff", "Coliseum", "WetStairs", "Sluice", "none"].map((n) => `<option value="${n}"${(sc.background || "") === n ? " selected" : ""}>${n === "none" ? "None" : n}</option>`).join("")}</select></div>
           <div class="field"><label>Status</label><div class="seg" title="Only approved scenes go to the game">${SCENE_STATUS.map(([v, t]) => `<label><input type="radio" name="status" value="${v}" ${(sc.status || "draft") === v ? "checked" : ""}>${t}</label>`).join("")}</div></div>
         </div>
         ${form.html}
@@ -1796,7 +1810,7 @@
       const title = $("#waveTitle").value.trim();
       if ($("#waveKind").value==="dialogue") return { title, battle:false };
       const team = s => $$('[data-party="'+s+'"]').map(el=>el.value);
-      return {title, battle:true, allies:team("allies"), enemies:team("enemies"),
+      return {title, battle:true, owned:$("#waveOwned").checked, boss:$("#waveBoss").checked?"rat_king":"", allies:team("allies"), enemies:team("enemies"),
         mc:$("#withMC").checked, continueOnLoss:$("#continueLoss").checked,
         allyLevel:Number($("#allyLevel").value), enemyLevel:Number($("#enemyLevel").value)};
     }

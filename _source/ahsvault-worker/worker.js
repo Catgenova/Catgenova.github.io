@@ -156,7 +156,7 @@ export const SCENE_COLS = ["Stage", "Phase", ...SCENE_SLOTS, "Comments", "Submit
 // approved scenes (and their lines) go into the Unity export. Blank (older rows) counts as draft.
 export const SCENE_STATUSES = ["draft", "ready", "approved"];
 // A scene's background: blank for its stage's own environment, one of the battle environments, or "none".
-export const BACKGROUNDS = ["Clearing", "Canyon", "Bonefield", "Meadow", "Valley", "Savanna", "Glade", "Snowfield", "Volcano", "none"];
+export const BACKGROUNDS = ["Clearing", "Canyon", "Bonefield", "Meadow", "Valley", "Savanna", "Glade", "Snowfield", "Volcano", "Cliff", "Coliseum", "WetStairs", "Sluice", "none"];
 export const LINE_COLS = ["Stage", "Phase", "#", "Speaker", "Text", "Emoter", "Emote"];
 // Speaker and Emoter hold a character's name, or a group: LALL (the left slots), RALL (the right), ALL (everyone).
 // Emote is what the emoter's face does during the line: laugh, react or mad (blank: nothing).
@@ -277,7 +277,8 @@ async function route(request, env, url) {
   }
   if (parts[0] === "files" && parts.length === 2 && method === "GET") return getFile(g, parts[1]);
   if (parts[0] === "scenes" && parts.length === 1 && method === "PUT") {
-    return json(await saveScene(g, await request.json(), user));
+    const input = await request.json();
+    return json(input?.records ? await importStory(g,input,user) : await saveScene(g, input, user));
   }
   if (parts[0] === "scenes" && parts.length === 3 && method === "DELETE") {
     return json(await deleteScene(g, parts[1], parts[2]));
@@ -1426,9 +1427,15 @@ function cleanWave(wave, characters) {
     if (!Number.isInteger(n) || n<1 || n>100) throw new HttpError(400,"Formation levels must be from 1 to 100.");
     return n;
   };
-  return { title, battle:true, mc:wave.mc === true, continueOnLoss:wave.continueOnLoss === true,
+  const opts = {};
+  if (wave.owned) opts.owned = true;
+  if (wave.boss) {
+    if (wave.boss !== "rat_king" || !opts.owned) throw new HttpError(400,"Choose the Rat King with a player team.");
+    opts.boss = wave.boss;
+  }
+  return { ...opts, title, battle:true, mc:wave.mc === true, continueOnLoss:wave.continueOnLoss === true,
     allyLevel:level(wave.allyLevel), enemyLevel:level(wave.enemyLevel),
-    allies:side(wave.allies), enemies:side(wave.enemies) };
+    allies:opts.owned ? [] : side(wave.allies), enemies:opts.boss ? [] : side(wave.enemies) };
 }
 
 // Sheets created with the default grid need more rows as the story grows.
@@ -1453,11 +1460,26 @@ function cleanStage(stage) {
   return s;
 }
 
-async function saveScene(g, input, user) {
+async function importStory(g, body, user) {
+  if (!Array.isArray(body?.records) || !body.records.length) throw new HttpError(400,"Select a story package.");
+  const original = await readAll(g);
+  const batch = { ...original };
+  for (const record of body.records) {
+    if (!actStage.test(record?.stage) || record.was || !Array.isArray(record.lines) || record.lines.length > MAX_LINES ||
+        record.lines.some(l=>typeof l.text !== "string" || l.text.length>2000 || !l.text.trim()))
+      throw new HttpError(400,"Invalid story package.");
+    await saveScene(g,record,user,batch);
+  }
+  await writeNarration(g,batch.scenes,batch.lines,original);
+  await logChange(g,{area:"Narration",action:"imported",target:body.records[0].stage,summary:body.records.length+" new narration records",link:"#/scenes"});
+  return { count: body.records.length };
+}
+
+async function saveScene(g, input, user, batch = null) {
   const stage = cleanStage(input.stage);
   const phase = String(input.phase || "");
   if (!validPhase(phase)) throw new HttpError(400, "Choose a battle phase, a turn from 1 to 9999, or a valid skill cue.");
-  const data = await readAll(g);
+  const data = batch || await readAll(g);
   const str = (v, max) => String(v === undefined || v === null ? "" : v).trim().slice(0, max);
   const scene = {
     stage, phase,
@@ -1489,6 +1511,7 @@ async function saveScene(g, input, user) {
   const drop = (o) => same(o, scene) || (was && same(o, was));
   const scenes = data.scenes.filter((s) => !drop(s)).concat([scene]);
   const lines = data.lines.filter((l) => !drop(l)).concat(newLines);
+  if (batch) { batch.scenes=scenes; batch.lines=lines; return; }
   await writeNarration(g, scenes, lines, data);
   const label = (s) => `stage ${s.stage} ${s.phase === "pre" ? "pre-battle" : s.phase === "post" ? "post-battle" : s.phase}`;
   const isNew = !data.scenes.some((s) => same(s, was || scene));
