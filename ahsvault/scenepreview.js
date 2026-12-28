@@ -314,6 +314,7 @@
         // Auto-play: a beat to read it, longer for long lines.
         if (autoBox.checked && now - doneAt > 900 + Math.min(2200, lines[index].text.length * 22)) begin(index + 1);
       }
+      canvas.dataset.typing = String(typing());
       count.textContent = lines.length ? `Line ${Math.min(index + 1, lines.length)} of ${lines.length}${cut && index < lines.length ? " · cut off" : ""}` : "";
       draw(now);
       raf = requestAnimationFrame(tick);

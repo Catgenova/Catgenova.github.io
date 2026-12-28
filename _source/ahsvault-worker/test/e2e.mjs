@@ -463,9 +463,9 @@ await step("lines said by a side or everyone, with emotes, and the preview plays
   await page.waitForFunction(() => document.querySelector(".sp-count").textContent === "Line 1 of 4");
   assert.equal(await page.inputValue("[data-size]"), "1"); // Normal text until changed, as in the game
   // Once the line has typed out, a click goes on.
-  await page.waitForTimeout(1200);
+  await page.waitForSelector('.sp-canvas[data-typing="false"]');
   await page.click(".sp-canvas");
-  assert.equal(await page.textContent(".sp-count"), "Line 2 of 4");
+  await page.waitForFunction(() => document.querySelector(".sp-count").textContent === "Line 2 of 4");
   await page.waitForTimeout(400);
   await shot("06b-scene-preview");
   // The canvas drew something (not a blank frame).

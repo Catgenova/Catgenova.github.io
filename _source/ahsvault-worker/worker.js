@@ -1417,7 +1417,7 @@ function cleanStage(stage) {
 async function saveScene(g, input, user) {
   const stage = cleanStage(input.stage);
   const phase = String(input.phase || "");
-  if (!validPhase(phase)) throw new HttpError(400, "Invalid battle cue");
+  if (!validPhase(phase)) throw new HttpError(400, "Choose a battle phase, a turn from 1 to 9999, or a valid skill cue.");
   const data = await readAll(g);
   const str = (v, max) => String(v === undefined || v === null ? "" : v).trim().slice(0, max);
   const scene = {
