@@ -281,6 +281,17 @@ async function route(request, env, url) {
   if (parts[0] === "attributes" && parts.length === 1 && method === "GET") return json(await listAttributes(g));
   if (parts[0] === "attributes" && parts.length === 1 && method === "POST") return json(await proposeAttribute(g, await request.json(), user), 201);
   if (parts[0] === "attributes" && parts.length === 2 && method === "PUT") return json(await updateAttribute(g, parts[1], await request.json(), user));
+  if (parts[0] === "relationships" && parts.length === 1 && method === "GET") {
+    const { sheetId } = await g.setup();
+    const info = await g.call(`${SHEETS}/${sheetId}?fields=sheets.properties.title`);
+    if (!info.sheets.some(s => s.properties.title === "Lore Relationships")) return json({ relationships: [] });
+    // Only the fields the private map needs. No character drafts or perspective notes.
+    const [rows] = await g.sheetsGet(["'Lore Relationships'!A2:H"]);
+    const relationships = rows.filter(([id, form, title, a, , , , b]) =>
+      /^R[0-9]+$/.test(id) && form && title && a && b && a !== b
+    ).map(([id, form, title, a, , , , b]) => ({ id, form, title, a, b }));
+    return json({ relationships });
+  }
   if (parts[0] === "canon" && parts.length === 1 && method === "GET") return json(await listCanon(g));
   if (parts[0] === "canon" && parts.length === 1 && method === "POST") return json(await addCanon(g, await request.json(), user), 201);
   if (parts[0] === "canon" && parts.length === 2 && method === "PUT") return json(await updateCanon(g, parts[1], await request.json(), user));

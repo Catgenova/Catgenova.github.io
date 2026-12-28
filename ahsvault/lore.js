@@ -127,6 +127,21 @@
     return { ties, by };
   }
 
+  // Keep biography direction and citations. Only explicit pairs in a scene count.
+  function mapTies(heroes, relationships) {
+    const ids = new Set(heroes.map(h => h.id));
+    const pairs = new Map(heroTies(heroes).ties.map(t => [t.a + "|" + t.b, { ...t, scenes: [] }]));
+    for (const { id, form, title, a, b } of relationships) {
+      if (!ids.has(a) || !ids.has(b) || a === b) continue;
+      const [left, right] = [a, b].sort(), key = left + "|" + right;
+      const pair = pairs.get(key) || { a: left, b: right, mutual: false, says: [], scenes: [] };
+      const direct = form === "Local scene" || form === "Earlier event";
+      if (!pair.scenes.some(x => x.id === id)) pair.scenes.push({ id, form, title, direct });
+      pairs.set(key, pair);
+    }
+    return [...pairs.values()];
+  }
+
   /** Everything written that the Lore tab reads: [{ kind, id, title, link, text }]. */
   function sourcesOf({ characters, sects, storymap, lines }) {
     const out = [];
@@ -261,7 +276,7 @@
     return { centre, events, threads, unplaced };
   }
 
-  const api = { bare, list, matcher, scan, sentences, commonWords, distance, heroTies, sourcesOf, report, when, whenText, timeX, timeline };
+  const api = { bare, list, matcher, scan, sentences, commonWords, distance, heroTies, mapTies, sourcesOf, report, when, whenText, timeX, timeline };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Lore = api;
 })(typeof window !== "undefined" ? window : globalThis);

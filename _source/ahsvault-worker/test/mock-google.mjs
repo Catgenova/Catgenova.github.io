@@ -68,7 +68,7 @@ export function createMockGoogle({ clientId }) {
     const [tab, a1] = decodeURIComponent(r).split("!");
     const m = a1.match(/^([A-Z]+)(\d*)(?::([A-Z]+)(\d*))?$/);
     const col = (s) => [...s].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
-    return { tab, c0: col(m[1]), r0: m[2] ? +m[2] - 1 : 0, c1: m[3] ? col(m[3]) : col(m[1]), r1: m[4] ? +m[4] - 1 : Infinity };
+    return { tab: tab.replace(/^'(.*)'$/, "$1"), c0: col(m[1]), r0: m[2] ? +m[2] - 1 : 0, c1: m[3] ? col(m[3]) : col(m[1]), r1: m[4] ? +m[4] - 1 : Infinity };
   }
 
   function tabOf(sid, title) {

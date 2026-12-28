@@ -304,6 +304,32 @@ await step("the Mindmap's Lore box joins the heroes whose lore names one another
   assert.equal(await pg.$eval("#sgside", (e) => e.hidden), true);
 });
 
+await step("the Mindmap merges scene pairs and separates planned encounters", async () => {
+  const sheet = [...google.sheets.values()][0];
+  sheet.props.push({ sheetId: 900, title: "Lore Relationships" });
+  sheet.tabs.set("Lore Relationships", [
+    ["Scene", "Form", "Shared situation", "ID A", "Hero A", "Sect A", "A believes", "ID B"],
+    ["R001", "Local scene", "The ferry", "c003", "", "", "private draft", "c001"],
+    ["R002", "Proposed encounter", "An invitation", "c003", "", "", "", "c002"],
+    ["R003", "Earlier event", "A meeting", "c002", "", "", "", "c001"],
+  ]);
+  const resp = await N("GET", "/api/relationships");
+  assert.equal(resp.body.relationships.length, 3);
+  assert.ok(!JSON.stringify(resp.body).includes("private draft"));
+  await pg.reload();
+  await pg.check("#sglore");
+  const side = async () => (await pg.textContent("#sgside")).replace(/\s+/g, " ");
+  await until(async () => /2 ties between 3 heroes/.test(await side()));
+  assert.doesNotMatch(await side(), /Proposed encounter/);
+  await pg.check("#sgother");
+  await until(async () => /3 ties between 3 heroes/.test(await side()));
+  await pg.click('#sgside [data-hero="c003"]');
+  await until(async () => /R002 · Proposed encounter An invitation/.test(await side()));
+  await pg.uncheck("#sgother");
+  assert.match(await side(), /R001 · Local scene The ferry/);
+  assert.doesNotMatch(await side(), /An invitation/);
+});
+
 await step("on a phone the Lore tab doesn't scroll sideways", async () => {
   const ph = await open(nick, 390);
   await ph.goto("http://localhost:8080/ahsvault/#/lore");

@@ -111,5 +111,19 @@ step("the timeline: events by how long before or after the centre, their heroes,
   assert.equal(Lore.timeline([{ id: "n2", name: "X", kind: "event", when: "1 day before" }], cast).centre, null);
 });
 
+step("scene pairs use IDs, preserve the form and merge reversed pairs without inventing mentions", () => {
+  const heroes = ["a", "b", "c"].map(id => ({ id, name: "Hero " + id }));
+  const local = { id: "R001", a: "a", b: "b", form: "Local scene", title: "The crossing" };
+  const pairs = Lore.mapTies(heroes, [
+    local, { ...local, a: "b", b: "a" }, { ...local, b: "missing" }, { ...local, b: "a" },
+    { ...local, id: "R002", form: "Parallel only" },
+    { ...local, id: "R003", b: "c", form: "Through an intermediary" },
+  ]);
+  assert.equal(pairs.length, 2);
+  assert.deepEqual(pairs[0].says, []);
+  assert.deepEqual(pairs[0].scenes.map(s => [s.id, s.direct]), [["R001", true], ["R002", false]]);
+  assert.equal(pairs[1].scenes[0].direct, false);
+});
+
 console.log(failures ? `\n${failures} step(s) failed` : "\nAll steps passed");
 process.exit(failures ? 1 : 0);

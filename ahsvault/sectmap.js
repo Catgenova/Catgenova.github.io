@@ -9,9 +9,8 @@
 // Hero usage tab (herousage.js), and a line joins it to the heroes it is fielded with most. The game's bosses are
 // lights too (hexagons, by their race and element): one picked shows the fights against it and the heroes brought to
 // them. Chips over the map leave only heroes of an element, role, line or star count lit, and a hero's light can be
-// sized by how often it is fielded instead of by its stars. With Lore ticked, a gold line joins every two heroes whose
-// written lore names one another (lore.js reads it; brighter when each names the other) and the heroes the lore says
-// nothing of step back; a hero's panel quotes the lines that tie it to the others.
+// sized by how often it is fielded instead of by its stars. Lore combines biography mentions and recorded scene pairs.
+// Optional blue lines show other relationships. Each hero panel lists the sources for its links.
 //
 // The lights are drawn with WebGL (no library): soft points and arcs added together, a glow laid over the bright ones,
 // and lights away from where you are looking drawn wider and fainter. Names and outlines go over that on a plain canvas.
@@ -84,10 +83,18 @@
   let pickedHero = null, hoverHero = null, friends = new Map(), friendSects = new Set(), heroById = new Map();
   // The game's fight counts, read the first time a hero is picked: the days asked for, and what came back.
   let usage = { days: 7, data: null, error: "", loading: false };
-  // The Lore box: the heroes whose lore names one another ({ a, b, mutual, says }, a and b the heroes' lights), those
+  // The Lore box: the heroes linked by biography or scene ({ a, b, mutual, says }, a and b the heroes' lights), those
   // a tie touches, and the picked hero's.
   let loreOn = false, loreLines = [], loreHeroes = new Set(), loreFriends = new Set();
-  const GOLD = "#ffd36b";
+  const GOLD = "#ffd36b", OTHER = "#a9baff";
+  let allTies = [], missingRegister = false;
+  const optional = t => !t.says.length && !t.scenes.some(s => s.direct);
+  function selectLore(includeOther) {
+    loreLines = includeOther ? allTies : allTies.filter(t => !optional(t));
+    loreHeroes = new Set(loreLines.flatMap(t => [t.a, t.b]));
+  }
+  const relation = t => t.says.length ? "" : [...new Set(t.scenes.filter(s => optional(t) || s.direct).map(s => s.form))].join(", ");
+  const notice = () => missingRegister ? '<p class="small">Relationship register unavailable. Showing biography links only.</p>' : '';
   const loreOf = (h) => loreLines.filter((t) => t.a === h || t.b === h);
 
   // ---- the graph ---------------------------------------------------------------------------------------------------
@@ -100,7 +107,7 @@
   }
   const rnd = (r) => (Math.random() - 0.5) * r;
 
-  function build(state, roadmap, log) {
+  function build(state, roadmap, log, relationships) {
     const known = (window.Roadmap && window.Roadmap.knownRace) || {};
     const filed = (roadmap && roadmap.races) || {};
     const bySect = new Map();
@@ -164,9 +171,10 @@
     }
     for (const n of nodes) { if (n.ax !== undefined) { n.x = n.ax; n.y = n.ay; n.z = n.az; } n.vx = 0; n.vy = 0; n.vz = 0; }
     for (const h of heroes) heroById.set(h.id, h);
-    // The lore: a tie for every two heroes on the map whose lore names one another.
-    loreLines = (window.Lore ? window.Lore.heroTies(state.characters || []).ties : []).map((t) => ({ ...t, a: heroById.get(t.a), b: heroById.get(t.b) })).filter((t) => t.a && t.b);
-    loreHeroes = new Set(loreLines.flatMap((t) => [t.a, t.b]));
+    missingRegister = !relationships?.length;
+    allTies = (window.Lore ? window.Lore.mapTies(state.characters || [], relationships || []) : [])
+      .map(t => ({ ...t, a: heroById.get(t.a), b: heroById.get(t.b) })).filter(t => t.a && t.b);
+    selectLore(false);
 
     // Narration: a scene ties every pair of sects with a hero standing in it or speaking in it.
     const said = state.lines || [], pair = new Map(), byScene = new Map();
@@ -545,13 +553,14 @@
       dot(x, y, z, h.world * 6, c, (h === pickedHero ? 0.35 : 0.1) * on, 1);
     }
     if (loreOn && !lines) {
-      const gold = rgb(GOLD);
+      const confirmed = rgb(GOLD), indirect = rgb(OTHER);
       for (const t of loreLines) {
         // Every tie when nothing is picked; a picked hero's own; a picked sect's heroes'.
         const mine = pickedHero ? t.a === pickedHero || t.b === pickedHero : picked && picked.kind === "sect" ? t.a.sect === picked || t.b.sect === picked : !picked;
+        const color = optional(t) ? indirect : confirmed;
         const a = (t.mutual ? 0.85 : 0.5) * (mine ? 1 : 0.12) * Math.min(t.a.fade, t.b.fade);
-        seg(t.a.x, t.a.y, t.a.z, gold, a); seg(t.b.x, t.b.y, t.b.z, gold, a);
-        if (mine) { dot(t.a.x, t.a.y, t.a.z, t.a.world * 9, gold, 0.16, 1); dot(t.b.x, t.b.y, t.b.z, t.b.world * 9, gold, 0.16, 1); }
+        seg(t.a.x, t.a.y, t.a.z, color, a); seg(t.b.x, t.b.y, t.b.z, color, a);
+        if (mine) { dot(t.a.x, t.a.y, t.a.z, t.a.world * 9, color, 0.16, 1); dot(t.b.x, t.b.y, t.b.z, t.b.world * 9, color, 0.16, 1); }
       }
     }
     for (const n of nodes) {
@@ -844,10 +853,12 @@
     const other = (t) => (t.a === h ? t.b : t.a);
     const mine = loreOf(h).sort((a, b) => b.mutual - a.mutual || String(other(a).c.name).localeCompare(other(b).c.name));
     const has = String(h.c.lore || "").trim();
-    if (!mine.length) return `<h3>In the lore</h3><p class="muted small">${has ? "Its lore names no other hero, and no other hero's lore names it." : "No lore written for it yet."} <a href="#/c/${esc(h.c.id)}">${has ? "Open its lore" : "Write it"}</a></p>`;
-    return `<h3>In the lore</h3>${mine.map((t) => {
+    if (!mine.length) return `<h3>In the lore</h3>${notice()}<p class="muted small">${has ? "No links in this view." : "No lore written for it yet."} <a href="#/c/${esc(h.c.id)}">${has ? "Open its lore" : "Write it"}</a></p>`;
+    return `<h3>In the lore</h3>${notice()}${mine.map((t) => {
       const o = other(t);
-      return `<div class="small">${heroLink(o)}${o.sect !== h.sect ? ` <span class="muted">of ${esc(o.sect.name)}</span>` : ""}${t.mutual ? "" : ` <span class="muted">${t.says[0].by === h.id ? "named here" : "names it"}</span>`}</div>
+      return `<div class="small">${heroLink(o)}${o.sect !== h.sect ? ` <span class="muted">of ${esc(o.sect.name)}</span>` : ""}${!t.says.length || t.mutual ? "" : ` <span class="muted">${t.says[0].by === h.id ? "named here" : "names it"}</span>`}</div>
+        ${t.scenes.filter(s => s.direct || root.querySelector("#sgother").checked).map(s =>
+          `<div class="sg-lore small"><span class="who">${esc(s.id)} · ${esc(s.form)}</span> ${esc(s.title)}</div>`).join("")}
         ${t.says.map((s) => `<div class="sg-lore small"><span class="who">${esc(heroName(s.by))}'s lore</span> <q>${esc(s.quote)}</q></div>`).join("")}`;
     }).join("")}${loreOn ? "" : `<p class="muted small">Tick Lore over the map to see these as lines.</p>`}`;
   }
@@ -856,9 +867,9 @@
     const written = heroes.filter((h) => String(h.c.lore || "").trim()).length;
     const rows = loreLines.slice().sort((a, b) => b.mutual - a.mutual || String(a.a.c.name).localeCompare(b.a.c.name) || String(a.b.c.name).localeCompare(b.b.c.name));
     return `<h3 style="color:${GOLD}">Lore</h3>
-      <p class="muted small">${written} of ${heroes.length} heroes have lore written. A gold line joins two heroes when the lore of one names the other; it is brighter when each names the other.</p>
+      <p class="muted small">${written} of ${heroes.length} heroes have lore written. Gold links show biography mentions and recorded scenes. Blue links show only proposed, indirect or parallel connections. Select a hero to see the sources.</p>${notice()}
       <h3>${rows.length} tie${rows.length === 1 ? "" : "s"} between ${loreHeroes.size} heroes</h3>
-      ${rows.map((t) => `<div class="small">${heroLink(t.a)} <span class="muted">${t.mutual ? "and" : t.says[0].by === t.a.id ? "names" : "is named by"}</span> ${heroLink(t.b)}</div>`).join("") || `<p class="muted small">No hero's lore names another hero yet.</p>`}
+      ${rows.map((t) => `<div class="small">${heroLink(t.a)} <span class="muted">${!t.says.length ? esc(relation(t)) : t.mutual ? "and" : t.says[0].by === t.a.id ? "names" : "is named by"}</span> ${heroLink(t.b)}</div>`).join("") || `<p class="muted small">No links in this view.</p>`}
       <p class="muted small">The world's own names (places, peoples, events) are on the <a href="#/lore">Lore</a> tab.</p>`;
   }
   // A sect's heroes the lore ties to heroes of other sects.
@@ -868,11 +879,11 @@
       if ((t.a.sect === n) === (t.b.sect === n)) continue;
       const [mine, other] = t.a.sect === n ? [t.a, t.b] : [t.b, t.a];
       if (!out.has(other.sect)) out.set(other.sect, []);
-      out.get(other.sect).push(`${heroLink(mine)} and ${heroLink(other)}`);
+      out.get(other.sect).push(`${heroLink(mine)} and ${heroLink(other)}${optional(t) ? " (" + esc(relation(t)) + ")" : ""}`);
     }
     const inside = loreLines.filter((t) => t.a.sect === n && t.b.sect === n).length;
     if (!out.size && !inside) return "";
-    return `<h3>In the lore</h3>${inside ? `<div class="small muted">${inside} tie${inside === 1 ? "" : "s"} among its own heroes</div>` : ""}
+    return `<h3>In the lore</h3>${notice()}${inside ? `<div class="small muted">${inside} tie${inside === 1 ? "" : "s"} among its own heroes</div>` : ""}
       ${[...out].map(([s, pairs]) => `<div class="small">with ${sectLink(s)}: ${pairs.join(", ")}</div>`).join("")}`;
   }
 
@@ -1078,8 +1089,14 @@
     V = window.Vault; root = el;
     document.body.classList.add("wide");
     root.innerHTML = `<p class="muted center pad"><span class="spinner"></span> Lighting the sects…</p>`;
-    let state, roadmap, log;
-    try { [state, roadmap, log] = await Promise.all([V.load(), V.api("/api/roadmap").catch(() => ({ races: {} })), V.api("/api/log?limit=600").catch(() => ({ entries: [] }))]); }
+    let state, roadmap, log, relationships;
+    try {
+      [state, roadmap, log, relationships] = await Promise.all([
+        V.load(), V.api("/api/roadmap").catch(() => ({ races: {} })),
+        V.api("/api/log?limit=600").catch(() => ({ entries: [] })),
+        V.api("/api/relationships").then(r => r.relationships).catch(() => null),
+      ]);
+    }
     catch (e) { if (root) root.innerHTML = `<div class="panel center pad">Couldn't draw the mindmap: ${esc(e.message)}</div>`; return; }
     if (root !== el) return;
     root.innerHTML = `<div class="sg">
@@ -1089,7 +1106,8 @@
         <label class="md-check"><input type="checkbox" data-show="element" checked> Element ties</label>
         <label class="md-check"><input type="checkbox" data-show="narration" checked> Narration ties</label>
         <label class="md-check"><input type="checkbox" data-show="boss" checked> Bosses</label>
-        <label class="md-check" title="A gold line between every two heroes whose written lore names one another; the heroes the lore says nothing of step back"><input type="checkbox" id="sglore"> Lore</label>
+        <label class="md-check" title="Show biography mentions and recorded relationships"><input type="checkbox" id="sglore"> Lore</label>
+        <label class="md-check" title="Include proposed encounters, indirect contacts and parallels"><input type="checkbox" id="sgother" disabled> Proposed &amp; indirect</label>
         <label class="md-check"><input type="checkbox" id="sgturn" checked> Turning</label>
         <label class="md-check" title="A hero's light as big as it is fielded often, in place of its stars (over the days chosen in a hero's or a boss's panel)"><input type="checkbox" id="sguse"> Size by usage</label>
         <select id="sglines" aria-label="Constellation: one kind of tie as sharp lines, and nothing else">
@@ -1108,7 +1126,7 @@
     try { ok = setUp(); } catch (e) { why = e.message; }
     if (!ok) { unmount(); el.innerHTML = `<div class="panel center pad"><h2>The Mindmap can't be drawn here</h2><p class="muted">It needs WebGL, which this browser didn't give it${why ? `: ${esc(why)}` : ""}.</p></div>`; return; }
     cam = { at: { x: 0, y: 0, z: 0 }, yaw: 0.6, pitch: 0.28, far: 2600 }; flight = null; turning = true; lines = ""; clock = 0; dim = 0;
-    drawFilters(); fit(); build(state, roadmap, log); home(); panel();
+    drawFilters(); fit(); build(state, roadmap, log, relationships); home(); panel();
     root.querySelector("#sgnames").innerHTML = nodes.filter((n) => n.kind === "sect" || n.kind === "boss").map((n) => `<option value="${esc(n.name)}">`).join("") + heroes.map((h) => `<option value="${esc(h.c.name)}">`).join("");
     canvas.addEventListener("pointerdown", down); canvas.addEventListener("pointermove", move);
     canvas.addEventListener("pointerup", up); canvas.addEventListener("pointercancel", up);
@@ -1131,7 +1149,13 @@
       const key = e.target.dataset && e.target.dataset.show;
       if (key) { show[key] = e.target.checked; heat = 1; }
       if (e.target.id === "sgturn") turning = e.target.checked;
-      if (e.target.id === "sglore") { loreOn = e.target.checked; friendsOf(); panel(); }
+      if (e.target.id === "sglore" || e.target.id === "sgother") {
+        loreOn = root.querySelector("#sglore").checked;
+        const other = root.querySelector("#sgother");
+        other.disabled = !loreOn || missingRegister;
+        if (!loreOn) other.checked = false;
+        selectLore(other.checked); friendsOf(); panel();
+      }
       if (e.target.id === "sguse") { sizeBy = e.target.checked ? "usage" : "stars"; if (e.target.checked && !usage.data && !usage.loading) loadUsage(); else resize(); }
       if (e.target.id === "sglines") lines = e.target.value;
       if (e.target.id === "sgfind") find(e.target.value);
@@ -1179,7 +1203,7 @@
     pickedHero = null; hoverHero = null; friends = new Map(); friendSects = new Set(); usage = { days: 7, data: null, error: "", loading: false };
     pointers.clear(); held.clear();
     show = { race: true, element: true, narration: true, boss: true };
-    loreOn = false; loreLines = []; loreHeroes = new Set(); loreFriends = new Set();
+    loreOn = false; allTies = []; loreLines = []; loreHeroes = new Set(); loreFriends = new Set();
   }
 
   // `lore` is for the tests: whether the box is ticked, the ties as names, and the heroes left bright.
