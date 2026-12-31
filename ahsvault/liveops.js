@@ -45,6 +45,7 @@
         <div>
           <div class="panel lo-panel" id="lolive"></div>
           <div class="panel lo-panel" id="lometrics"></div>
+          <div class="panel lo-panel" id="loact"></div>
         </div>
         <aside class="md-side">
           <div class="panel lo-panel" id="loplayers"></div>
@@ -56,7 +57,7 @@
 
   function draw() {
     if (!root) return;
-    drawLive(); drawMetrics(); drawPlayers(); drawMail();
+    drawLive(); drawMetrics(); drawAct(); drawPlayers(); drawMail();
   }
 
   function drawLive() {
@@ -90,6 +91,31 @@
       ${r.length ? `<table class="lo-table"><tr><th>Made</th><th>New</th><th>Day 1</th><th>Day 7</th><th>Day 30</th></tr>${r.slice().reverse().map((x) => `<tr>
         <td>${esc(x.day)}</td><td>${x.new}</td><td>${x.d1 === null ? "–" : pct(x.d1, x.new)}</td><td>${x.d7 === null ? "–" : pct(x.d7, x.new)}</td>
         <td>${x.d30 === null ? "–" : pct(x.d30, x.new)}</td></tr>`).join("")}</table>` : `<p class="muted">No new accounts in these days.</p>`}`;
+  }
+
+  // Act I: each account at the last lesson or story wave it finished (the game's private.act_one_funnel, whose order this is).
+  const ACT = { start: "Not past the first fight", "a1.1.1.1": "1.1 The last boat", "a1.1.1.2": "1.1 Hold the bend", "a1.1.2.1": "1.1 The price of passage",
+    identity: "1.2 Chose a name", home: "1.2 Home", mail: "1.2 Mail", "a1.2.1.1": "1.2 Intake read",
+    roster: "1.3 Met the companions", skills: "1.3 Skills", placeTorra: "1.3 Placed Torra", placeTip: "1.3 Placed Tip", placeSuri: "1.3 Placed Suri", placeKiva: "1.3 Placed Kiva",
+    swap: "1.3 Swapped two", formation: "1.3 Saved the formation", "a1.3.1.1": "1.3 Four names read", "a1.3.2.1": "1.3 Qualifying bout, wave 1", "a1.3.2.2": "1.3 Qualifying bout, wave 2",
+    journey: "1.4 First Journey claim", bag: "1.4 Bag", missions: "1.4 Missions", "a1.4.1.1": "1.4 The missing eleven read",
+    polish: "1.5 Polished the helm", protect: "1.5 Locked it", equip: "1.5 Equipped it", speed: "1.5 Ready for the escort", "a1.5.1.1": "1.5 The escort read", "a1.5.2.1": "1.5 Won the escort",
+    claim: "1.6 Claimed the allowance", craft: "1.6 Crafted", wear: "1.6 Wore the crafted piece", shop: "1.6 Bought scrolls", "a1.6.1.1": "1.6 Two receipts read",
+    odds: "1.7 Summon odds", summon: "1.7 Summoned", inspect: "1.7 Saved the new team", preset: "1.7 Loaded a preset", "a1.7.1.1": "1.7 Answer the call read",
+    "a1.8.1.1": "1.8 The wet stairs", auto: "1.8 Reached the Auto fight", "a1.8.1.2": "1.8 Lower landing", "a1.8.2.1": "1.8 The inner gate", "a1.9.1.1": "1.9 Beat the Rat King",
+    loot: "1.10 Loot Bosses", bosses: "1.10 Bosses team", energy: "1.10 Energy", "a1.10.1.1": "1.10 What the house keeps read", "a1.10.2.1": "1.10 First paid bout",
+    drop: "1.11 Wore the purse", repeat: "1.11 Repeat", finish: "1.11 Final claim", "a1.11.1.1": "Finished Act I" };
+  function drawAct() {
+    const a = (metrics || {}).act_one, el = root.querySelector("#loact");
+    if (!a) { el.innerHTML = ""; return; }
+    const steps = a.steps || [], last = steps.length - 1, playing = Math.max(0, a.accounts - a.skipped);
+    let past = playing;
+    const rows = steps.map((x, i) => { const reached = past; past -= x.here; return { ...x, i, reached }; }).filter((x) => x.here > 0 && x.i < last);
+    el.innerHTML = `<h2>Act I: where players stop</h2>
+      <p><b>${num(a.accounts)}</b> accounts started it · <b>${num(a.finished)}</b> finished (${pct(a.finished, playing)}) · <b>${num(a.skipped)}</b> skipped it as returning players</p>
+      ${rows.length ? `<table class="lo-table"><tr><th>Last thing finished</th><th>Stopped here</th><th>Of those who got here</th><th>Away 3+ days</th></tr>${rows.map((x) => `<tr>
+        <td>${esc(ACT[x.key] || x.key)}</td><td>${num(x.here)}</td><td>${pct(x.here, x.reached)}</td><td>${num(x.quiet)}</td></tr>`).join("")}</table>` : `<p class="muted">Nobody is part-way through.</p>`}
+      <p class="muted small">Every account so far, whatever the days above; test accounts left out. Someone still playing counts where they are now, so "away" is the figure to watch.</p>`;
   }
 
   function drawPlayers() {
