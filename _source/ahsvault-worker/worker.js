@@ -146,8 +146,8 @@ export function readNarrationKey(r) {
 // Skills, the passive and the positional live in the Kits tab now (the kit
 // builder), so the Characters tab no longer has text columns for them.
 export const CHAR_COLS = ["ID", "Name", "Element", "Class", "Stars", "Sect", "Created By", "Updated", "Lore", "Scale"];
-// Scale (J): how big the hero's battle art shows in the game, 0.5 to 1.5; blank means 1.
-export const SCALE_MIN = 0.5, SCALE_MAX = 1.5;
+// Scale (J): how big the hero's battle art shows in the game, 0.5 to 3; blank means 1.
+export const SCALE_MIN = 0.5, SCALE_MAX = 3;
 const CHAR_KEYS = ["id", "name", "element", "class", "stars", "sect", "createdBy", "updated", "lore", "scale"];
 // The columns Sheets made before that had between Sect and Created By (G–K).
 const OLD_SKILL_COLS = ["Skill 1", "Skill 2", "Skill 3", "Positional Passive", "Hero Passive"];

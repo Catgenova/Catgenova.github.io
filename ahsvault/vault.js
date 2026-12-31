@@ -634,10 +634,10 @@
 
   // On a hero's own page this stands over its battlefield (fieldPanelHTML), outside the form it is saved with.
   const scaleFieldHTML = (c) => `<div class="field"><label for="f-scale">Sprite scale</label>
-        <div class="row"><input id="f-scale" name="scale" form="cform" type="range" min="0.5" max="1.5" step="0.05" value="${esc(Number(c.scale) || 1)}" style="flex:1">
+        <div class="row"><input id="f-scale" name="scale" form="cform" type="range" min="0.5" max="3" step="0.05" value="${esc(Number(c.scale) || 1)}" style="flex:1">
           <output for="f-scale" id="f-scale-out" class="mono" style="min-width:3.5em;text-align:right">${(Number(c.scale) || 1).toFixed(2)}×</output>
           <button type="button" id="f-scale-reset" title="Back to 1.00">Reset</button>${c.id ? `<button type="submit" form="cform" class="primary">Save</button>` : ""}</div>
-        <div class="muted small">How big the hero stands in the game, 0.5 to 1.5. 1.00 is as drawn.</div></div>`;
+        <div class="muted small">How big the hero stands in the game, 0.5 to 3. 1.00 is as drawn.</div></div>`;
 
   function fieldsHTML(c) {
     c = c || {};
@@ -747,6 +747,8 @@
     if (!hero || !r || !f) return;
     const s = Number(r.value), frame = f.tall * s / f.share.tall, set = (k, v) => hero.style.setProperty(k, v.toFixed(2));
     set("--h", frame); set("--w", frame * f.share.aspect); set("--left", frame * f.share.aspect * f.pivot); set("--under", frame * f.share.under);
+    // The close view has 175 px over the hero's feet: it pulls back for a taller one, as far as the field goes up (333).
+    $(".bf-stage").style.setProperty("--back", Math.min(1.9, Math.max(1, (f.tall * s + 12) / 175)).toFixed(3));
     const tall = f.tall * s / f.dummy, plain = f.tall / f.dummy;
     $("#bf-says").innerHTML = `At <b>${s.toFixed(2)}×</b> it stands <b>${tall.toFixed(2)}</b> dummies tall, weapon and hat included. Every dummy is 1.00, a usual hero's height.${
       plain > 1.12 || plain < 0.85 ? ` <span class="bf-warn">This art is drawn ${plain.toFixed(2)} dummies tall even at 1.00×.</span>` : ""}${

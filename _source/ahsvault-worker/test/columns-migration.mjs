@@ -53,11 +53,11 @@ assert.deepEqual(google.tab("Characters")[1].slice(5), ["Cryst Order", OWNER, go
 assert.equal(google.tab("Characters")[0].length, 10, "Scale's header added on the first write");
 assert.equal(google.tab("Characters")[0][9], "Scale");
 
-// The sprite scale: 0.5 to 1.5, rounded to hundredths, anything else refused.
+// The sprite scale: 0.5 to 3, rounded to hundredths, anything else refused.
 assert.equal((await call("PUT", "/api/characters/c001", { scale: "1.25" }, token)).body.character.scale, 1.25);
 assert.equal(google.tab("Characters")[1][9], 1.25);
 assert.equal((await call("GET", "/api/state", undefined, token)).body.characters[0].scale, 1.25);
-assert.equal((await call("PUT", "/api/characters/c001", { scale: 2 }, token)).status, 400);
+assert.equal((await call("PUT", "/api/characters/c001", { scale: 3.1 }, token)).status, 400);
 assert.equal((await call("PUT", "/api/characters/c001", { scale: 0.4 }, token)).status, 400);
 assert.equal((await call("PUT", "/api/characters/c001", { lore: "Lore C" }, token)).body.character.scale, 1.25, "other edits keep it");
 assert.match(google.tab("Log").filter((r) => r[4] === "edited").map((r) => r[6]).join(" | "), /sprite scale/);

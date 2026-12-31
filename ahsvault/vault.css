@@ -720,7 +720,7 @@ dialog.tk-dlg { width: min(560px, calc(100vw - 24px)); }
    game's field pixels (960 × 540), --u of the page's each; the close view is the front rows only. */
 .bf { margin-bottom: 14px; }
 .bf .field { margin: 8px 0; }
-.bf-stage { --vw: 400; --vx: 290; --vy: 158; position: relative; overflow: hidden; container-type: inline-size; aspect-ratio: 400 / 240; max-width: 800px; border-radius: 3px; background: #26301f; }
+.bf-stage { --vw: calc(400 * var(--back, 1)); --vx: calc(490 - 200 * var(--back, 1)); --vy: calc(333 - 175 * var(--back, 1)); position: relative; overflow: hidden; container-type: inline-size; aspect-ratio: 400 / 240; max-width: 800px; border-radius: 3px; background: #26301f; }
 .bf-stage.whole { --vw: 960; --vx: 0; --vy: 0; aspect-ratio: 960 / 540; }
 .bf-world { --u: calc(100cqw / var(--vw)); position: absolute; left: calc(var(--vx) * -1 * var(--u)); top: calc(var(--vy) * -1 * var(--u)); width: calc(960 * var(--u)); height: calc(540 * var(--u)); }
 .bf-world > svg, .bf-bg { position: absolute; inset: 0; width: 100%; height: 100%; }

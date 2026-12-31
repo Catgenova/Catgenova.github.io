@@ -197,9 +197,9 @@ await step("create a character", async () => {
   await shot("03-character-empty");
 });
 
-await step("sprite scale: slider from 0.5 to 1.5, saved to the Sheet, Reset", async () => {
+await step("sprite scale: slider from 0.5 to 3, saved to the Sheet, Reset", async () => {
   assert.equal(await page.getAttribute("#f-scale", "min"), "0.5");
-  assert.equal(await page.getAttribute("#f-scale", "max"), "1.5");
+  assert.equal(await page.getAttribute("#f-scale", "max"), "3");
   assert.equal(await page.textContent("#f-scale-out"), "1.00×");
   await page.$eval("#f-scale", (r) => { r.value = "1.25"; r.dispatchEvent(new Event("input", { bubbles: true })); });
   assert.equal(await page.textContent("#f-scale-out"), "1.25×");
