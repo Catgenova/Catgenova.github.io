@@ -10,8 +10,8 @@
   const ANIMS = ["idle", "idle1", "idle2", "skill1", "skill2", "skill3", "death"];
   const PORTRAITS = ["portrait_idle", "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
   const SHEET_SLOTS = [...ANIMS, ...PORTRAITS];
-  // The MC tab: the players' own portraits (m-001…), with more idles than a hero and no death (the Worker's MC_SLOTS).
-  const MC_ANIMS = ["idle", "idle1", "idle2", "idle3", "idle4", "skill1", "skill2", "skill3"];
+  // The MC tab: the players' own portraits (m-001…), with more idles than a hero and death (the Worker's MC_SLOTS).
+  const MC_ANIMS = ["idle", "idle1", "idle2", "idle3", "idle4", "skill1", "skill2", "skill3", "death"];
   const MC_PORTRAITS = ["portrait_idle", "portrait_idle1", "portrait_idle2", "portrait_idle3", "portrait_idle4", "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
   const MC_SLOTS = [...MC_ANIMS, ...MC_PORTRAITS];
   const MC_BUST_LABEL = { portrait_idle: "Idle", portrait_idle1: "Idle 1", portrait_idle2: "Idle 2", portrait_idle3: "Idle 3", portrait_idle4: "Idle 4",
@@ -229,7 +229,7 @@
     const who = $("#who");
     who.hidden = !session;
     if (session) {
-      const links = state ? `<a href="${esc(state.links.sheet)}" target="_blank" rel="noopener">Sheet</a>
+      const links = state ? `<a href="#/import">Import</a> <a href="${esc(state.links.sheet)}" target="_blank" rel="noopener">Sheet</a>
         <a href="${esc(state.links.folder)}" target="_blank" rel="noopener">Drive</a>` : "";
       // Wide screens: everything in a row. Phones: one round button with the same inside.
       who.innerHTML = `<span class="who-row">${links}<span>${esc(session.email)}</span><button class="link signout">Sign out</button></span>
@@ -293,6 +293,7 @@
         else races.then((changed) => { if (changed && !location.hash.replace(/^#\/?/, "") && $("#tiles")) charactersView(); });
         return charactersView();
       }
+      if (page === "import") return AnimationImport.mount(app, state, api, load);
       if (page === "new") return characterForm(null);
       if (page === "c" && a) return characterView(a);
       if (page === "mc") return a ? mcPage(a) : mcView();
