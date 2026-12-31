@@ -391,16 +391,20 @@ await step("character page shows animated previews", async () => {
     await shot("05-character-filled");
   });
 
-  await step("sprite scale preview: the hero at the game height times its scale", async () => {
-    await page.waitForSelector("#scaleprev #sp-me");
-    assert.equal(await page.locator("#sp-ref").count(), 0, "no other hero with an idle yet: no reference to pick");
-    const h = () => page.$eval("#sp-me", (e) => e.getBoundingClientRect().height);
-    assert.equal(Math.round(await h()), 150);
+  await step("size on the battlefield: the hero among dummies of 1.00, at the game's height times its scale", async () => {
+    await page.waitForSelector("#bf-hero.on");
+    assert.equal(await page.locator(".bf-dummy").count(), 7, "two beside it, five against it");
+    const h = (sel) => page.$eval(sel, (e) => e.getBoundingClientRect().height);
+    const at1 = await h("#bf-hero"), dummy = await h(".bf-dummy");
     await page.$eval("#f-scale", (r) => { r.value = "1.4"; r.dispatchEvent(new Event("input", { bubbles: true })); });
-    assert.equal(Math.round(await h()), 210);
+    assert.ok(Math.abs(await h("#bf-hero") / at1 - 1.4) < 0.01, "the hero grows with the slider");
+    assert.equal(await h(".bf-dummy"), dummy, "the dummies stay at 1.00");
     await page.click("#f-scale-reset");
-    assert.equal(Math.round(await h()), 150);
-    await shot("05b-scale-preview");
+    assert.ok(Math.abs(await h("#bf-hero") - at1) < 0.5);
+    await page.click("#bf-view");
+    assert.ok(await h(".bf-dummy") < dummy, "the whole field is further away");
+    await page.click("#bf-view");
+    await shot("05b-size-on-field");
   });
 }
 

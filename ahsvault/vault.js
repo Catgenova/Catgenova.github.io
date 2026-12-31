@@ -632,6 +632,13 @@
     for (const b of $$(".lu")) b.classList.toggle("on", b.dataset.id === id);
   }
 
+  // On a hero's own page this stands over its battlefield (fieldPanelHTML), outside the form it is saved with.
+  const scaleFieldHTML = (c) => `<div class="field"><label for="f-scale">Sprite scale</label>
+        <div class="row"><input id="f-scale" name="scale" form="cform" type="range" min="0.5" max="1.5" step="0.05" value="${esc(Number(c.scale) || 1)}" style="flex:1">
+          <output for="f-scale" id="f-scale-out" class="mono" style="min-width:3.5em;text-align:right">${(Number(c.scale) || 1).toFixed(2)}×</output>
+          <button type="button" id="f-scale-reset" title="Back to 1.00">Reset</button>${c.id ? `<button type="submit" form="cform" class="primary">Save</button>` : ""}</div>
+        <div class="muted small">How big the hero stands in the game, 0.5 to 1.5. 1.00 is as drawn.</div></div>`;
+
   function fieldsHTML(c) {
     c = c || {};
     const opt = (v, cur, label) => `<option value="${esc(v)}"${String(v) === String(cur) ? " selected" : ""}>${esc(label || v)}</option>`;
@@ -643,58 +650,107 @@
         <div class="field"><label for="f-stars">Star level</label><select id="f-stars" name="stars">${opt("", c.stars, "—")}${[1, 2, 3, 4, 5].map((n) => opt(n, c.stars, stars(n) + "  " + n)).join("")}</select></div>
         <div class="field"><label for="f-sect">Sect</label><input id="f-sect" name="sect" value="${esc(c.sect)}" autocomplete="off"></div>
       </div>
-      <div class="field"><label for="f-scale">Sprite scale</label>
-        <div class="row"><input id="f-scale" name="scale" type="range" min="0.5" max="1.5" step="0.05" value="${esc(Number(c.scale) || 1)}" style="flex:1">
-          <output for="f-scale" id="f-scale-out" class="mono" style="min-width:3.5em;text-align:right">${(Number(c.scale) || 1).toFixed(2)}×</output>
-          <button type="button" id="f-scale-reset" title="Back to 1.00">Reset</button></div>
-        <div class="muted small">How big the hero stands in the game next to the others, 0.5 to 1.5. 1.00 is as drawn.</div></div>`;
+      ${c.id ? "" : scaleFieldHTML(c)}`;
     // Skills, the passive and the positional are built on the Skills tab now (the
     // old text columns stay on the Sheet, untouched by this form).
   }
 
   const formData = (form) => Object.fromEntries(new FormData(form).entries());
-  // The sprite scale slider: its readout and Reset (fieldsHTML), and the preview beside a reference hero.
+  // The sprite scale slider: its readout and Reset, and the hero on the battlefield.
   function wireScale(c) {
     const r = $("#f-scale"), out = $("#f-scale-out"), reset = $("#f-scale-reset");
     if (!r) return;
-    const show = () => { out.value = Number(r.value).toFixed(2) + "×"; sizePreview(); };
+    const show = () => { out.value = Number(r.value).toFixed(2) + "×"; sizeHero(); };
     r.addEventListener("input", show);
     reset.onclick = () => { r.value = "1"; show(); };
-    if (c) wirePick(c);
-    sizePreview();
-  }
-  function wirePick(c) {
-    const pick = $("#sp-ref");
-    if (pick) pick.onchange = () => {
-      try { localStorage.setItem(SCALE_REF_KEY, pick.value); } catch { /* private mode */ }
-      $("#scaleprev").outerHTML = scalePreviewHTML(c);
-      wirePick(c); sizePreview(); hydrate($("#scaleprev"));
-    };
+    if (c) wireField(c);
   }
 
-  // In the game every idle frame stands the same height, times the hero's scale: the preview does the same.
-  const SCALE_REF_KEY = "ahsvault.scaleRef", PREVIEW_H = 150;
   const idleOf = (id) => { const a = assetsOf(id).idle; return a && (a.preview || a.sheet) ? a : null; };
-  function scaleRef(c) {
-    const ok = state.characters.filter((x) => x.id !== c.id && idleOf(x.id));
-    let want = ""; try { want = localStorage.getItem(SCALE_REF_KEY) || ""; } catch { /* private mode */ }
-    return ok.find((x) => x.id === want) || ok.find((x) => (Number(x.scale) || 1) === 1) || ok[0] || null;
+
+  // ---- Size on the battlefield: the hero in the front row among training dummies of 1.00, laid out as the game lays
+  // the field out (Unity's Battlefield.UnityLayout and Hex), in its pixels: 960 × 540, the hexes 59.8 in size.
+  // How tall the game draws each hero at 1.00 is measured there (hero-sizes.json, Tools/hero-sizes.mjs): a painted set
+  // has its own correction, so a frame's height alone doesn't tell. A hero that isn't in it yet goes by its frame.
+  const FIELD = { w: 960, h: 540, size: 59.8, squash: 0.68, player: 319.6, enemy: 640.4, y: 328, foot: 5 };
+  const FIELD_VIEW_KEY = "ahsvault.fieldView";
+  const SLOTS = [[0, 0], [1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]]; // 0 centre, then clockwise from the one facing the enemy
+  const slotAt = (enemy, i) => {
+    const [q, r] = SLOTS[i], dx = FIELD.size * Math.sqrt(3) * (q + r / 2);
+    return { x: enemy ? FIELD.enemy - dx : FIELD.player + dx, y: FIELD.y + FIELD.size * 1.5 * r * FIELD.squash };
+  };
+  const heroSlot = slotAt(false, 1);
+  let sizes = null;
+  const heroSizes = () => (sizes = sizes || fetch("hero-sizes.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : Promise.reject())).catch(() => { sizes = null; return { frame: 88, dummy: 80.6, heroes: {} }; }));
+
+  function fieldPanelHTML(c) {
+    const mine = idleOf(c.id);
+    let whole = false; try { whole = localStorage.getItem(FIELD_VIEW_KEY) === "whole"; } catch { /* private mode */ }
+    const hex = (enemy, i) => {
+      const at = slotAt(enemy, i), pts = [0, 1, 2, 3, 4, 5].map((k) => { const a = Math.PI / 180 * (60 * k - 30); return `${(at.x + FIELD.size * Math.cos(a)).toFixed(1)},${(at.y + FIELD.size * Math.sin(a) * FIELD.squash).toFixed(1)}`; });
+      return `<polygon class="${enemy ? "foe" : "ally"}" points="${pts.join(" ")}"/>`;
+    };
+    const stand = (enemy, i) => { const at = slotAt(enemy, i); return `<img class="bf-dummy${enemy ? " foe" : ""}" alt="" src="field/dummy.png" style="--x:${at.x.toFixed(1)};--y:${(at.y + FIELD.foot).toFixed(1)};z-index:${Math.round(at.y)}">`; };
+    return `<div class="panel bf" id="fieldsize" data-id="${esc(c.id)}">
+      <div class="row"><h2 style="margin:0">Size on the battlefield</h2><span class="spacer"></span>
+        ${mine ? `<button type="button" id="bf-view" aria-pressed="${whole}">Whole field</button>` : ""}</div>
+      ${scaleFieldHTML(c)}
+      ${mine ? `<div class="bf-stage${whole ? " whole" : ""}"><div class="bf-world">
+          <img class="bf-bg" alt="" src="field/clearing.jpg">
+          <svg viewBox="0 0 ${FIELD.w} ${FIELD.h}" aria-hidden="true">${[false, true].map((e) => SLOTS.map((_, i) => hex(e, i)).join("")).join("")}</svg>
+          ${stand(false, 0)}${stand(false, 2)}${[1, 2, 6, 0, 4].map((i) => stand(true, i)).join("")}
+          <div id="bf-hero" style="--x:${heroSlot.x.toFixed(1)};--y:${(heroSlot.y + FIELD.foot).toFixed(1)};z-index:${Math.round(heroSlot.y) + 1}">${artInner(mine)}</div>
+          <div id="bf-line"><span>1.00</span></div>
+        </div></div>
+        <div class="small" id="bf-says" aria-live="polite">Measuring the art…</div>` : `<div class="muted small">Upload an idle sheet to see the size.</div>`}</div>`;
   }
-  function scalePreviewHTML(c) {
-    const mine = idleOf(c.id), ref = scaleRef(c);
-    if (!mine) return `<div id="scaleprev" class="muted small">Upload an idle sheet to preview the size.</div>`;
-    const fig = (x, a, me) => `<figure class="sp-fig"><div class="sp-hero" ${me ? 'id="sp-me"' : `data-scale="${esc(Number(x.scale) || 1)}"`}>${artInner(a)}</div>
-      <figcaption>${esc(x.name)}${me ? "" : ` <span class="mono">${(Number(x.scale) || 1).toFixed(2)}×</span>`}</figcaption></figure>`;
-    const opts = state.characters.filter((x) => x.id !== c.id && idleOf(x.id))
-      .map((x) => `<option value="${esc(x.id)}"${ref && x.id === ref.id ? " selected" : ""}>${esc(x.name)} (${esc(x.id)})</option>`).join("");
-    return `<div id="scaleprev" class="sp">
-        <div class="sp-stage ${floorCls(c.element)}">${ref ? fig(ref, idleOf(ref.id), false) : ""}${fig(c, mine, true)}</div>
-        ${ref ? `<label class="sp-pick">Next to <select id="sp-ref">${opts}</select></label>` : ""}</div>`;
+
+  // What is painted of the frame showing: its height and the room under it, as shares of the frame.
+  function paintedShare(el) {
+    const w = el.naturalWidth || el.width, h = el.naturalHeight || el.height;
+    if (!w || !h) return null;
+    const k = document.createElement("canvas"); k.width = w; k.height = h;
+    const x = k.getContext("2d", { willReadFrequently: true }); x.drawImage(el, 0, 0);
+    const d = x.getImageData(0, 0, w, h).data; let top = -1, bottom = -1;
+    for (let y = 0; y < h; y++) {
+      let n = 0;
+      for (let i = y * w * 4 + 3, end = i + w * 4; i < end && n < 2; i += 4) if (d[i] >= 128) n++;
+      if (n >= 2) { if (top < 0) top = y; bottom = y; }
+    }
+    return top < 0 ? null : { tall: (bottom - top + 1) / h, under: (h - 1 - bottom) / h, aspect: w / h, smooth: h >= 400 };
   }
-  function sizePreview() {
-    const r = $("#f-scale"), me = $("#sp-me");
-    if (me && r) me.style.height = Math.round(PREVIEW_H * Number(r.value)) + "px";
-    for (const h of $$("#scaleprev .sp-hero[data-scale]")) h.style.height = Math.round(PREVIEW_H * Number(h.dataset.scale)) + "px";
+
+  let onField = null; // the hero standing there: { tall, dummy, share, pivot }
+  async function wireField(c) {
+    onField = null;
+    const view = $("#bf-view"), hero = $("#bf-hero");
+    if (view) view.onclick = () => {
+      const whole = $(".bf-stage").classList.toggle("whole"); view.setAttribute("aria-pressed", whole);
+      try { localStorage.setItem(FIELD_VIEW_KEY, whole ? "whole" : "close"); } catch { /* private mode */ }
+    };
+    if (!hero) return;
+    const all = await heroSizes(), art = hero.firstElementChild;
+    $("#fieldsize").style.setProperty("--dummy", all.dummy);
+    const look = () => {
+      if (!hero.isConnected) return;
+      const share = art.tagName === "IMG" && !(art.complete && art.naturalWidth) ? null : paintedShare(art);
+      if (!share) { setTimeout(look, 150); return; }
+      const known = all.heroes[c.id];
+      onField = { tall: known ? known[0] : all.frame * share.tall, pivot: known ? known[1] : 0.5, dummy: all.dummy, share, known: !!known };
+      hero.classList.toggle("smooth", share.smooth); hero.classList.add("on");
+      sizeHero();
+    };
+    look();
+  }
+  function sizeHero() {
+    const hero = $("#bf-hero"), r = $("#f-scale"), f = onField;
+    if (!hero || !r || !f) return;
+    const s = Number(r.value), frame = f.tall * s / f.share.tall, set = (k, v) => hero.style.setProperty(k, v.toFixed(2));
+    set("--h", frame); set("--w", frame * f.share.aspect); set("--left", frame * f.share.aspect * f.pivot); set("--under", frame * f.share.under);
+    const tall = f.tall * s / f.dummy, plain = f.tall / f.dummy;
+    $("#bf-says").innerHTML = `At <b>${s.toFixed(2)}×</b> it stands <b>${tall.toFixed(2)}</b> dummies tall, weapon and hat included. Every dummy is 1.00, a usual hero's height.${
+      plain > 1.12 || plain < 0.85 ? ` <span class="bf-warn">This art is drawn ${plain.toFixed(2)} dummies tall even at 1.00×.</span>` : ""}${
+      f.known ? "" : " New here: sized by its frame until the next Unity sync."}`;
   }
 
   function characterForm(c) {
@@ -846,10 +902,11 @@
         ${nav.prev ? `<a class="btn" href="#/c/${esc(nav.prev)}" aria-label="Previous character">‹</a>` : ""}${nav.next ? `<a class="btn" href="#/c/${esc(nav.next)}" aria-label="Next character">›</a>` : ""}</div>
       <div class="charpage">
         <div>
-          <form class="panel" id="cform">${fieldsHTML(c)}${scalePreviewHTML(c)}
+          <form class="panel" id="cform">${fieldsHTML(c)}
             <div class="row end"><span class="muted small" id="saved"></span><button class="primary" type="submit">Save</button></div></form>
         </div>
         <div>
+          ${fieldPanelHTML(c)}
           <div class="row"><h2 style="margin:0">Battle animations</h2><span class="spacer"></span>
             ${ANIMS.some((s) => a[s] && a[s].sheet) ? `<button id="mirrorart" title="For art drawn facing left: flip every frame so the hero faces right">Mirror…</button>` : ""}</div>
           <div class="slots">${ANIMS.map((s) => animSlotHTML(s, a[s], c.element)).join("")}</div>
