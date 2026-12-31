@@ -202,8 +202,8 @@ assert.equal((await call("POST", "/api/mc", { token, body: { name: "Scout" } }))
 const sheetForm = (slot) => { const d = new FormData(); d.append("sheet", new Blob([png], { type: "image/png" }), slot + ".png");
   d.append("meta", JSON.stringify({ frameWidth: 2, frameHeight: 4, columns: 2, rows: 1, frameCount: 2, fps: 6, loop: true, source: { file: "x.png", width: 4, height: 4 } })); return d; };
 for (const slot of ["idle4", "portrait_idle3", "portrait_mad"]) assert.equal((await call("POST", "/api/assets/m-001/" + slot, { token, body: sheetForm(slot) })).status, 201, slot);
-assert.equal((await call("POST", "/api/assets/m-001/death", { token, body: sheetForm("death") })).status, 400, "an MC has no death sheet");
-assert.equal((await call("POST", "/api/assets/m-001/icon_s1", { token, body: fd })).status, 400, "nor skill icons");
+assert.equal((await call("POST", "/api/assets/m-001/death", { token, body: sheetForm("death") })).status, 201, "an MC can have a death sheet");
+assert.equal((await call("POST", "/api/assets/m-001/icon_s1", { token, body: fd })).status, 400, "MC icons remain unsupported");
 assert.equal((await call("POST", "/api/assets/c201/idle4", { token, body: sheetForm("idle4") })).status, 400, "a hero has no idle 4");
 assert.equal((await call("POST", "/api/assets/m-009/idle", { token, body: sheetForm("idle") })).status, 404, "no such portrait");
 assert.equal((await call("PUT", "/api/mc/m-001", { token, body: { name: "Knight" } })).body.mc.name, "Knight");
@@ -211,15 +211,25 @@ assert.equal((await call("PUT", "/api/mc/m-007", { token, body: { name: "x" } })
 assert.equal((await call("POST", "/api/characters", { token, body: { name: "MC" } })).status, 400, "the name is kept for the player");
 const st3 = (await call("GET", "/api/state", { token })).body;
 assert.deepEqual(st3.mc.map((m) => [m.id, m.name]), [["m-001", "Knight"], ["m-002", "Scout"]]);
-assert.deepEqual(st3.assets.filter((a) => a.char === "m-001" && a.kind === "sheet").map((a) => a.name).sort(), ["m-001_idle4.png", "m-001_portrait_idle3.png", "m-001_portrait_mad.png"]);
+assert.deepEqual(st3.assets.filter((a) => a.char === "m-001" && a.kind === "sheet").map((a) => a.name).sort(), ["m-001_death.png", "m-001_idle4.png", "m-001_portrait_idle3.png", "m-001_portrait_mad.png"]);
 // A portrait has effect recipes too (its skill animations' release frames), under its code.
 const mcFx = await call("PUT", "/api/fx/m-001", { token, body: { fx: { s1: { release: 4 } } } });
 assert.equal(mcFx.status, 200); assert.deepEqual([mcFx.body.fx.char, mcFx.body.fx.name, mcFx.body.fx.fx.s1.release], ["m-001", "Knight", 4]);
 assert.equal((await call("PUT", "/api/fx/m-009", { token, body: { fx: { s1: { release: 4 } } } })).status, 404, "no such portrait");
+const painted = sheetForm("fx_s1_throw");
+const paintMeta = { ...JSON.parse(painted.get("meta")), frameCount: 1, start: 7, perFrame: 512, pivotX: -22, pivotY: 240, span: 336 };
+painted.set("meta", JSON.stringify(paintMeta));
+assert.equal((await call("POST", "/api/assets/m-001/fx_s1_throw", { token, body: painted })).status, 201);
+assert.equal((await call("POST", "/api/assets/c201/fx_surface_front", { token, body: painted })).status, 201);
+assert.equal((await call("POST", "/api/assets/c201/fx_unknown_front", { token, body: painted })).status, 400);
+painted.set("meta", JSON.stringify({ ...paintMeta, frameCount: 3 }));
+assert.equal((await call("POST", "/api/assets/c201/fx_s2_throw", { token, body: painted })).status, 400);
 const m6 = (await call("GET", "/export/manifest", { headers: { "X-Export-Key": KEY } })).body;
+const toss = m6.assets.find(a => a.char === "m-001" && a.slot === "fx_s1_throw" && a.kind === "sheet").meta;
+assert.deepEqual([toss.frames, toss.pivotX, toss.span, toss.start], [1, -22, 336, 7]);
 assert.equal(m6.fx.find((x) => x.char === "m-001").fx.s1.release, 4, "the portrait's recipes are exported");
 assert.deepEqual(m6.mc.map((m) => [m.id, m.name, m.createdBy, m.row]), [["m-001", "Knight", undefined, undefined], ["m-002", "Scout", undefined, undefined]], "no emails in the export");
-assert.equal(m6.assets.filter((a) => a.char === "m-001" && a.kind === "sheet").length, 3);
+assert.equal(m6.assets.filter((a) => a.char === "m-001" && a.kind === "sheet").length, 5);
 assert.deepEqual(m6.characters.map((c) => c.id), ["c201", "c003"], "portraits are not heroes");
 assert.equal((await call("DELETE", "/api/assets/m-001/idle4", { token })).body.trashed, 2);
 const gone = await call("DELETE", "/api/mc/m-001", { token });

@@ -95,16 +95,17 @@ export const ICONS = ["icon_s1", "icon_s2", "icon_s3", "icon_passive", "icon_pos
 // stage layers, played frame for frame with that skill's animation. back and front are drawn on the caster (behind
 // it and over it), reach between the caster and each target (stretched to the distance), hit on each target, and
 // ally on each ally a skill that also strikes its enemies reaches.
-export const FX_PARTS = ["back", "front", "reach", "hit", "ally"];
-export const FX_ART = [1, 2, 3].flatMap((n) => FX_PARTS.map((part) => `fx_s${n}_${part}`));
+export const FX_PARTS = ["back", "front", "reach", "hit", "ally", "throw"];
+export const FX_ART = [...[1, 2, 3].flatMap((n) => FX_PARTS.map((part) => `fx_s${n}_${part}`)),
+  ...["surface", "submerge", "return", "sink", "poison"].map((action) => `fx_${action}_front`)];
 export const SLOTS = [...ANIMATIONS, ...PORTRAITS, "portrait", ...ICONS, ...FX_ART];
 // The MC tab: the player's own art, one row per portrait (m-001, m-002…). The game's players pick one as their
 // profile portrait, and it stands in for them in narration. Its sheets: the battle set and the busts, with more
-// idles than a hero has and no death.
-export const MC_ANIMATIONS = ["idle", "idle1", "idle2", "idle3", "idle4", "skill1", "skill2", "skill3"];
+// idles than a hero has, plus death and painted effects.
+export const MC_ANIMATIONS = ["idle", "idle1", "idle2", "idle3", "idle4", "skill1", "skill2", "skill3", "death"];
 export const MC_PORTRAITS = ["portrait_idle", "portrait_idle1", "portrait_idle2", "portrait_idle3", "portrait_idle4",
   "portrait_talk", "portrait_laugh", "portrait_react", "portrait_mad"];
-export const MC_SLOTS = [...MC_ANIMATIONS, ...MC_PORTRAITS];
+export const MC_SLOTS = [...MC_ANIMATIONS, ...MC_PORTRAITS, ...FX_ART];
 export const MC_COLS = ["ID", "Name", "Created By", "Updated"];
 export const isMcId = (id) => /^m-\d{3,6}$/.test(String(id));
 // In narration, a slot or speaker is a hero's name, one portrait's code (m-001), or MC: whichever portrait the player chose.
@@ -793,6 +794,7 @@ async function listAssets(g, char, slot) {
       columns: +f.appProperties.columns || 1, rows: +f.appProperties.rows || 1, frames: +f.appProperties.frames || 1,
       frameWidth: +f.appProperties.frameWidth || 0, frameHeight: +f.appProperties.frameHeight || 0,
       fps: +f.appProperties.fps || 12, loop: f.appProperties.loop !== "false",
+      ...(f.appProperties.releaseFrame != null ? { releaseFrame: +f.appProperties.releaseFrame } : {}),
       ...Object.fromEntries(FX_META.filter((k) => f.appProperties[k] !== undefined).map((k) => [k, +f.appProperties[k] || 0])),
     } : undefined,
   }));
@@ -1306,7 +1308,10 @@ async function uploadAsset(g, id, slot, form, user) {
     uploadedBy: user,
     uploaded: now(),
   };
+  if (m.frameCount > m.columns * m.rows) throw new HttpError(400, "Frame count exceeds grid");
+  if (meta.releaseFrame != null) m.releaseFrame = n(meta.releaseFrame, -1, m.frameCount - 1);
   const sheetProps = {
+    releaseFrame: m.releaseFrame == null ? null : String(m.releaseFrame),
     columns: String(m.columns), rows: String(m.rows), frames: String(m.frameCount),
     frameWidth: String(m.frameWidth), frameHeight: String(m.frameHeight), fps: String(m.fps), loop: String(m.loop),
     ...Object.fromEntries(FX_META.filter((k) => m[k] !== undefined).map((k) => [k, String(m[k])])),
@@ -1346,7 +1351,7 @@ function fxMeta(slot, meta, n) {
 }
 
 const SLOT_LABEL = {
-  ...Object.fromEntries(FX_ART.map((s) => [s, `Skill ${s[4]} effect (${s.slice(6)})`])), portrait: "the old portrait", idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", idle3: "Idle 3", idle4: "Idle 4",
+  ...Object.fromEntries(FX_ART.map((s) => [s, /^fx_s[123]_/.test(s) ? `Skill ${s[4]} effect (${s.slice(6)})` : s.slice(3).replace("_", " ")])), portrait: "the old portrait", idle: "Idle", idle1: "Idle 1", idle2: "Idle 2", idle3: "Idle 3", idle4: "Idle 4",
   portrait_idle1: "Portrait idle 1", portrait_idle2: "Portrait idle 2", portrait_idle3: "Portrait idle 3", portrait_idle4: "Portrait idle 4", skill1: "Skill 1", skill2: "Skill 2", skill3: "Skill 3", death: "Death",
   portrait_idle: "Portrait idle", portrait_talk: "Portrait talk", portrait_laugh: "Portrait laugh", portrait_react: "Portrait react", portrait_mad: "Portrait mad",
   icon_s1: "the Skill 1 icon", icon_s2: "the Skill 2 icon", icon_s3: "the Skill 3 icon", icon_passive: "the Passive icon", icon_positional: "the Positional icon" };
